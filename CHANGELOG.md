@@ -1,0 +1,62 @@
+# Changelog
+
+All notable changes to Vela are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
+semantic versioning for the toolchain.
+
+## [0.1.0] — 2026-12-20 — M1 vertical slice
+
+The first end-to-end slice of the compiler, VM, and CLI. This is a development
+release: the M1 language subset is stable enough to write small programs, but
+major features (OOP, generics, modules, GC) are still ahead.
+
+### Added
+
+- **Compiler pipeline:** hand-written lexer, recursive-descent parser, type checker
+  and HIR lowering, bytecode compiler, stack-based VM, driven by `compile_program`.
+- **Language subset:**
+  - `fun` declarations with typed parameters, optional `-> ReturnType` (`Void`
+    implicit), forward references, recursion, and duplicate/builtin-name checks.
+  - `val` / `var` declarations with inference or explicit type; initializer required;
+    `val` and parameters immutable.
+  - Types `Int` (defined wrapping 64-bit two's complement), `Bool`, `String`
+    (immutable UTF-8 bytes), `Void`; no implicit conversions or truthiness.
+  - Expressions: `+ - * / %`, unary `- !`, `< <= > >=`, `== !=`, short-circuit
+    `&& ||`, calls, grouping parentheses, string concatenation with `+`.
+  - Statements: variable declarations, assignment, `if` / `else if` / `else`,
+    `while`, `return`, nested blocks, expression statements; newline-terminated
+    (semicolons rejected with a hint).
+  - Lexical scoping, block shadowing, line and block comments, integer separators
+    (`1_000_000`), string escapes (`\n \r \t \\ \" \0`).
+  - Builtins `print` and `println`.
+- **Diagnostics:** stable codes `L001–L005`, `P001–P008`, `T001–T013`, `R001–R002`,
+  `R090–R091`, `I001–I002`; spans with carets; `did you mean` suggestions for names
+  and types; text and JSON output; return-path checking; runtime stack traces with
+  source locations.
+- **CLI:** `vela run <file>`, `vela check <file>`, `vela version`, `vela help`,
+  `--json`; exit codes 0/1/2. Runtime diagnostics go to stderr and keep stdout clean
+  for program output.
+- **Build/tests:** `Makefile` (including `SAN=1` and `SAN=ubsan`) and
+  `CMakeLists.txt` (with `VELA_SANITIZE`, CTest unit + smoke tests),
+  warnings-as-errors with RTTI disabled, header-only test harness, 77 unit tests,
+  and `scripts/smoke.sh` covering examples, error exit codes, and JSON output.
+  GitHub Actions workflow (`.github/workflows/ci.yml`) runs CMake/CTest on Linux,
+  macOS, and Windows plus a sanitizer job.
+- **Docs:** `README.md`, `docs/spec.md`, `docs/grammar.ebnf`,
+  `docs/diagnostics.md`, `docs/architecture.md`, `AGENTS.md`, `LICENSE`.
+- **Examples:** `hello.vela`, `factorial.vela`, `fibonacci.vela`, `tour.vela`.
+
+### Known limitations
+
+- No classes, interfaces, inheritance, records/enums, match, generics, modules,
+  `for`, collections, closures, string interpolation, null safety, `Result`/`?`/
+  `panic`, or test blocks yet.
+- Strings are copied `std::string` values inside the VM; the GC-managed heap arrives
+  in M2.
+- AST/HIR use `unique_ptr` ownership rather than arenas yet.
+- Bytecode is an in-memory instruction struct stream; no module serialization or
+  verifier yet (the VM validates at runtime).
+- No call-depth or memory limits; unbounded recursion can exhaust host memory.
+- No formatter, REPL, LSP, package manager, or agent/MCP tooling yet.
+- AddressSanitizer may be unavailable in constrained sandboxes; UBSan (`SAN=ubsan`)
+  ran clean during M1 verification.

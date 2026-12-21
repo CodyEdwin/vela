@@ -1,0 +1,72 @@
+# Vela — development Makefile. CMake is the primary build for CI; this file
+# keeps the compiler buildable on machines without CMake installed.
+CXX ?= g++
+CXXSTD := -std=c++23
+CXXFLAGS ?= -O2 -g
+WARNINGS := -Wall -Wextra -Wpedantic -Wconversion -Wshadow=local -Werror -fno-rtti
+CPPFLAGS += -Isrc -MMD -MP
+LDFLAGS ?=
+
+ifeq ($(SAN),1)
+SAN_FLAGS := -fsanitize=address,undefined -fno-omit-frame-pointer
+else ifeq ($(SAN),ubsan)
+SAN_FLAGS := -fsanitize=undefined -fno-omit-frame-pointer
+else
+SAN_FLAGS :=
+endif
+
+BUILD_DIR := build
+BIN_DIR := bin
+
+COMMON_SRCS := \
+	src/common/source.cpp \
+	src/common/diagnostic.cpp \
+	src/common/diagnostic_renderer.cpp
+
+FRONT_SRCS := \
+	src/front/token.cpp \
+	src/front/lexer.cpp \
+	src/front/parser.cpp \
+	src/front/sema.cpp
+
+MIDDLE_SRCS := \
+	src/middle/bytecode_compiler.cpp \
+	src/middle/pipeline.cpp
+
+VM_SRCS := \
+	src/vm/vm.cpp
+
+LIB_SRCS := $(COMMON_SRCS) $(FRONT_SRCS) $(MIDDLE_SRCS) $(VM_SRCS)
+LIB_OBJS := $(LIB_SRCS:%.cpp=$(BUILD_DIR)/obj/%.o)
+CLI_OBJ := $(BUILD_DIR)/obj/src/cli/main.o
+TEST_SRCS := $(wildcard tests/*.cpp)
+TEST_OBJS := $(TEST_SRCS:%.cpp=$(BUILD_DIR)/obj/%.o)
+
+.PHONY: all test smoke check clean fmt
+
+all: $(BIN_DIR)/vela
+
+$(BIN_DIR)/vela: $(LIB_OBJS) $(CLI_OBJ)
+	@mkdir -p $(BIN_DIR)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(SAN_FLAGS) $(LDFLAGS) $^ -o $@
+
+$(BUILD_DIR)/vela_tests: $(LIB_OBJS) $(TEST_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(SAN_FLAGS) $(LDFLAGS) $^ -o $@
+
+$(BUILD_DIR)/obj/%.o: %.cpp
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXSTD) $(CXXFLAGS) $(WARNINGS) $(SAN_FLAGS) $(CPPFLAGS) -c $< -o $@
+
+test: $(BUILD_DIR)/vela_tests
+	./$(BUILD_DIR)/vela_tests
+
+smoke: $(BIN_DIR)/vela
+	sh scripts/smoke.sh
+
+check: test smoke
+
+clean:
+	rm -rf $(BUILD_DIR) $(BIN_DIR)
+
+-include $(LIB_OBJS:.o=.d) $(CLI_OBJ:.o=.d) $(TEST_OBJS:.o=.d)

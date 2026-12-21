@@ -1,0 +1,219 @@
+# Vela Architecture
+
+This document describes how the Vela compiler and runtime are structured, the C++
+rules that keep them maintainable, and where the M1 implementation deliberately
+differs from the long-term design.
+
+## Implementation language and build
+
+- **C++23**, no third-party runtime dependencies (standard library only).
+- **Make** (`Makefile`) is a zero-dependency developer build; **CMake** is the
+  primary build for CI and IDEs. Both compile with warnings-as-errors.
+- Libraries follow the dependency direction of the pipeline:
+
+```
+vela_common  ←  vela_front  ←  vela_middle  ←  vela (CLI)
+     ↑                               │
+     └──────────  vela_vm  ←────────┘   (vela_vm includes ir/bytecode.hpp only)
+```
+
+- `src/common`: source files (`SourceFile`, `SourceManager`, `Span`), diagnostics
+  (`Diagnostic`, `DiagnosticBag`), text/JSON rendering, version constants.
+- `src/ir`: shared intermediate representations — `builtins.hpp` (`BuiltinKind`),
+  `operators.hpp` (`UnaryOp`, `BinaryOp`), `type.hpp` (`Type`), `hir.hpp` (typed,
+  name-resolved HIR), `bytecode.hpp` (opcodes, instruction stream), `value.hpp`
+  (runtime `Value`).
+- `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
+  lowering).
+- `src/middle`: `bytecode_compiler` (HIR → bytecode) and `pipeline`
+  (`compile_program`: lex → parse → check → lower).
+- `src/vm`: stack VM, runtime errors and stack traces.
+- `src/cli`: the `vela` executable (`run`, `check`, `version`, `help`, `--json`).
+- `tests/`: unit tests using the small header-only harness in
+  `tests/test_framework.hpp`; `tests/test_helpers.hpp` compiles/runs snippets
+  in-process and inspects diagnostics and runtime errors.
+
+## Pipeline
+
+```
+source text
+   │  SourceManager::add (BOM strip, CRLF/CR → LF, line index)
+   ▼
+SourceFile ──► Lexer ──► vector<Token>        lexical errors: L001–L005
+   │
+   ▼
+Parser ──► ast::Program                       syntax errors: P001–P008
+   │
+   ▼
+TypeChecker (sema) ──► HirProgram             type/name errors: T001–T013
+   │
+   ▼
+BytecodeCompiler ──► BytecodeProgram
+   │
+   ▼
+Vm::run ──► output + optional RuntimeError    runtime errors: R001, R002, R090, R091
+```
+
+Each phase is gated on the previous phase succeeding without errors: the pipeline
+stops after lexing if any `L` error was recorded, after parsing if any `P` error,
+and after sema if any `T` error. This avoids cascades from a broken token stream or
+AST. Lexer, parser, and type checker all continue after individual errors within
+their phase and are designed to report multiple diagnostics per run.
+
+### Lexer
+
+- Hand-written scanner over normalised source. Emits a `Newline` token for every
+  line break (including one inside a block comment); always terminates with
+  `EndOfFile`.
+- Tokens carry `Span{file, begin, end}` byte offsets (`end` exclusive), an optional
+  lexeme/decoded string, and an integer value.
+- Reserved keywords are tokenized now so future syntax gets clear errors (`P007`)
+  instead of being parsed as identifiers.
+- Lexer never throws for malformed input; malformed constructs become diagnostics
+  and scanning resumes.
+
+### Parser
+
+- Hand-written recursive descent; binary operators use precedence-climbing style
+  loops (one function per precedence level). All AST nodes are `unique_ptr`-owned
+  and tagged with `ExprKind` / `StmtKind`; no RTTI or `dynamic_cast` is used.
+- Statement termination is newline-based. `expect_statement_end` accepts newline,
+  `}` or EOF, rejects semicolons with a targeted `P006` message, and otherwise
+  reports `P006` without consuming the offending token so the next statement can
+  still parse.
+- Error recovery: blocks synchronize to newline / `}`; top level synchronizes to
+  the next `fun` at the start of a line. A missing `}` produces `P003` and keeps
+  the partial block.
+- Newlines are ignored in continuation positions: after `=`, after operators,
+  inside `(...)`, after commas, and around parameter lists.
+
+### Type checker and HIR
+
+- Two passes over functions: registration (names, signatures, duplicates,
+  builtins, `main` shape) then body checking.
+- Produces a typed HIR where every variable reference is a resolved frame slot
+  (`HirLocal`) and every call is resolved to either a function index or a builtin.
+  HIR statements are flattened per block; lexical scopes are used only during
+  checking, because slot numbers are unique and persist for the whole function.
+- Locals and parameters receive sequential slots starting at 0 (parameters first).
+  Inner-block declarations get fresh slots; shadowing works by resolving names
+  through a stack of scope maps. The initializer is checked before the new variable
+  is inserted into the current scope.
+- Flow analysis for return checking is intentionally simple and local:
+  `check_statements` returns whether any statement always returns; an `if` always
+  returns iff it has an `else` and both branches do; loops never do. It does not
+  track constant conditions or `while (true)`. This is documented in the spec.
+- Error recovery produces `HirErrorExpr` (type `Error`) so checking can continue
+  without emitting cascaded type errors. A program with any error returns
+  `std::nullopt` instead of HIR.
+- Name suggestions use bounded Levenshtein distance with deterministic tie-breaking
+  so diagnostics are reproducible.
+
+### Bytecode
+
+Stack machine with the `Instruction{op, a, b, offset}` layout:
+
+- `offset` is the source byte offset for runtime error locations; decode it through
+  the function's `FileId` and `SourceManager` for line/column.
+- Locals and parameters live in the frame's base region of the operand stack.
+  Caller pushes arguments left-to-right; `Call` sets the callee's `base` to the
+  first argument and extends the stack with `Unit` for remaining locals.
+- `Return` pops the result, truncates the stack to `base`, pops the frame, and
+  pushes the result onto the caller.
+- `&&` / `||` compile to jumps plus a constant result with short-circuit semantics.
+  `if`/`while` use `JumpIfFalse`/`Jump` with absolute instruction indices patched
+  after emission.
+- Every function ends with a default value of its return type and `Return`, so even
+  paths sema proved unreachable leave the stack balanced.
+- Constants are deduplicated within a function via `values_equal`.
+
+### VM
+
+- `Vm::run()` returns `std::expected<void, RuntimeError>`; guest runtime errors are
+  values, not host exceptions.
+- Malformed bytecode is handled defensively: constant/local indices, stack depth,
+  jump targets, callee arity, builtin IDs, and operand types are all checked.
+  Violations return `R090`/`R091` rather than invoking undefined behaviour.
+- `RuntimeError.trace` is collected innermost-first. The top frame uses the failing
+  instruction's offset; caller frames use the offset of the `Call` instruction they
+  are currently executing (the one before their saved `ip`).
+- Signed arithmetic wraps via unsigned operations to avoid C++ signed-overflow UB.
+  Division overflow and `INT64_MIN % -1` are special-cased.
+
+## C++ rules
+
+| Area | Rule |
+|---|---|
+| User errors | Never host exceptions. Front end: `DiagnosticBag` + `std::optional`. VM: `std::expected<void, RuntimeError>`. |
+| Host exceptions | Only allowed for fatal host failures such as `std::bad_alloc`. |
+| RTTI | Disabled (`-fno-rtti` / `/GR-`). Dispatch through explicit `Kind` tags and `static_cast`. |
+| Ownership | `std::unique_ptr` in AST/HIR trees; containers own their elements; no owning raw pointers, no manual `new`/`delete`. |
+| Guest values vs host values | `ir/value.hpp`'s `Value` is the guest value. Never expose host object layout to guest semantics. |
+| Static initialization | No non-trivial global constructors. |
+| Determinism | Do not iterate `std::unordered_map` where output order is observable (bytecode order, diagnostics, docs); sort or make it deterministic. |
+| Warnings | `-Wall -Wextra -Wpedantic -Wconversion -Wshadow=local -Werror` on GCC/Clang; `/W4 /WX /permissive-` on MSVC. `-Wshadow=local` keeps local-shadowing checks without constructor-parameter noise. |
+| Tests | Every behaviour change needs a unit test; CLI/example changes update `scripts/smoke.sh`. |
+| Diagnostic codes | Stable; add new codes to `docs/diagnostics.md` when introducing them. |
+
+Sanitizers (`SAN=1` for Make, `-DVELA_SANITIZE=ON` for CMake) enable ASan and UBSan.
+If AddressSanitizer cannot reserve shadow memory in a sandbox, use `SAN=ubsan`
+(`make clean && make check SAN=ubsan`) to run UndefinedBehaviorSanitizer alone.
+
+## M1 implementation notes and deliberate deviations
+
+The long-term design in the roadmap calls for an arena-allocated AST, a GC-managed
+heap, arena-allocated HIR, and a serialized/verified bytecode format. M1 keeps the
+vertical slice small and correct, and defers these without changing the pipeline:
+
+- **AST and HIR allocation:** `std::unique_ptr` trees, not `std::pmr` arenas yet.
+  Arena allocation will be introduced with the module loader / larger AST or when
+  profiling shows a need.
+- **Runtime strings:** `Value` stores `std::string` by value (immutable copy
+  semantics). That is correct but copy-heavy and not final. M2 introduces the
+  GC heap (`GcObject` base, `StringObj`, collections, class instances) and `Value`
+  becomes a tagged value holding a GC pointer; VM roots will be the value stack and
+  frame slots. No AST/HIR types should depend on `std::string`-in-`Value` details
+  beyond `ir/value.hpp` helpers.
+- **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
+  module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
+  milestone. Runtime checks in the VM provide safety in the meantime.
+- **Call stack limits:** frames live on the host heap (`std::vector<Frame>`), so
+  guest recursion does not consume the C++ call stack. There is no configured depth
+  or memory limit yet; M6 adds sandbox limits.
+- **Error model:** the `Result`/`?`/`panic` surface syntax is planned for M2/M3.
+  M1 programs report recoverable runtime failures (division by zero) as runtime
+  errors that abort with a diagnostic; there is no catching mechanism.
+- **`main` requirement:** `TypeChecker::check` and `compile_program` accept
+  `require_main` (default true). The CLI always requires `main`; this parameter is
+  what future library/module compilation will use.
+- **`std::expected`/C++23:** requires GCC 13+, Clang 17+, MSVC 19.3x+. No fallback
+  shim is provided.
+
+## Testing strategy
+
+- **Unit tests** (`tests/*.cpp`): source mapping and renderers, lexer tokens and
+  errors, parser structure/precedence/recovery, sema diagnostics and suggestions,
+  VM semantics, overflow/division edge cases, runtime traces, malformed bytecode.
+- **In-process integration helper** (`tests/test_helpers.hpp`): compiles and runs
+  snippets, returning output, error code/message, stack frames, and diagnostics.
+- **Smoke script** (`scripts/smoke.sh`): runs the real `bin/vela` binary against
+  examples, checks output and exit codes for compile and runtime errors, and
+  validates `--json` output.
+- **Sanitizers and fuzzing**: sanitizer builds in CI; libFuzzer targets for the
+  lexer/parser and VM are planned (the lexer/parser accept arbitrary byte strings
+  by design).
+
+## Roadmap hooks
+
+- M2 (GC, collections, string interpolation, `Result`) changes `ir/value.hpp`, the
+  VM frame layout slightly (GC roots), and adds new HIR/opcodes; the compiler
+  pipeline stays the same.
+- M3 (OOP) adds class descriptors, field layouts, vtables and interface tables to
+  the runtime; `Type` grows nominal references. `TypeKind`/`Type` are deliberately
+  small value objects today so they can become richer without touching front-end
+  control flow.
+- M4 (generics/modules) adds runtime type descriptors and a module loader around
+  `compile_program`; HIR already separates resolution from lowering.
+- M5/M6 tooling will build on HIR and the deterministic diagnostic/suggestion
+  infrastructure, adding `vela ast`, `vela symbols`, `vela doc --json`, formatter,
+  and `vela mcp`.

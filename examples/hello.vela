@@ -1,0 +1,4 @@
+// The classic first program.
+fun main() {
+    println("Hello, Vela!")
+}

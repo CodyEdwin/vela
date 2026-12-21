@@ -1,0 +1,112 @@
+# AGENTS — Vela
+
+Binding instructions for any human or AI working on Vela.
+
+## Overview
+
+Vela is a statically typed, object-oriented language in the Java family with modern
+safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written from
+scratch in **C++23** and live in `src/`. The language design and roadmap are in
+`README.md` and `docs/`.
+
+Current milestone: **M1 vertical slice** (v0.1.0). The compiler handles the M1
+subset end to end; planned features are listed in the README roadmap and spec §10.
+Do not pretend unimplemented syntax works; reserved keywords must produce clear
+errors.
+
+## Rules
+
+- **Build and test before finishing.**
+  - `make` — build `bin/vela`
+  - `make test` — unit tests (`build/vela_tests`; pass a substring filter as an arg)
+  - `make smoke` — runs `scripts/smoke.sh` through `bin/vela`
+  - `make check` — both
+  - CMake equivalent: configure with C++23 and run `ctest --output-on-failure`.
+  - Use `SAN=1` for an ASan+UBSan build, or `SAN=ubsan` for UBSan only, when the
+    environment supports it.
+- **Every user-visible change updates docs and tests.**
+  - Language rules → `docs/spec.md`, `docs/grammar.ebnf`, tests in `tests/`.
+  - New/changed diagnostics → `docs/diagnostics.md` (codes are stable; add new codes,
+    do not repurpose old ones).
+  - CLI behaviour → `README.md` and `scripts/smoke.sh`.
+  - Record notable changes in `CHANGELOG.md`.
+- **No silent behaviour changes.** If a change alters accepted syntax, semantics,
+  output, or exit codes, call it out in `CHANGELOG.md`.
+- **Keep the layered architecture.** `common ← front ← middle ← cli` and
+  `common ← vm`; `ir/` holds shared headers only. `vm/` must not depend on
+  `front/`/`middle/`; `front/` must not depend on `vm/`. The CLI and pipeline wire
+  phases together.
+- **C++ rules (see `docs/architecture.md`):**
+  - User errors are never C++ exceptions. Front end uses `DiagnosticBag` +
+    `std::optional`; VM uses `std::expected`. Host exceptions only for fatal host
+    failures.
+  - RTTI is disabled. Use explicit `Kind` enums + `static_cast`; no `dynamic_cast`.
+  - No owning raw pointers, no manual `new`/`delete`. Trees use `std::unique_ptr`;
+    containers own elements.
+  - No non-trivial global constructors.
+  - Do not expose nondeterministic `unordered_map` iteration order in output.
+  - Keep warnings-as-errors clean (`-Wall -Wextra -Wpedantic -Wconversion
+    -Wshadow=local -Werror`). Do not disable checks to silence a real problem.
+- **VM safety is non-negotiable.** Any bytecode the VM executes — including
+  hand-crafted/malformed input — must not cause undefined behaviour. Check indices,
+  stack depth, jump targets, operand types, and arities; return `R090`/`R091`.
+  Signed integer overflow in the VM must go through unsigned wrapping helpers.
+- **Diagnostics are a feature.** Prefer actionable messages with stable codes,
+  precise spans, notes, and deterministic "did you mean" suggestions. Recover where
+  practical; stop at phase boundaries rather than emitting cascades.
+- **Language guardrails:** newline-terminated statements (no semicolons), no
+  implicit conversions or truthiness, braces required for control flow, `val`
+  immutable by default, explicit visibility later. Do not add a feature because it
+  is convenient to implement; it must fit the spec and erode neither predictability
+  nor toolability.
+- **Milestones are vertical slices.** Prefer a working end-to-end feature with tests
+  over scaffolding for many future features. Do not add JIT/native codegen,
+  concurrency, macros, or operator overloading before v2.
+- **No heavy dependencies** for the compiler/runtime. Test tooling is the header-only
+  harness in `tests/test_framework.hpp`. Do not add a dependency without a clear
+  reason and a plan to keep offline builds working.
+
+## Structure
+
+- `src/common/` — source manager (newline/BOM normalisation, line index), spans,
+  diagnostics, text/JSON renderers, version.
+- `src/ir/` — `builtins.hpp`, `operators.hpp`, `type.hpp`, `hir.hpp`, `bytecode.hpp`, `value.hpp`.
+- `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
+- `src/middle/` — `bytecode_compiler.*`, `pipeline.*` (`compile_program`).
+- `src/vm/` — `vm.*` (interpreter, runtime errors, stack traces).
+- `src/cli/` — `main.cpp` (`vela run|check|version|help`, `--json`).
+- `tests/` — framework, helpers, and unit tests per subsystem.
+- `docs/` — spec, grammar, diagnostics, architecture.
+- `examples/` — runnable sample programs; `scripts/smoke.sh` exercises them.
+- `stdlib/` — reserved for M4 core modules (empty in M1).
+
+## Quick language reference (M1)
+
+```
+fun fib(n: Int) -> Int {
+    if (n < 2) {
+        return n
+    }
+    return fib(n - 1) + fib(n - 2)
+}
+
+fun main() {
+    val greeting = "Hello"
+    var i = 0
+    while (i < 10) {
+        println(fib(i))
+        i = i + 1
+    }
+    println(greeting + ", Vela!")
+}
+```
+
+Types: `Int` (wrapping 64-bit), `Bool`, `String`, `Void` (return types only).
+Builtins: `print(x)`, `println()`, `println(x)`. Statements are newline-terminated.
+Diagnostics are documented in `docs/diagnostics.md`.
+
+## History
+
+- **0.1.0** — M1 vertical slice: lexer, parser, type checker/HIR, bytecode compiler,
+  stack VM, diagnostics (text/JSON), CLI (`run`, `check`), unit + smoke tests,
+  specification/grammar/diagnostics/architecture docs.

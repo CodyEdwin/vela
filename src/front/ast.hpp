@@ -1,0 +1,175 @@
+#pragma once
+
+#include "common/source.hpp"
+#include "ir/operators.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace vela {
+
+// ------------------------------------------------------------------ type refs
+
+struct TypeRef {
+    Span span;
+    std::string name;
+};
+
+// ----------------------------------------------------------------- expressions
+
+struct Expr;
+using ExprPtr = std::unique_ptr<Expr>;
+
+enum class ExprKind { IntLit, BoolLit, StringLit, Name, Unary, Binary, Call };
+
+struct Expr {
+    ExprKind kind;
+    Span span;
+
+    Expr(ExprKind kind, Span span) : kind(kind), span(span) {}
+    virtual ~Expr() = default;
+    Expr(const Expr&) = delete;
+    Expr& operator=(const Expr&) = delete;
+};
+
+struct IntLitExpr final : Expr {
+    std::int64_t value;
+    IntLitExpr(Span span, std::int64_t value) : Expr(ExprKind::IntLit, span), value(value) {}
+};
+
+struct BoolLitExpr final : Expr {
+    bool value;
+    BoolLitExpr(Span span, bool value) : Expr(ExprKind::BoolLit, span), value(value) {}
+};
+
+struct StringLitExpr final : Expr {
+    std::string value;
+    StringLitExpr(Span span, std::string value) : Expr(ExprKind::StringLit, span), value(std::move(value)) {}
+};
+
+struct NameExpr final : Expr {
+    std::string name;
+    NameExpr(Span span, std::string name) : Expr(ExprKind::Name, span), name(std::move(name)) {}
+};
+
+struct UnaryExpr final : Expr {
+    UnaryOp op;
+    ExprPtr operand;
+    UnaryExpr(Span span, UnaryOp op, ExprPtr operand)
+        : Expr(ExprKind::Unary, span), op(op), operand(std::move(operand)) {}
+};
+
+struct BinaryExpr final : Expr {
+    BinaryOp op;
+    ExprPtr lhs;
+    ExprPtr rhs;
+    BinaryExpr(Span span, BinaryOp op, ExprPtr lhs, ExprPtr rhs)
+        : Expr(ExprKind::Binary, span), op(op), lhs(std::move(lhs)), rhs(std::move(rhs)) {}
+};
+
+struct CallExpr final : Expr {
+    std::string callee;
+    Span callee_span;
+    std::vector<ExprPtr> args;
+    CallExpr(Span span, std::string callee, Span callee_span)
+        : Expr(ExprKind::Call, span), callee(std::move(callee)), callee_span(callee_span) {}
+};
+
+// ------------------------------------------------------------------ statements
+
+struct Stmt;
+using StmtPtr = std::unique_ptr<Stmt>;
+
+enum class StmtKind { VarDecl, Assign, If, While, Return, Expr, Block };
+
+struct Stmt {
+    StmtKind kind;
+    Span span;
+
+    Stmt(StmtKind kind, Span span) : kind(kind), span(span) {}
+    virtual ~Stmt() = default;
+    Stmt(const Stmt&) = delete;
+    Stmt& operator=(const Stmt&) = delete;
+};
+
+struct BlockStmt final : Stmt {
+    std::vector<StmtPtr> statements;
+    explicit BlockStmt(Span span) : Stmt(StmtKind::Block, span) {}
+};
+
+struct VarDeclStmt final : Stmt {
+    bool is_var = false; // false = val (immutable), true = var (mutable)
+    std::string name;
+    Span name_span;
+    std::optional<TypeRef> type;
+    ExprPtr init;
+
+    VarDeclStmt(Span span, bool is_var, std::string name, Span name_span)
+        : Stmt(StmtKind::VarDecl, span), is_var(is_var), name(std::move(name)), name_span(name_span) {}
+};
+
+struct AssignStmt final : Stmt {
+    std::string name;
+    Span name_span;
+    ExprPtr value;
+
+    AssignStmt(Span span, std::string name, Span name_span, ExprPtr value)
+        : Stmt(StmtKind::Assign, span), name(std::move(name)), name_span(name_span), value(std::move(value)) {}
+};
+
+struct IfStmt final : Stmt {
+    ExprPtr cond;
+    std::unique_ptr<BlockStmt> then_block;
+    StmtPtr else_branch; // null, BlockStmt, or IfStmt
+
+    IfStmt(Span span, ExprPtr cond, std::unique_ptr<BlockStmt> then_block, StmtPtr else_branch)
+        : Stmt(StmtKind::If, span),
+          cond(std::move(cond)),
+          then_block(std::move(then_block)),
+          else_branch(std::move(else_branch)) {}
+};
+
+struct WhileStmt final : Stmt {
+    ExprPtr cond;
+    std::unique_ptr<BlockStmt> body;
+
+    WhileStmt(Span span, ExprPtr cond, std::unique_ptr<BlockStmt> body)
+        : Stmt(StmtKind::While, span), cond(std::move(cond)), body(std::move(body)) {}
+};
+
+struct ReturnStmt final : Stmt {
+    ExprPtr value; // null for `return`
+    ReturnStmt(Span span, ExprPtr value) : Stmt(StmtKind::Return, span), value(std::move(value)) {}
+};
+
+struct ExprStmt final : Stmt {
+    ExprPtr expr;
+    ExprStmt(Span span, ExprPtr expr) : Stmt(StmtKind::Expr, span), expr(std::move(expr)) {}
+};
+
+// ------------------------------------------------------------------- functions
+
+struct Param {
+    std::string name;
+    Span name_span;
+    TypeRef type;
+    Span span;
+};
+
+struct FunctionDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<Param> params;
+    std::optional<TypeRef> return_type; // absent means Void
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct Program {
+    std::vector<FunctionDecl> functions;
+};
+
+} // namespace vela

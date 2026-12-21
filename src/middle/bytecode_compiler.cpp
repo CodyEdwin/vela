@@ -1,0 +1,284 @@
+#include "middle/bytecode_compiler.hpp"
+
+#include <utility>
+
+namespace vela {
+
+BytecodeCompiler::BytecodeCompiler(const SourceManager&) {}
+
+std::uint32_t BytecodeCompiler::offset_of(Span span) const {
+    return span.valid ? span.begin : 0;
+}
+
+int BytecodeCompiler::add_constant(FunctionBytecode& out, const Value& value) {
+    for (std::size_t i = 0; i < out.constants.size(); ++i) {
+        if (values_equal(out.constants[i], value)) {
+            return static_cast<int>(i);
+        }
+    }
+    out.constants.push_back(value);
+    return static_cast<int>(out.constants.size() - 1);
+}
+
+void BytecodeCompiler::emit(FunctionBytecode& out, OpCode op, std::int32_t a, std::int32_t b,
+                            std::uint32_t offset) {
+    Instruction instruction;
+    instruction.op = op;
+    instruction.a = a;
+    instruction.b = b;
+    instruction.offset = offset;
+    out.code.push_back(instruction);
+}
+
+std::size_t BytecodeCompiler::emit_jump(FunctionBytecode& out, OpCode op, std::uint32_t offset) {
+    emit(out, op, 0, 0, offset);
+    return out.code.size() - 1;
+}
+
+void BytecodeCompiler::patch_jump(FunctionBytecode& out, std::size_t index, std::size_t target) {
+    out.code[index].a = static_cast<std::int32_t>(target);
+}
+
+void BytecodeCompiler::push_default_value(FunctionBytecode& out, Type type, std::uint32_t offset) {
+    Value value{Unit{}};
+    if (type == Type::int_type()) {
+        value = std::int64_t{0};
+    } else if (type == Type::bool_type()) {
+        value = false;
+    } else if (type == Type::string_type()) {
+        value = std::string{};
+    }
+    const int index = add_constant(out, value);
+    emit(out, OpCode::Constant, index, 0, offset);
+}
+
+std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& program) {
+    BytecodeProgram bytecode;
+    bytecode.main_index = program.main_index;
+    bytecode.functions.reserve(program.functions.size());
+    for (const HirFunction& function : program.functions) {
+        FunctionBytecode out;
+        compile_function(function, out);
+        bytecode.functions.push_back(std::move(out));
+    }
+    return bytecode;
+}
+
+void BytecodeCompiler::compile_function(const HirFunction& function, FunctionBytecode& out) {
+    out.name = function.name;
+    out.arity = static_cast<int>(function.params.size());
+    out.local_count = function.local_count;
+    out.return_type = function.return_type;
+    out.file = function.span.valid ? function.span.file : 0;
+
+    compile_stmts(function.body, out);
+
+    // Safe fallthrough: sema guarantees explicit returns in non-Void
+    // functions, but every path must leave a well-typed value for the VM.
+    const std::uint32_t offset = function.span.valid ? function.span.end : 0;
+    push_default_value(out, function.return_type, offset);
+    emit(out, OpCode::Return, 0, 0, offset);
+}
+
+void BytecodeCompiler::compile_stmts(const std::vector<HirStmtPtr>& statements,
+                                     FunctionBytecode& out) {
+    for (const HirStmtPtr& statement : statements) {
+        compile_stmt(*statement, out);
+    }
+}
+
+void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) {
+    const std::uint32_t offset = offset_of(stmt.span);
+    switch (stmt.kind) {
+        case HirStmtKind::VarDecl: {
+            const auto& decl = static_cast<const HirVarDecl&>(stmt);
+            compile_expr(*decl.init, out);
+            emit(out, OpCode::SetLocal, decl.slot, 0, offset);
+            break;
+        }
+        case HirStmtKind::Assign: {
+            const auto& assign = static_cast<const HirAssign&>(stmt);
+            compile_expr(*assign.value, out);
+            emit(out, OpCode::SetLocal, assign.slot, 0, offset);
+            break;
+        }
+        case HirStmtKind::If: {
+            const auto& branch = static_cast<const HirIf&>(stmt);
+            compile_expr(*branch.cond, out);
+            const std::size_t jump_false = emit_jump(out, OpCode::JumpIfFalse, offset_of(branch.cond->span));
+            compile_stmts(branch.then_body, out);
+            if (!branch.has_else) {
+                patch_jump(out, jump_false, out.code.size());
+            } else {
+                const std::size_t jump_end = emit_jump(out, OpCode::Jump, offset);
+                patch_jump(out, jump_false, out.code.size());
+                compile_stmts(branch.else_body, out);
+                patch_jump(out, jump_end, out.code.size());
+            }
+            break;
+        }
+        case HirStmtKind::While: {
+            const auto& loop = static_cast<const HirWhile&>(stmt);
+            const std::size_t loop_start = out.code.size();
+            compile_expr(*loop.cond, out);
+            const std::size_t jump_false =
+                emit_jump(out, OpCode::JumpIfFalse, offset_of(loop.cond->span));
+            compile_stmts(loop.body, out);
+            emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
+            patch_jump(out, jump_false, out.code.size());
+            break;
+        }
+        case HirStmtKind::Return: {
+            const auto& ret = static_cast<const HirReturn&>(stmt);
+            if (ret.value) {
+                compile_expr(*ret.value, out);
+                emit(out, OpCode::Return, 0, 0, offset_of(ret.value->span));
+            } else {
+                const int index = add_constant(out, Value{Unit{}});
+                emit(out, OpCode::Constant, index, 0, offset);
+                emit(out, OpCode::Return, 0, 0, offset);
+            }
+            break;
+        }
+        case HirStmtKind::Expr: {
+            const auto& expr_stmt = static_cast<const HirExprStmt&>(stmt);
+            compile_expr(*expr_stmt.expr, out);
+            emit(out, OpCode::Pop, 0, 0, offset);
+            break;
+        }
+    }
+}
+
+void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) {
+    const std::uint32_t offset = offset_of(expr.span);
+    switch (expr.kind) {
+        case HirExprKind::Error: {
+            const int index = add_constant(out, Value{std::int64_t{0}});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::IntLit: {
+            const auto& lit = static_cast<const HirIntLit&>(expr);
+            const int index = add_constant(out, Value{lit.value});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::BoolLit: {
+            const auto& lit = static_cast<const HirBoolLit&>(expr);
+            const int index = add_constant(out, Value{lit.value});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::StringLit: {
+            const auto& lit = static_cast<const HirStringLit&>(expr);
+            const int index = add_constant(out, Value{lit.value});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::Local: {
+            const auto& local = static_cast<const HirLocal&>(expr);
+            emit(out, OpCode::GetLocal, local.slot, 0, offset);
+            break;
+        }
+        case HirExprKind::Unary: {
+            const auto& unary = static_cast<const HirUnary&>(expr);
+            compile_expr(*unary.operand, out);
+            emit(out, unary.op == UnaryOp::Neg ? OpCode::Neg : OpCode::Not, 0, 0, offset);
+            break;
+        }
+        case HirExprKind::Binary:
+            compile_binary(static_cast<const HirBinary&>(expr), out);
+            break;
+        case HirExprKind::Call:
+            compile_call(static_cast<const HirCall&>(expr), out);
+            break;
+    }
+}
+
+void BytecodeCompiler::compile_binary(const HirBinary& binary, FunctionBytecode& out) {
+    const std::uint32_t offset = offset_of(binary.span);
+
+    if (binary.op == BinaryOp::And) {
+        compile_expr(*binary.lhs, out);
+        const std::size_t jump_false = emit_jump(out, OpCode::JumpIfFalse, offset);
+        compile_expr(*binary.rhs, out);
+        const std::size_t jump_end = emit_jump(out, OpCode::Jump, offset);
+        patch_jump(out, jump_false, out.code.size());
+        const int false_index = add_constant(out, Value{false});
+        emit(out, OpCode::Constant, false_index, 0, offset);
+        patch_jump(out, jump_end, out.code.size());
+        return;
+    }
+
+    if (binary.op == BinaryOp::Or) {
+        compile_expr(*binary.lhs, out);
+        const std::size_t jump_true = emit_jump(out, OpCode::JumpIfTrue, offset);
+        compile_expr(*binary.rhs, out);
+        const std::size_t jump_end = emit_jump(out, OpCode::Jump, offset);
+        patch_jump(out, jump_true, out.code.size());
+        const int true_index = add_constant(out, Value{true});
+        emit(out, OpCode::Constant, true_index, 0, offset);
+        patch_jump(out, jump_end, out.code.size());
+        return;
+    }
+
+    compile_expr(*binary.lhs, out);
+    compile_expr(*binary.rhs, out);
+
+    OpCode op = OpCode::Add;
+    switch (binary.op) {
+        case BinaryOp::Add:
+            op = OpCode::Add;
+            break;
+        case BinaryOp::Sub:
+            op = OpCode::Sub;
+            break;
+        case BinaryOp::Mul:
+            op = OpCode::Mul;
+            break;
+        case BinaryOp::Div:
+            op = OpCode::Div;
+            break;
+        case BinaryOp::Mod:
+            op = OpCode::Mod;
+            break;
+        case BinaryOp::Eq:
+            op = OpCode::Equal;
+            break;
+        case BinaryOp::NotEq:
+            op = OpCode::NotEqual;
+            break;
+        case BinaryOp::Lt:
+            op = OpCode::Less;
+            break;
+        case BinaryOp::LtEq:
+            op = OpCode::LessEq;
+            break;
+        case BinaryOp::Gt:
+            op = OpCode::Greater;
+            break;
+        case BinaryOp::GtEq:
+            op = OpCode::GreaterEq;
+            break;
+        case BinaryOp::And:
+        case BinaryOp::Or:
+            break; // handled above
+    }
+    emit(out, op, 0, 0, offset);
+}
+
+void BytecodeCompiler::compile_call(const HirCall& call, FunctionBytecode& out) {
+    for (const HirExprPtr& arg : call.args) {
+        compile_expr(*arg, out);
+    }
+    const std::uint32_t offset = offset_of(call.span);
+    if (call.is_builtin) {
+        emit(out, OpCode::CallBuiltin, static_cast<std::int32_t>(call.builtin),
+             static_cast<std::int32_t>(call.args.size()), offset);
+    } else {
+        emit(out, OpCode::Call, call.function_index, static_cast<std::int32_t>(call.args.size()),
+             offset);
+    }
+}
+
+} // namespace vela

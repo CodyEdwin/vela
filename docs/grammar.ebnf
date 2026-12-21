@@ -1,0 +1,85 @@
+(* Vela grammar — Draft 0.1 (M1 subset)
+   Terminals: IDENT, INT, STRING, NEWLINE, EOF, punctuation/keywords in quotes.
+   Newline handling is pragmatic, not context-free: statement terminators are
+   described in prose below. See docs/spec.md §2. *)
+
+program          = { NEWLINE | function_decl } EOF ;
+
+function_decl    = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] block [ decl_end ] ;
+param_list       = param { "," param } ;
+param            = IDENT ":" type ;
+
+(* M1 only accepts the built-in type names; sema rejects everything else. *)
+type             = IDENT ;
+
+block            = "{" { NEWLINE | statement } "}" ;
+
+statement        = var_decl
+                 | assignment
+                 | if_stmt
+                 | while_stmt
+                 | return_stmt
+                 | nested_block
+                 | expr_stmt ;
+
+var_decl         = ( "val" | "var" ) IDENT [ ":" type ] "=" expression stmt_end ;
+
+assignment       = IDENT "=" expression stmt_end ;
+
+if_stmt          = "if" "(" expression ")" block [ else_part ] stmt_end ;
+else_part        = "else" ( block | if_stmt ) ;
+
+while_stmt       = "while" "(" expression ")" block stmt_end ;
+
+return_stmt      = "return" [ expression ] stmt_end ;
+
+nested_block     = block stmt_end ;
+
+expr_stmt        = expression stmt_end ;
+
+(* Statement and declaration terminators:
+     stmt_end  = NEWLINE+ | lookahead("}") | lookahead(EOF)
+     decl_end  = NEWLINE+ | lookahead(EOF)
+   A semicolon is rejected with P006 ("semicolons are not used in Vela").
+   `else` may appear after the closing "}" or after one or more NEWLINE tokens.
+   NEWLINE after "=", after a binary or unary operator, after "(", after ",", and
+   after "->" is ignored as continuation; a NEWLINE before a binary operator is not
+   part of the expression. *)
+
+expression       = or_expr ;
+or_expr          = and_expr { "||" NEWLINE* and_expr } ;
+and_expr         = equality_expr { "&&" NEWLINE* equality_expr } ;
+equality_expr    = comparison_expr { ( "==" | "!=" ) NEWLINE* comparison_expr } ;
+comparison_expr  = term { ( "<" | "<=" | ">" | ">=" ) NEWLINE* term } ;
+term             = factor { ( "+" | "-" ) NEWLINE* factor } ;
+factor           = unary { ( "*" | "/" | "%" ) NEWLINE* unary } ;
+unary            = ( "-" | "!" ) NEWLINE* unary | primary ;
+
+primary          = INT
+                 | STRING
+                 | "true"
+                 | "false"
+                 | IDENT "(" [ arg_list ] ")"
+                 | IDENT
+                 | "(" NEWLINE* expression NEWLINE* ")" ;
+
+arg_list         = argument { "," NEWLINE* argument } ;
+argument         = NEWLINE* expression NEWLINE* ;
+
+(* Parameter lists additionally ignore NEWLINE around "(" , "," and ")". *)
+
+(* Lexical tokens *)
+
+IDENT            = ( letter | "_" ) { letter | digit | "_" } ;
+INT              = digit { digit | "_" } ;          (* validated: no trailing/doubled "_" *)
+STRING           = '"' { string_char | escape } '"' ;
+escape           = "\\" ( "n" | "r" | "t" | "\\" | '"' | "0" ) ;
+NEWLINE          = "\n" ;                          (* CRLF and CR normalised to LF;
+                                                       newline inside a block comment
+                                                       counts as one NEWLINE *)
+EOF              = end of input ;
+
+(* Keywords: as break class continue else enum false for fun if implements import
+   in interface is match module null private public record return sealed true type
+   val var while. Only fun, val, var, if, else, while, return, true, false are
+   accepted by the M1 parser; the rest report P007 when used. *)

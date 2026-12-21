@@ -1,0 +1,159 @@
+#!/bin/sh
+# End-to-end smoke tests for the vela CLI. Run via `make smoke` or directly.
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+VELA="${VELA:-$ROOT/bin/vela}"
+
+if [ ! -x "$VELA" ]; then
+    echo "smoke: $VELA not found; run 'make' first" >&2
+    exit 1
+fi
+
+TMP="${TMPDIR:-/tmp}/vela-smoke.$$"
+mkdir -p "$TMP"
+trap 'rm -rf "$TMP"' EXIT HUP INT TERM
+
+fail() {
+    echo "smoke: FAIL: $*" >&2
+    exit 1
+}
+
+check_output() {
+    file="$1"
+    expected="$2"
+    actual=$("$VELA" run "$file") || fail "run $file exited non-zero"
+    if [ "$actual" != "$expected" ]; then
+        echo "smoke: output mismatch for $file" >&2
+        echo "--- expected ---" >&2
+        printf '%s\n' "$expected" >&2
+        echo "--- actual ---" >&2
+        printf '%s\n' "$actual" >&2
+        exit 1
+    fi
+    echo "ok: run $file"
+}
+
+# ---------------------------------------------------------------- examples
+check_output "$ROOT/examples/hello.vela" "Hello, Vela!"
+
+check_output "$ROOT/examples/fibonacci.vela" "$(printf '0\n1\n1\n2\n3\n5\n8\n13\n21\n34')"
+
+check_output "$ROOT/examples/factorial.vela" \
+    "$(printf '1\n1\n2\n6\n24\n120\n720\n5040\n40320\n362880\n3628800\n39916800\n479001600')"
+
+tour_expected=$(cat <<'EOF'
+Hello, Vela!
+55
+loops work
+negative
+zero
+positive
+false
+true
+999
+55
+EOF
+)
+check_output "$ROOT/examples/tour.vela" "$tour_expected"
+
+# -------------------------------------------------------- compile errors
+cat > "$TMP/bad.vela" <<'EOF'
+fun main() {
+    val x: Int = "three"
+    val length = 1
+    println(lenght)
+}
+EOF
+
+set +e
+"$VELA" check "$TMP/bad.vela" > "$TMP/check.out" 2> "$TMP/check.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "check on bad.vela returned $status (expected 1)"
+grep -q 'error\[T001\]: type mismatch' "$TMP/check.out" || fail "missing T001 in check output"
+grep -q "did you mean 'length'?" "$TMP/check.out" || fail "missing suggestion in check output"
+echo "ok: check reports type error and suggestion"
+
+set +e
+"$VELA" check --json "$TMP/bad.vela" > "$TMP/bad.json" 2> "$TMP/bad.json.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "check --json returned $status (expected 1)"
+[ ! -s "$TMP/bad.json.err" ] || fail "check --json wrote to stderr"
+grep -q '"ok":false' "$TMP/bad.json" || fail "json report missing ok:false"
+grep -q '"code":"T001"' "$TMP/bad.json" || fail "json report missing T001"
+grep -q '"code":"T002"' "$TMP/bad.json" || fail "json report missing T002"
+echo "ok: check --json emits a machine-readable report"
+
+set +e
+"$VELA" run "$TMP/bad.vela" > "$TMP/run.out" 2> "$TMP/run.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "run on bad.vela returned $status (expected 1)"
+[ ! -s "$TMP/run.out" ] || fail "run should not write program output on compile error"
+grep -q 'error\[T001\]' "$TMP/run.err" || fail "run compile errors should go to stderr"
+echo "ok: run sends compile errors to stderr"
+
+# ------------------------------------------------------- semicolon hint
+cat > "$TMP/semi.vela" <<'EOF'
+fun main() {
+    val x = 1;
+}
+EOF
+set +e
+"$VELA" run "$TMP/semi.vela" > "$TMP/semi.out" 2> "$TMP/semi.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "semicolon program returned $status (expected 1)"
+grep -q 'P006' "$TMP/semi.err" || fail "semicolon should report P006"
+grep -q 'semicolons are not used in Vela' "$TMP/semi.err" || fail "semicolon hint missing"
+echo "ok: semicolons are rejected with a hint"
+
+# --------------------------------------------------------- runtime errors
+cat > "$TMP/div.vela" <<'EOF'
+fun divide(a: Int, b: Int) -> Int {
+    return a / b
+}
+
+fun main() {
+    println("before")
+    println(divide(10, 0))
+    println("after")
+}
+EOF
+
+set +e
+"$VELA" run "$TMP/div.vela" > "$TMP/div.out" 2> "$TMP/div.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "division by zero returned $status (expected 1)"
+[ "$(cat "$TMP/div.out")" = "before" ] || fail "program output before runtime error was not preserved"
+grep -q 'error\[R001\]: division by zero' "$TMP/div.err" || fail "missing R001 diagnostic"
+grep -q 'at main (' "$TMP/div.err" || fail "missing stack trace note in runtime diagnostic"
+echo "ok: runtime errors preserve output and carry stack traces"
+
+set +e
+"$VELA" run --json "$TMP/div.vela" > "$TMP/divj.out" 2> "$TMP/divj.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "run --json div.vela returned $status (expected 1)"
+[ "$(cat "$TMP/divj.out")" = "before" ] || fail "run --json polluted stdout"
+grep -q '"code":"R001"' "$TMP/divj.err" || fail "run --json missing R001 on stderr"
+echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr"
+
+# ----------------------------------------------------------- CLI plumbing
+"$VELA" version > "$TMP/version.out" || fail "vela version failed"
+grep -q '^vela 0\.1\.0' "$TMP/version.out" || fail "unexpected version output"
+"$VELA" help > "$TMP/help.out" || fail "vela help failed"
+grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
+
+set +e
+"$VELA" run "$TMP/does-not-exist.vela" > "$TMP/missing.out" 2> "$TMP/missing.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "missing file returned $status (expected 2)"
+grep -q 'cannot read' "$TMP/missing.err" || fail "missing file error message not found"
+echo "ok: CLI version, help, and I/O errors"
+
+echo "smoke: all checks passed"

@@ -1,0 +1,60 @@
+#pragma once
+
+#include "common/diagnostic.hpp"
+#include "front/ast.hpp"
+#include "front/token.hpp"
+
+#include <optional>
+#include <vector>
+
+namespace vela {
+
+// Recursive-descent parser for Vela. The parser recovers at statement and
+// top-level boundaries and reports diagnostics through the bag it is given.
+class Parser {
+public:
+    Parser(const std::vector<Token>& tokens, DiagnosticBag& diagnostics);
+    Program parse_program();
+
+private:
+    const Token& peek(std::size_t offset = 0) const;
+    const Token& advance();
+    bool at(TokenKind kind) const;
+    bool match(TokenKind kind);
+    const Token* expect_token(TokenKind kind, std::string code, std::string message);
+    void error_at(const Token& token, std::string code, std::string message);
+    void skip_newlines();
+    void expect_statement_end();
+    void synchronize_statement();
+    void synchronize_top_level();
+
+    std::optional<FunctionDecl> parse_function();
+    bool parse_params(std::vector<Param>& out);
+    std::optional<TypeRef> parse_type_ref();
+    std::unique_ptr<BlockStmt> parse_block();
+
+    StmtPtr parse_statement();
+    StmtPtr parse_var_decl();
+    StmtPtr parse_assignment();
+    StmtPtr parse_if(bool require_end);
+    StmtPtr parse_while();
+    StmtPtr parse_return();
+    StmtPtr parse_block_statement();
+
+    ExprPtr parse_expression();
+    ExprPtr parse_or();
+    ExprPtr parse_and();
+    ExprPtr parse_equality();
+    ExprPtr parse_comparison();
+    ExprPtr parse_term();
+    ExprPtr parse_factor();
+    ExprPtr parse_unary();
+    ExprPtr parse_primary();
+    ExprPtr parse_call();
+
+    const std::vector<Token>& tokens_;
+    DiagnosticBag& diagnostics_;
+    std::size_t pos_ = 0;
+};
+
+} // namespace vela

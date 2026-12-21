@@ -1,0 +1,76 @@
+cmake_minimum_required(VERSION 3.20)
+project(vela VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+option(VELA_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+
+if(MSVC)
+    set(VELA_WARNINGS /W4 /WX /permissive- /GR-)
+else()
+    set(VELA_WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wshadow=local -Werror -fno-rtti)
+endif()
+
+function(vela_configure_target target)
+    target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+    target_compile_options(${target} PRIVATE ${VELA_WARNINGS})
+    if(VELA_SANITIZE AND NOT MSVC)
+        target_compile_options(${target} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(${target} PRIVATE -fsanitize=address,undefined)
+    endif()
+endfunction()
+
+add_library(vela_common STATIC
+    src/common/source.cpp
+    src/common/diagnostic.cpp
+    src/common/diagnostic_renderer.cpp
+)
+vela_configure_target(vela_common)
+
+add_library(vela_front STATIC
+    src/front/token.cpp
+    src/front/lexer.cpp
+    src/front/parser.cpp
+    src/front/sema.cpp
+)
+vela_configure_target(vela_front)
+target_link_libraries(vela_front PUBLIC vela_common)
+
+add_library(vela_middle STATIC
+    src/middle/bytecode_compiler.cpp
+    src/middle/pipeline.cpp
+)
+vela_configure_target(vela_middle)
+target_link_libraries(vela_middle PUBLIC vela_front)
+
+add_library(vela_vm STATIC
+    src/vm/vm.cpp
+)
+vela_configure_target(vela_vm)
+target_link_libraries(vela_vm PUBLIC vela_common)
+
+add_executable(vela src/cli/main.cpp)
+vela_configure_target(vela)
+target_link_libraries(vela PRIVATE vela_middle vela_vm)
+
+enable_testing()
+
+add_executable(vela_tests
+    tests/test_main.cpp
+    tests/common_tests.cpp
+    tests/lexer_tests.cpp
+    tests/parser_tests.cpp
+    tests/sema_tests.cpp
+    tests/vm_tests.cpp
+)
+vela_configure_target(vela_tests)
+target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)
+
+add_test(NAME vela_tests COMMAND vela_tests)
+
+if(UNIX)
+    add_test(NAME vela_smoke COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/scripts/smoke.sh)
+    set_tests_properties(vela_smoke PROPERTIES ENVIRONMENT "VELA=$<TARGET_FILE:vela>")
+endif()
