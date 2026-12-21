@@ -1,13 +1,13 @@
-# Vela Language Specification — Draft 0.13 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.14 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
 `fun` keyword, Java-style packages and imports, classes with inheritance,
 interfaces with multiple interface inheritance, enums, records, sealed types,
 `match` expressions with class/interface type patterns and binding patterns,
-interface default methods, top-level `public`/package-private visibility,
-flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and the built-in
-error primitives. It is the normative reference for what `vela` accepts
+interface default methods, top-level `public`/package-private visibility, type
+tests and casts (`is`/`as`), flow-sensitive null safety (`T?`, `null`, `!`),
+lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -28,12 +28,12 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
   by convention (`Int`, `Bool`, `String`, `Void`, `List`, class/interface names).
 - Keywords are reserved and cannot be used as identifiers:
 
-  Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `import`, `in`, `interface`, `match`,
-  `null`, `package`, `private`, `public`, `record`, `return`, `sealed`, `this`,
-  `true`, `while`.
+  Implemented: `as`, `break`, `class`, `continue`, `else`, `enum`, `extends`,
+  `false`, `final`, `for`, `if`, `implements`, `import`, `in`, `interface`, `is`,
+  `match`, `null`, `package`, `private`, `public`, `record`, `return`, `sealed`,
+  `this`, `true`, `while`.
 
-  Reserved for future milestones: `as`, `is`, `module`, `type`.
+  Reserved for future milestones: `module`, `type`.
 
   `sealed` is a declaration modifier allowed before `class` or `interface`.
   `permits` is a contextual identifier in class/interface headers (not a
@@ -607,10 +607,11 @@ Lowest to highest:
 | 2 | `&&` | left |
 | 3 | `==`, `!=` | left |
 | 4 | `<`, `<=`, `>`, `>=` | left |
-| 5 | `+`, `-` | left |
-| 6 | `*`, `/`, `%` | left |
-| 7 | unary `-`, `!` | right |
-| 8 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion) | left-to-right |
+| 5 | `is`, `as` | left |
+| 6 | `+`, `-` | left |
+| 7 | `*`, `/`, `%` | left |
+| 8 | unary `-`, `!` | right |
+| 9 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion) | left-to-right |
 
 ### 5.2 Operators
 
@@ -857,12 +858,63 @@ println(name!);
   Assigning to the local clears its narrowing because the assigned value may be
   `null`. Narrowing applies to locals/parameters only; field access still
   requires a null check into a local or `!` on each use.
+- **Type-test narrowing:** `x is T` narrows a local variable/parameter in the
+  true branch of `if (x is T)`, in the right operand of `x is T && ...`, and in
+  guard clauses the same way as null checks (§5.9). Assigning to the local
+  clears the narrowing.
 - **Nested nullable types:** `List<String?>` holds nullable elements; loop
   variables must be declared nullable to receive them when iterating unless
   narrowed. `List<Int>?` is a nullable list; unwrap/narrow before indexing,
   `len`, `push`, or iteration. Records can have nullable components
   (`record Note(String text, String? tag)`) and nullable values print as `null`
   inside lists and records. `toString(nullable)` is rejected until narrowed.
+
+### 5.9 Type tests and casts
+
+```
+Bool isDog = animal is Dog;
+Dog dog = animal as Dog;
+Dog? maybeDog = maybeAnimal as Dog?;
+if (animal is Dog) {
+    println(animal.breed); // animal narrowed to Dog
+}
+```
+
+- `expr is Type` is a `Bool` expression: `true` when the runtime value is a
+  non-null instance of `Type`; `null` yields `false`. `expr as Type` returns the
+  original value with static type `Type` if the runtime check succeeds.
+- `is` and `as` bind tighter than comparisons/equality and looser than `+`/`-`,
+  are left-associative, and their right operand is a type name
+  (`Type name` / qualified / `?`, parsed like other type references):
+  `a is Dog == true` is `(a is Dog) == true`; `a + 1 as Int` is
+  `(a + 1) as Int`; `a as Animal as Dog` casts left to right.
+- **Operand and target types:** both must have nominal reference types: class
+  (including records), interface, or enum (`T040` otherwise; `Int`, `Bool`,
+  `String`, `List<T>`, `Void`, and `null` operands/targets are not nominal).
+  The operand may be nullable, and `as` targets may be nullable (`Dog?`, which
+  includes null); `is` targets must be non-nullable (`T040` for `is Dog?`).
+- **Static possibility (`T040`):** a test/cast is allowed when the operand and
+  target may overlap: one is assignable to the other, two interfaces may be
+  implemented by a common class, or a non-record class and an interface may
+  overlap (a subclass could implement it). Unrelated classes/records/enums,
+  records/enums against interfaces, class/enum pairs, etc. are rejected with
+  `T040` because the test/cast can never succeed. Unknown target types are
+  `T003`.
+- **Runtime semantics:** `is` checks the runtime class hierarchy for class
+  targets, transitive implemented interfaces for interface targets, and runtime
+  enum identity for enum targets. `as` performs the same check:
+  - matching value → returns the value unchanged with target type;
+  - mismatched value → runtime error `R007` (`type cast failed`);
+  - `null` with nullable target → returns `null`;
+  - `null` with non-nullable target → runtime error `R007`.
+- **Flow narrowing:** in the true branch of `if (x is T)` and the right side of
+  `x is T && ...`, a local/parameter `x` narrows to the more specific of its
+  static type and non-null `T` (e.g. `Animal?` narrows to `Dog` for `x is Dog`).
+  Only locals/parameters narrow; fields require `as`/a local copy. Assigning to
+  the local clears narrowing.
+- `as` can be chained (`value as Animal as Dog`), with each cast checked at
+  runtime. `is`/`as` never mutate the value; they operate on the existing
+  reference.
 
 ## 6. Statements
 
@@ -954,6 +1006,7 @@ trace notes. Output written before the error is kept.
 | `R004` | `panic(message)` executed |
 | `R005` | `assert(condition)` failed |
 | `R006` | Non-null assertion `x!` evaluated on `null` |
+| `R007` | Type cast `as` failed (null or wrong runtime type) |
 | `R090` | Invalid bytecode detected by the VM (never produced by the compiler) |
 | `R091` | Missing or invalid entry point metadata (never produced by the compiler) |
 
@@ -962,8 +1015,8 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: type tests/casts (`is`/`as`),
-user-defined generics, a named `module` system beyond packages, static members,
+Not implemented yet: user-defined generics, a named `module` system beyond
+packages, static members,
 secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
 `Map` and other collections, string indexing/slicing, closures/first-class
 functions, field-level flow-narrowing, pattern guards, smart casts, `Result`/`?`,

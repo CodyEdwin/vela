@@ -707,7 +707,7 @@ TEST_CASE(vm_rejects_malformed_isinstance_bytecode) {
         Instruction test;
         test.op = OpCode::IsInstance;
         test.a = 0;
-        test.b = 2;
+        test.b = 3;
         fn.code.push_back(test);
         Instruction ret;
         ret.op = OpCode::Return;

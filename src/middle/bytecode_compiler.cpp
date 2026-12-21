@@ -414,6 +414,19 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
         case HirExprKind::Match:
             compile_match(static_cast<const HirMatch&>(expr), out);
             break;
+        case HirExprKind::Is: {
+            const auto& is_expr = static_cast<const HirIsTest&>(expr);
+            compile_expr(*is_expr.operand, out);
+            emit(out, OpCode::IsInstance, is_expr.target_index, is_expr.target_kind, offset);
+            break;
+        }
+        case HirExprKind::As: {
+            const auto& as_expr = static_cast<const HirAsCast&>(expr);
+            compile_expr(*as_expr.operand, out);
+            emit(out, OpCode::CastInstance, as_expr.target_index,
+                 as_expr.target_kind + (as_expr.type.nullable ? 10 : 0), offset);
+            break;
+        }
     }
 }
 

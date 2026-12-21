@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <expected>
+#include <optional>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -49,6 +50,8 @@ private:
         std::size_t base = 0;
     };
 
+    std::optional<bool> value_matches_type(const Value& value, int kind, int target,
+                                           std::string& error) const;
     RuntimeError make_error(const std::string& code, const std::string& message,
                             std::uint32_t top_offset) const;
     std::unexpected<RuntimeError> fail(const std::string& code, const std::string& message,

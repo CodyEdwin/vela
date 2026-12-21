@@ -194,6 +194,8 @@ private:
                                     const std::string& interface_name) const;
     bool is_assignable(const Type& from, const Type& to) const;
     bool is_sealed_type(const Type& type) const;
+    std::optional<Type> lookup_named_type_quiet(const TypeRef& ref) const;
+    bool types_may_overlap(const Type& a, const Type& b) const;
     bool pattern_type_covers(const Type& candidate, const std::vector<Type>& patterns) const;
     bool sealed_type_covered(const Type& type, const std::vector<Type>& patterns,
                              int depth = 0) const;

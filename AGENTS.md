@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.13.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.14.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §10. Do not
@@ -142,8 +142,10 @@ type patterns (`Circle c`), typed wildcards (`Circle _`), and binding patterns
 follow Java-style rules with top-level `public` exports (package-private by
 default; `M005` across packages); interfaces may declare public default methods
 with bodies (class methods override defaults; conflicting defaults require an
-override, `T039`); `vela build` packages a project into a `.vpk` archive and
-`.vpk` files can be used as classpath libraries. Diagnostics are documented in
+override, `T039`); `is`/`as` type tests/casts support nominal class, interface,
+enum, and record targets with `T040` validation, local narrowing, and `R007`
+failed casts; `vela build` packages a project into a `.vpk` archive and `.vpk`
+files can be used as classpath libraries. Diagnostics are documented in
 `docs/diagnostics.md`; packaging is documented in `docs/packaging.md`.
 
 ## History
@@ -161,3 +163,4 @@ override, `T039`); `vela build` packages a project into a `.vpk` archive and
 - **0.11.0-dev** — Sealed classes/interfaces with `permits`, non-instantiable sum roots, class/interface/record type patterns, typed wildcards, binding patterns, nested sealed exhaustiveness, runtime `IsInstance`, `T038`, `VELC` v2.
 - **0.12.0-dev** — Interface default methods with bodies, virtual dispatch fallback, interface/class default conflict rules (`T039`), diamond specificity, package support.
 - **0.13.0-dev** — Top-level `public` exports with package-private defaults, cross-package visibility enforcement (`M005`).
+- **0.14.0-dev** — `is` type tests and `as` casts (nominal class/interface/enum/record targets, null-aware casts, flow narrowing, `T040`, `R007`, VELC v3).

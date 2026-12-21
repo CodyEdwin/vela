@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.13 (M3/M4 in progress)
+(* Vela grammar — Draft 0.14 (M3/M4 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -87,7 +87,8 @@ expression       = or_expr ;
 or_expr          = and_expr { "||" and_expr } ;
 and_expr         = equality_expr { "&&" equality_expr } ;
 equality_expr    = comparison_expr { ( "==" | "!=" ) comparison_expr } ;
-comparison_expr  = term { ( "<" | "<=" | ">" | ">=" ) term } ;
+comparison_expr  = type_test { ( "<" | "<=" | ">" | ">=" ) type_test } ;
+type_test        = term { ( "is" | "as" ) type } ;
 term             = factor { ( "+" | "-" ) factor } ;
 factor           = unary { ( "*" | "/" | "%" ) unary } ;
 unary            = ( "-" | "!" ) unary | postfix ;
@@ -135,11 +136,11 @@ interpolation    = "{" expression "}" ;
 NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normalised to LF *)
 
 (* Keywords — implemented in this draft:
-     break class continue else enum extends false final for if implements import
-     in interface match null package private public record return sealed this
-     true while
+     as break class continue else enum extends false final for if implements
+     import in interface is match null package private public record return sealed
+     this true while
    (`public`/`private` are member visibility modifiers; at top level they are P001.
     `sealed` modifies class/interface declarations; `permits` is contextual.)
    Reserved for future milestones (P007 in declaration/statement position):
-     as is module type
+     module type
    `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)

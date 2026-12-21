@@ -60,6 +60,7 @@ private:
     ExprPtr parse_and();
     ExprPtr parse_equality();
     ExprPtr parse_comparison();
+    ExprPtr parse_type_test();
     ExprPtr parse_term();
     ExprPtr parse_factor();
     ExprPtr parse_unary();

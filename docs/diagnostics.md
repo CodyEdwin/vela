@@ -158,6 +158,7 @@ if any `P` error occurred.
 | `T037` | Nullable value used without a null check, or invalid non-null assertion | `cannot access field 'name' on nullable type User?; check for null or use '!'` / `cannot index a nullable value of type List<Int>?; check for null or use '!'` / `cannot apply '!' to null` |
 | `T038` | Invalid sealed type declaration, unpermitted subtype, or direct instantiation of a sealed class | `unknown permitted type 'Nope' in sealed class 'S'` / `class 'B' extends sealed class 'S' but is not permitted; add it to 'permits'` / `sealed class 'Expr' cannot be instantiated directly` |
 | `T039` | Conflicting/ambiguous interface default methods or default/abstract declarations in an interface or class | `interface 'K' inherits conflicting default methods for 'd' from 'I' and 'J'; override 'd' in 'K'` / `class 'C' inherits abstract and default declarations for 'd'` |
+| `T040` | Invalid type test/cast operand or target, nullable `is` target, or impossible test/cast | `type test requires a nominal class, interface, enum, or record operand, found Int` / `type test between 'Animal' and 'Size' can never succeed` / `type test target cannot be nullable; test for null separately` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are
@@ -187,6 +188,7 @@ innermost frame supplies the source span and each caller frame becomes a note
 | `R004` | `panic(message)` executed | `panic: <message>` |
 | `R005` | `assert(condition)` evaluated to `false` | `assertion failed` |
 | `R006` | Non-null assertion `x!` evaluated on `null` | `null assertion failed` |
+| `R007` | Type cast `as` failed (null to non-null target or mismatched runtime type) | `type cast failed` |
 | `R090` | The VM detected malformed or internally inconsistent bytecode (defence in depth; compiler output never triggers this) | `invalid bytecode: ...` |
 | `R091` | Entry point metadata is missing or invalid | `program has no valid entry point` |
 

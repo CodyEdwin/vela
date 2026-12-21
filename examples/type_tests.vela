@@ -1,0 +1,57 @@
+interface Named {
+    String label();
+}
+
+class Animal(final String name) {
+    String speak() { return "..."; }
+}
+
+class Dog(String name, final String breed) extends Animal(name) {
+    String speak() { return "woof"; }
+}
+
+class Cat(String name) extends Animal(name) {
+    String speak() { return "meow"; }
+}
+
+class Item(final String name) implements Named {
+    String label() { return "item:{name}"; }
+}
+
+enum Color {
+    Red,
+    Blue,
+}
+
+record Point(Int x, Int y);
+
+String describe(Animal animal) {
+    if (animal is Dog) {
+        return "dog:{animal.breed}";
+    }
+    return "other:{animal.name}";
+}
+
+Void main() {
+    Animal a = Dog("rex", "lab");
+    println("{a is Dog} {a is Cat} {a is Animal} {a is Named}");
+
+    Animal? maybe = null;
+    println(maybe is Dog);
+    Dog? none = maybe as Dog?;
+    println(none == null);
+    Dog d = a as Dog;
+    println("{d.breed} {d.speak()}");
+
+    Named n = Item("box");
+    println("{n is Item} {(n as Item).name}");
+
+    Color c = Color.Red;
+    println("{c is Color} {c as Color == Color.Blue}");
+
+    Point p = Point(1, 2);
+    println("{p is Point} {(p as Point).x + (p as Point).y}");
+
+    println(describe(a));
+    println(describe(Cat("m")));
+}

@@ -69,6 +69,65 @@ Value materialise_constant(Heap& heap, const BytecodeProgram& program,
 
 } // namespace
 
+std::optional<bool> Vm::value_matches_type(const Value& value, int kind, int target,
+                                           std::string& error) const {
+    if (kind < 0 || kind > 2) {
+        error = "invalid type test target kind";
+        return std::nullopt;
+    }
+    if (kind == 0 && (target < 0 || static_cast<std::size_t>(target) >= program_.classes.size())) {
+        error = "class index out of range";
+        return std::nullopt;
+    }
+    if (kind == 1 && (target < 0 || target >= program_.interface_count)) {
+        error = "interface index out of range";
+        return std::nullopt;
+    }
+    if (kind == 2 &&
+        (target < 0 || static_cast<std::size_t>(target) >= program_.enums.size())) {
+        error = "enum index out of range";
+        return std::nullopt;
+    }
+    if (std::holds_alternative<NullValue>(value)) {
+        return false;
+    }
+    if (kind == 2) {
+        const auto* enum_value = std::get_if<EnumObj*>(&value);
+        if (enum_value == nullptr || *enum_value == nullptr) {
+            error = "type test on a non-enum value";
+            return std::nullopt;
+        }
+        return (*enum_value)->enum_index == target;
+    }
+    InstanceObj* instance = as_instance(value);
+    if (instance == nullptr) {
+        error = "type test on a non-instance value";
+        return std::nullopt;
+    }
+    if (instance->class_id < 0 ||
+        static_cast<std::size_t>(instance->class_id) >= program_.classes.size()) {
+        error = "instance class id out of range";
+        return std::nullopt;
+    }
+    int current = instance->class_id;
+    std::size_t depth = 0;
+    while (current >= 0 && static_cast<std::size_t>(current) < program_.classes.size() &&
+           depth <= program_.classes.size()) {
+        const ClassBytecode& klass = program_.classes[static_cast<std::size_t>(current)];
+        if (kind == 0 && current == target) {
+            return true;
+        }
+        if (kind == 1 &&
+            std::find(klass.interface_ids.begin(), klass.interface_ids.end(), target) !=
+                klass.interface_ids.end()) {
+            return true;
+        }
+        current = klass.parent_index;
+        ++depth;
+    }
+    return false;
+}
+
 Vm::Vm(const BytecodeProgram& program, std::ostream& out, VmOptions options)
     : program_(program), out_(out), options_(options), heap_(options.gc_threshold) {}
 
@@ -533,49 +592,50 @@ std::expected<void, RuntimeError> Vm::run() {
                 }
                 const int target = instruction.a;
                 const int kind = instruction.b;
-                if (kind != 0 && kind != 1) {
+                if (kind != 0 && kind != 1 && kind != 2) {
                     return invalid("invalid IsInstance target kind");
-                }
-                if (kind == 0 &&
-                    (target < 0 || static_cast<std::size_t>(target) >= program_.classes.size())) {
-                    return invalid("class index out of range in IsInstance");
-                }
-                if (kind == 1 &&
-                    (target < 0 || target >= program_.interface_count)) {
-                    return invalid("interface index out of range in IsInstance");
                 }
                 Value value = std::move(stack_.back());
                 stack_.pop_back();
-                InstanceObj* instance = as_instance(value);
-                if (instance == nullptr) {
-                    return invalid("IsInstance on a non-instance value");
+                std::string match_error;
+                const std::optional<bool> matched =
+                    value_matches_type(value, kind, target, match_error);
+                if (!matched) {
+                    return invalid(match_error);
                 }
-                if (instance->class_id < 0 ||
-                    static_cast<std::size_t>(instance->class_id) >= program_.classes.size()) {
-                    return invalid("instance class id out of range in IsInstance");
+                stack_.push_back(Value{*matched});
+                break;
+            }
+            case OpCode::CastInstance: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in CastInstance");
                 }
-                bool matched = false;
-                int current = instance->class_id;
-                std::size_t depth = 0;
-                while (current >= 0 &&
-                       static_cast<std::size_t>(current) < program_.classes.size() &&
-                       depth <= program_.classes.size()) {
-                    const ClassBytecode& klass =
-                        program_.classes[static_cast<std::size_t>(current)];
-                    if (kind == 0 && current == target) {
-                        matched = true;
+                const int target = instruction.a;
+                const int raw_kind = instruction.b;
+                const bool allow_null = raw_kind >= 10;
+                const int kind = allow_null ? raw_kind - 10 : raw_kind;
+                if (kind < 0 || kind > 2) {
+                    return invalid("invalid CastInstance target kind");
+                }
+                Value value = std::move(stack_.back());
+                stack_.pop_back();
+                if (std::holds_alternative<NullValue>(value)) {
+                    if (allow_null) {
+                        stack_.push_back(Value{NullValue{}});
                         break;
                     }
-                    if (kind == 1 &&
-                        std::find(klass.interface_ids.begin(), klass.interface_ids.end(), target) !=
-                            klass.interface_ids.end()) {
-                        matched = true;
-                        break;
-                    }
-                    current = klass.parent_index;
-                    ++depth;
+                    return fail("R007", "type cast failed", offset);
                 }
-                stack_.push_back(Value{matched});
+                std::string match_error;
+                const std::optional<bool> matched =
+                    value_matches_type(value, kind, target, match_error);
+                if (!matched) {
+                    return invalid(match_error);
+                }
+                if (!*matched) {
+                    return fail("R007", "type cast failed", offset);
+                }
+                stack_.push_back(std::move(value));
                 break;
             }
             case OpCode::SetField: {

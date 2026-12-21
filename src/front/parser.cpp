@@ -18,8 +18,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwImplements:
         case TokenKind::KwModule:
         case TokenKind::KwType:
-        case TokenKind::KwAs:
-        case TokenKind::KwIs:
             return true;
         default:
             return false;
@@ -1354,14 +1352,14 @@ ExprPtr Parser::parse_equality() {
 }
 
 ExprPtr Parser::parse_comparison() {
-    ExprPtr lhs = parse_term();
+    ExprPtr lhs = parse_type_test();
     if (!lhs) {
         return nullptr;
     }
     while (at(TokenKind::Less) || at(TokenKind::LessEqual) || at(TokenKind::Greater) ||
            at(TokenKind::GreaterEqual)) {
         const TokenKind op_kind = advance().kind;
-        ExprPtr rhs = parse_term();
+        ExprPtr rhs = parse_type_test();
         if (!rhs) {
             return nullptr;
         }
@@ -1384,6 +1382,27 @@ ExprPtr Parser::parse_comparison() {
         lhs = std::make_unique<BinaryExpr>(span, op, std::move(lhs), std::move(rhs));
     }
     return lhs;
+}
+
+ExprPtr Parser::parse_type_test() {
+    ExprPtr expr = parse_term();
+    if (!expr) {
+        return nullptr;
+    }
+    while (at(TokenKind::KwIs) || at(TokenKind::KwAs)) {
+        const TokenKind op_kind = advance().kind;
+        std::optional<TypeRef> type = parse_type_ref();
+        if (!type) {
+            return nullptr;
+        }
+        const Span span = merge_spans(expr->span, type->span);
+        if (op_kind == TokenKind::KwIs) {
+            expr = std::make_unique<IsExpr>(span, std::move(expr), std::move(*type));
+        } else {
+            expr = std::make_unique<AsExpr>(span, std::move(expr), std::move(*type));
+        }
+    }
+    return expr;
 }
 
 ExprPtr Parser::parse_term() {

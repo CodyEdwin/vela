@@ -48,7 +48,8 @@ enum class OpCode : std::uint8_t {
     GetField,    // a = field index; pops receiver, pushes field value
     SetField,    // a = field index; pops value then receiver
     AssertNonNull, // peeks top of stack; R006 if it is null
-    IsInstance   // pops value, pushes Bool; a = class/interface id, b = 0 class / 1 interface
+    IsInstance,   // pops value, pushes Bool; a = class/interface/enum id, b = 0 class / 1 interface / 2 enum
+    CastInstance  // pops value, pushes it or fails R007; a = id, b = kind (+10 allows null)
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -121,6 +122,8 @@ inline const char* opcode_name(OpCode op) {
             return "AssertNonNull";
         case OpCode::IsInstance:
             return "IsInstance";
+        case OpCode::CastInstance:
+            return "CastInstance";
     }
     return "?";
 }

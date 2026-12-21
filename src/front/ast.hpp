@@ -52,7 +52,9 @@ enum class ExprKind {
     Member,
     MethodCall,
     Match,
-    NonNull
+    NonNull,
+    Is,
+    As
 };
 
 struct Expr {
@@ -88,6 +90,20 @@ struct NonNullExpr final : Expr {
     ExprPtr operand;
     NonNullExpr(Span span, ExprPtr operand)
         : Expr(ExprKind::NonNull, span), operand(std::move(operand)) {}
+};
+
+struct IsExpr final : Expr {
+    ExprPtr operand;
+    TypeRef type;
+    IsExpr(Span span, ExprPtr operand, TypeRef type)
+        : Expr(ExprKind::Is, span), operand(std::move(operand)), type(std::move(type)) {}
+};
+
+struct AsExpr final : Expr {
+    ExprPtr operand;
+    TypeRef type;
+    AsExpr(Span span, ExprPtr operand, TypeRef type)
+        : Expr(ExprKind::As, span), operand(std::move(operand)), type(std::move(type)) {}
 };
 
 struct NameExpr final : Expr {

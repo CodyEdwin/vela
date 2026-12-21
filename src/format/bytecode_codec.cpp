@@ -10,7 +10,7 @@ namespace vela {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 2;
+constexpr std::uint32_t kVersion = 3;
 constexpr unsigned char kMagic[4] = {'V', 'E', 'L', 'C'};
 constexpr std::uint32_t kMaxItems = 10000000U;
 constexpr int kMaxTypeDepth = 64;
@@ -370,7 +370,7 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
             if (!body.ok()) {
                 break;
             }
-            if (op > static_cast<std::uint8_t>(OpCode::IsInstance)) {
+            if (op > static_cast<std::uint8_t>(OpCode::CastInstance)) {
                 body.fail("invalid opcode in bytecode");
                 break;
             }

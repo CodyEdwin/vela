@@ -37,7 +37,9 @@ enum class HirExprKind {
     FieldGet,
     EnumValue,
     Match,
-    NonNull
+    NonNull,
+    Is,
+    As
 };
 
 struct HirExpr {
@@ -79,6 +81,29 @@ struct HirNonNull final : HirExpr {
     HirExprPtr operand;
     HirNonNull(Span span, Type type, HirExprPtr operand)
         : HirExpr(HirExprKind::NonNull, type, span), operand(std::move(operand)) {}
+};
+
+struct HirIsTest final : HirExpr {
+    HirExprPtr operand;
+    int target_kind = 0; // 0 class/record, 1 interface, 2 enum
+    int target_index = -1;
+    HirIsTest(Span span, HirExprPtr operand, int target_kind, int target_index)
+        : HirExpr(HirExprKind::Is, Type::bool_type(), span),
+          operand(std::move(operand)),
+          target_kind(target_kind),
+          target_index(target_index) {}
+};
+
+struct HirAsCast final : HirExpr {
+    HirExprPtr operand;
+    int target_kind = 0;
+    int target_index = -1;
+    HirAsCast(Span span, Type result_type, HirExprPtr operand, int target_kind,
+              int target_index)
+        : HirExpr(HirExprKind::As, result_type, span),
+          operand(std::move(operand)),
+          target_kind(target_kind),
+          target_index(target_index) {}
 };
 
 struct HirLocal final : HirExpr {

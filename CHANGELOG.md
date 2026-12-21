@@ -4,6 +4,30 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.14.0-dev: type tests and casts (`is`/`as`)
+
+### Added
+
+- **Type tests:** `expr is Type` returns `Bool` (`null` yields `false`) for
+  nominal class/interface/enum/record targets, using runtime class hierarchy,
+  flattened interface ids, and enum identity. `is` targets cannot be nullable
+  (`T040`), operands may be nullable, and static impossibility/non-nominal
+  operands or targets report `T040`; unknown targets report `T003`.
+- **Casts:** `expr as Type` returns the value with target type on success,
+  fails with runtime error `R007` (`type cast failed`) on mismatches, passes
+  `null` through for nullable targets (`Dog?`), and fails on `null` for
+  non-nullable targets. Casts chain left-to-right (`x as Animal as Dog`).
+- **Precedence and flow narrowing:** `is`/`as` are implemented keywords binding
+  tighter than comparisons/equality and looser than `+`/`-`. Locals/parameters
+  narrow in the true branch of `if (x is T)` and right operand of
+  `x is T && ...` (nullable values narrow to non-null target/current types);
+  assignments clear narrowing.
+- **Runtime/bytecode:** `IsInstance` now handles enum targets and returns false
+  for null; new `CastInstance` opcode validates target indices/kinds and
+  enforces R007/R090 safety. `VELC` artifact format bumped to version 3.
+- New `examples/type_tests.vela`, `tests/type_tests_tests.cpp`, and smoke
+  coverage; CLI version is now `0.14.0-dev`.
+
 ## [Unreleased] — 0.13.0-dev: top-level visibility
 
 ### Added

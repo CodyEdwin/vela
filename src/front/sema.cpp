@@ -1357,6 +1357,42 @@ void TypeChecker::finalize_sealed_types() {
     }
 }
 
+std::optional<Type> TypeChecker::lookup_named_type_quiet(const TypeRef& ref) const {
+    Type base = Type::error();
+    if (const auto found = class_index_.find(ref.name); found != class_index_.end()) {
+        base = class_type_of(classes_[static_cast<std::size_t>(found->second)]);
+    } else if (interface_index_.find(ref.name) != interface_index_.end()) {
+        base = Type::interface_type(ref.name);
+    } else if (enum_index_.find(ref.name) != enum_index_.end()) {
+        base = Type::enum_type(ref.name);
+    } else {
+        return std::nullopt;
+    }
+    if (ref.nullable) {
+        base = base.as_nullable();
+    }
+    return base;
+}
+
+bool TypeChecker::types_may_overlap(const Type& a, const Type& b) const {
+    const Type left = a.non_nullable();
+    const Type right = b.non_nullable();
+    if (is_assignable(left, right) || is_assignable(right, left)) {
+        return true;
+    }
+    if (left.is_interface() || right.is_interface()) {
+        const Type& other = left.is_interface() ? right : left;
+        if (other.is_interface()) {
+            return true; // a class may implement both interfaces
+        }
+        if (other.is_class() && !other.is_record()) {
+            return true; // a subclass may implement the interface
+        }
+        return false; // records and enums cannot implement interfaces
+    }
+    return false; // unrelated classes/records/enums have disjoint hierarchies
+}
+
 bool TypeChecker::is_sealed_type(const Type& type) const {
     if (type.is_class()) {
         const auto found = class_index_.find(type.class_name);
@@ -2147,6 +2183,44 @@ Type TypeChecker::effective_local_type(const LocalVar& var) const {
 std::vector<TypeChecker::NarrowFact> TypeChecker::null_facts(const Expr& expr,
                                                              bool truthy) const {
     std::vector<NarrowFact> facts;
+    if (expr.kind == ExprKind::Is) {
+        if (!truthy) {
+            return facts;
+        }
+        const auto& is_expr = static_cast<const IsExpr&>(expr);
+        if (is_expr.operand->kind != ExprKind::Name) {
+            return facts;
+        }
+        const auto& name = static_cast<const NameExpr&>(*is_expr.operand);
+        const LocalVar* var = lookup_local(name.name);
+        if (var == nullptr || !var->type.is_valid() || var->type.is_error()) {
+            return facts;
+        }
+        const std::optional<Type> target = lookup_named_type_quiet(is_expr.type);
+        if (!target) {
+            return facts;
+        }
+        const Type target_base = target->non_nullable();
+        const Type current = effective_local_type(*var);
+        const Type current_base = current.non_nullable();
+        const bool current_nominal = current_base.is_class() || current_base.is_interface() ||
+                                     current_base.is_enum();
+        const bool target_nominal = target_base.is_class() || target_base.is_interface() ||
+                                    target_base.is_enum();
+        if (!current_nominal || !target_nominal || !types_may_overlap(current_base, target_base)) {
+            return facts;
+        }
+        Type narrowed = Type::error();
+        if (is_assignable(target_base, current_base)) {
+            narrowed = target_base;
+        } else if (is_assignable(current_base, target_base)) {
+            narrowed = current_base;
+        } else {
+            narrowed = target_base;
+        }
+        facts.push_back(NarrowFact{var->slot, narrowed});
+        return facts;
+    }
     if (expr.kind != ExprKind::Binary) {
         return facts;
     }
@@ -2738,6 +2812,112 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                                                     std::move(operand));
             }
             return operand; // redundant assertion on a non-null value
+        }
+        case ExprKind::Is: {
+            const auto& is_expr = static_cast<const IsExpr&>(expr);
+            HirExprPtr operand = check_expr(*is_expr.operand);
+            std::optional<Type> target = resolve_type(is_expr.type, false);
+            if (!operand->type.is_valid() || operand->type.is_error() || !target) {
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            const Type operand_base = operand->type.non_nullable();
+            const Type target_base = target->non_nullable();
+            const bool operand_nominal = operand_base.is_class() || operand_base.is_interface() ||
+                                         operand_base.is_enum();
+            const bool target_nominal = target_base.is_class() || target_base.is_interface() ||
+                                        target_base.is_enum();
+            if (!operand_nominal) {
+                diagnostics_.error("T040", is_expr.operand->span,
+                                   "type test requires a nominal class, interface, enum, or record "
+                                   "operand, found " +
+                                       operand->type.name());
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (!target_nominal) {
+                diagnostics_.error("T040", is_expr.type.span,
+                                   "type test target must be a class, interface, enum, or record "
+                                   "type, found " +
+                                       target->name());
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (target->nullable) {
+                diagnostics_.error("T040", is_expr.type.span,
+                                   "type test target cannot be nullable; test for null separately");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (!types_may_overlap(operand_base, target_base)) {
+                diagnostics_.error("T040", expr.span,
+                                   "type test between '" + operand->type.name() + "' and '" +
+                                       target->name() + "' can never succeed");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            int kind = 0;
+            int index = -1;
+            if (target_base.is_enum()) {
+                kind = 2;
+                const auto found = enum_index_.find(target_base.class_name);
+                index = found != enum_index_.end() ? found->second : -1;
+            } else if (target_base.is_class()) {
+                kind = 0;
+                const auto found = class_index_.find(target_base.class_name);
+                index = found != class_index_.end() ? found->second : -1;
+            } else {
+                kind = 1;
+                const auto found = interface_index_.find(target_base.class_name);
+                index = found != interface_index_.end() ? found->second : -1;
+            }
+            return std::make_unique<HirIsTest>(expr.span, std::move(operand), kind, index);
+        }
+        case ExprKind::As: {
+            const auto& as_expr = static_cast<const AsExpr&>(expr);
+            HirExprPtr operand = check_expr(*as_expr.operand);
+            std::optional<Type> target = resolve_type(as_expr.type, false);
+            if (!operand->type.is_valid() || operand->type.is_error() || !target) {
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            const Type operand_base = operand->type.non_nullable();
+            const Type target_base = target->non_nullable();
+            const bool operand_nominal = operand_base.is_class() || operand_base.is_interface() ||
+                                         operand_base.is_enum();
+            const bool target_nominal = target_base.is_class() || target_base.is_interface() ||
+                                        target_base.is_enum();
+            if (!operand_nominal) {
+                diagnostics_.error("T040", as_expr.operand->span,
+                                   "type cast requires a nominal class, interface, enum, or record "
+                                   "operand, found " +
+                                       operand->type.name());
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (!target_nominal) {
+                diagnostics_.error("T040", as_expr.type.span,
+                                   "type cast target must be a class, interface, enum, or record "
+                                   "type, found " +
+                                       target->name());
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (!types_may_overlap(operand_base, target_base)) {
+                diagnostics_.error("T040", expr.span,
+                                   "type cast between '" + operand->type.name() + "' and '" +
+                                       target->name() + "' can never succeed");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            int kind = 0;
+            int index = -1;
+            if (target_base.is_enum()) {
+                kind = 2;
+                const auto found = enum_index_.find(target_base.class_name);
+                index = found != enum_index_.end() ? found->second : -1;
+            } else if (target_base.is_class()) {
+                kind = 0;
+                const auto found = class_index_.find(target_base.class_name);
+                index = found != class_index_.end() ? found->second : -1;
+            } else {
+                kind = 1;
+                const auto found = interface_index_.find(target_base.class_name);
+                index = found != interface_index_.end() ? found->second : -1;
+            }
+            return std::make_unique<HirAsCast>(expr.span, *target, std::move(operand), kind,
+                                               index);
         }
         case ExprKind::Name: {
             const auto& name = static_cast<const NameExpr&>(expr);

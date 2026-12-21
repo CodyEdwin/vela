@@ -306,6 +306,20 @@ EOF
 )
 check_output "$ROOT/examples/default_methods.vela" "$defaults_expected"
 
+types_expected=$(cat <<'EOF'
+true false true false
+false
+true
+lab woof
+true box
+true false
+true 3
+dog:lab
+other:m
+EOF
+)
+check_output "$ROOT/examples/type_tests.vela" "$types_expected"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -383,7 +397,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.13\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.14\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

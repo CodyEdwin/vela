@@ -567,6 +567,18 @@ private:
             case ExprKind::NonNull:
                 rewrite_expr(ctx, *static_cast<NonNullExpr&>(expr).operand);
                 break;
+            case ExprKind::Is: {
+                auto& is_expr = static_cast<IsExpr&>(expr);
+                rewrite_expr(ctx, *is_expr.operand);
+                rewrite_type_ref(ctx.unit, is_expr.type);
+                break;
+            }
+            case ExprKind::As: {
+                auto& as_expr = static_cast<AsExpr&>(expr);
+                rewrite_expr(ctx, *as_expr.operand);
+                rewrite_type_ref(ctx.unit, as_expr.type);
+                break;
+            }
             case ExprKind::Unary:
                 rewrite_expr(ctx, *static_cast<UnaryExpr&>(expr).operand);
                 break;
