@@ -24,8 +24,9 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
   - `make check` — both
   - CMake equivalent: configure with C++23 and run `ctest --output-on-failure`.
   - Use `SAN=1` for an ASan+UBSan build, or `SAN=ubsan` for UBSan only, when the
-    environment supports it. Sanitizer builds default to `-O1 -g0` and compile
-    much faster with `CXX=clang++ -j4` (override `CXXFLAGS` if needed).
+    environment supports it. Sanitizer builds default to `-O0 -g0` and compile
+    much faster with `CXX=clang++ -j6` (override `CXXFLAGS`, e.g. `-O1 -g0`,
+    for optimizer-sensitive checks).
 - **Every user-visible change updates docs and tests.**
   - Language rules → `docs/spec.md`, `docs/grammar.ebnf`, tests in `tests/`.
   - New/changed diagnostics → `docs/diagnostics.md` (codes are stable; add new codes,
