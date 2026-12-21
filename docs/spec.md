@@ -1,10 +1,10 @@
-# Vela Language Specification — Draft 0.8 (M3 in progress)
+# Vela Language Specification — Draft 0.9 (M3 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
-`fun` keyword, classes with inheritance and interfaces, enums, records, `match`
-expressions, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
-the built-in error primitives. It is the normative reference for what `vela` accepts
+`fun` keyword, classes with inheritance, interfaces with multiple interface
+inheritance, enums, records, `match` expressions, flow-sensitive null safety
+(`T?`, `null`, `!`), lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -142,8 +142,10 @@ Rules:
 - `to` is a nullable reference type and `from` is assignable to its non-nullable
   base type (`Dog` is assignable to `Animal?`, `String` to `String?`, and
   `Dog?` to `Animal?`); or
+- `to` is an interface type and `from` is an interface type that equals or
+  transitively extends `to`; or
 - `to` is an interface type and `from` is a class type that implements `to`
-  directly or through its ancestor chain; or
+  directly, through a superinterface, or through its ancestor chain; or
 - `to` and `from` are class types and `from` is the same class or a descendant
   (via `extends`) of `to`.
 
@@ -151,7 +153,7 @@ A nullable value is never assignable to a non-nullable type (`T001`). All other
 combinations require identical types. `List<T>` is invariant
 (`List<Rect>` is not assignable to `List<Shape>`), though an individual element
 of a `List<Shape>` literal or a `push` to it may be any class implementing
-`Shape`. Interfaces do not extend other interfaces. Assignability is checked for
+`Shape`. Assignability is checked for
 variable initializers, assignments, field initializers/assignments, return
 values, function/method/constructor arguments, list literal elements, index
 assignment, and `push` values.
@@ -354,6 +356,8 @@ class Rect(final Int w, final Int h) implements Shape {
 }
 ```
 
+- An interface is declared as
+  `interface Name [ extends Parent { "," Parent } ] { method signatures }`.
 - An interface declares method signatures only:
   `[ "public" ] ReturnType name(params);`. It has no fields, constructors,
   method bodies, or nested declarations. Writing a body is `P001`. Interface
@@ -371,12 +375,24 @@ class Rect(final Int w, final Int h) implements Shape {
   provide (or inherit) a method with the same name, identical parameter types in
   order, and identical return type (`T028`). Additional methods/fields are
   allowed; one method may satisfy the same signature in several interfaces.
-- Interfaces do not extend other interfaces and have no default methods in this
-  milestone.
-- A class value is implicitly assignable to every interface implemented by the
-  class or any ancestor (§3.1). Calls through an interface-typed receiver
+- **Interface inheritance:** an interface may extend one or more other
+  interfaces (`extends Named, Sized`). Parent names must be interfaces
+  (`T029` for unknown parents, classes/records, self-extension, duplicates, or
+  cycles). An interface inherits all methods of its ancestors; its method set is
+  the flattened union of its own methods and inherited methods.
+- An interface may redeclare an inherited method only with an unchanged
+  signature; an incompatible redeclaration, or inheriting incompatible
+  signatures for the same method name from two parents, is `T030`. Identical
+  signatures from multiple parents merge cleanly.
+- A class `implements I` must provide (or inherit from a superclass) every
+  method of `I` and of every interface `I` transitively extends (`T028`).
+- A class value is implicitly assignable to every interface it implements,
+  every ancestor of those interfaces, and every interface implemented by any
+  class ancestor (§3.1). An interface value is implicitly assignable to every
+  interface it transitively extends. Calls through any interface-typed receiver
   dispatch virtually. Assigning an interface value back to a class type requires
   a type test/cast, which is not implemented yet (`T001`).
+- Interfaces have no default methods in this milestone.
 - Interfaces are not printable and do not support `==`/`!=`.
 
 ### 4.5 Enums
@@ -762,9 +778,9 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: `sealed`, interface inheritance and default
-methods, class/type patterns and variable-binding patterns in `match`, type
-tests/casts, user-defined generics, modules and imports, top-level visibility,
+Not implemented yet: `sealed`, interface default methods, class/type patterns
+and variable-binding patterns in `match`, type tests/casts, user-defined
+generics, modules and imports, top-level visibility,
 static members, secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers, `Map`
 and other collections, string indexing/slicing, closures/first-class functions,
 nullable types, `Result`/`?`, exceptions, concurrency, reflection, test blocks,

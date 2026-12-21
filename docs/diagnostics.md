@@ -146,9 +146,9 @@ if any `P` error occurred.
 | `T024` | Unknown method or method call on a non-class value | `type 'Point' has no method 'foo'` / `cannot call method 'foo' on type Int` |
 | `T025` | Assignment to an immutable (`final`) field | `cannot assign to immutable field 'value'` |
 | `T027` | `implements` clause names an unknown interface or repeats an interface | `unknown interface 'Nope'` / `class 'A' implements interface 'I' more than once` |
-| `T028` | Class does not implement an interface method with the required signature | `class 'Missing' does not implement method 'name' required by interface 'Shape'` |
-| `T029` | Invalid `extends` clause (unknown parent, interface parent, self-extension, cycle) | `unknown parent class 'Nope'` / `cyclic inheritance involving 'A'` |
-| `T030` | Method override has an incompatible signature | `method 'B.f' overrides 'A.f' with an incompatible signature` |
+| `T028` | Class does not implement an interface method (including inherited interface methods) with the required signature | `class 'Missing' does not implement method 'name' required by interface 'Shape'` |
+| `T029` | Invalid `extends` clause (unknown parent, class/interface mismatch, self-extension, duplicate parent, cycle) | `unknown parent class 'Nope'` / `unknown parent interface 'Nope'` / `interface 'Self' cannot extend itself` / `cyclic interface inheritance involving 'A'` |
+| `T030` | Method override or interface method redeclaration/merge has an incompatible signature | `method 'B.f' overrides 'A.f' with an incompatible signature` / `interface method 'C.same' conflicts with inherited method from 'B' with an incompatible signature` |
 | `T031` | `match` scrutinee is not matchable (only `Int`, `Bool`, `String`, enum) | `cannot match on a value of type P (matchable: Int, Bool, String, enum)` |
 | `T032` | Invalid, mismatched, unknown, or unreachable `match` pattern | `unreachable match arm` / `unknown enum 'Nope' in match pattern` / `match pattern of type Int does not match scrutinee type Color` |
 | `T033` | Non-exhaustive `match` | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Int: add a wildcard '_' arm` |

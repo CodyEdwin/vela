@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.8 (M3 in progress)
+(* Vela grammar — Draft 0.9 (M3 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -20,7 +20,8 @@ ctor_param       = [ visibility ] [ "final" ] type IDENT ;
 field_decl       = [ visibility ] [ "final" ] type IDENT "=" expression ";" ;
 method_decl      = [ visibility ] type IDENT "(" [ param_list ] ")" block ;
 
-interface_decl   = "interface" IDENT "{" { NEWLINE | ";" | interface_method } "}" ;
+interface_decl   = "interface" IDENT [ "extends" IDENT { "," IDENT } ]
+                   "{" { NEWLINE | ";" | interface_method } "}" ;
 interface_method = [ visibility ] type IDENT "(" [ param_list ] ")" ";" ;   (* private rejected by sema *)
 
 enum_decl        = "enum" IDENT "{" { NEWLINE | enum_value ( "," | ";" ) } [ enum_value [ "," | ";" ] ] "}" ;

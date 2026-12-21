@@ -201,7 +201,10 @@ vertical slice small and correct, and defers these without changing the pipeline
   intercept calls inside the declaring class. Nullable references are tracked in
   `Type::nullable`; sema narrows local slots in a side map, lowers `x!` to
   `HirNonNull`/`AssertNonNull` (runtime `R006` on a `NullValue`), and stores
-  `NullValue` as a GC-inert constant. M5/M6 may tune the GC
+  `NullValue` as a GC-inert constant. Interface inheritance is resolved during
+  sema (`finalize_interfaces` validates parents/cycles and flattens inherited
+  method signatures into each interface); virtual dispatch still uses method
+  names/selectors, so no new opcodes are needed. M5/M6 may tune the GC
   (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox

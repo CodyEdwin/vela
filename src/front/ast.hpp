@@ -371,6 +371,7 @@ struct InterfaceDecl {
     std::string name;
     Span name_span;
     Span span;
+    std::vector<InterfaceRef> parents;
     std::vector<InterfaceMethodDecl> methods;
 };
 

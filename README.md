@@ -9,11 +9,12 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.8.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.9.0-dev (M3 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
-> inheritance, interfaces with virtual dispatch, enums with exhaustive `match`
-> expressions, records with structural equality, `private`/`public` member
+> inheritance, interfaces with multiple interface inheritance and virtual
+> dispatch, enums with exhaustive `match` expressions, records with structural
+> equality, `private`/`public` member
 > visibility, flow-sensitive null safety (`T?`, `null`, `!`), `List<T>`, `for`
 > loops, string interpolation, and `panic`/`assert`. Sealed types, closures,
 > `Result`, modules, the standard library, and the AI/agent tooling are next —
@@ -107,9 +108,11 @@ Void main() {
 - **Lists:** `List<Int> xs = [1, 2, 3];`, `xs[0]`, `xs[0] = 5;`, `len(xs)`,
   `push(xs, 4)`.
 - **OOP:** classes with primary constructors, fields, methods, `this`, single
-  inheritance with virtual dispatch, interfaces with `implements`, field hiding,
-  overriding with exact signature matching, and `private`/`public` member
-  visibility. No abstract classes, `super`, or secondary constructors yet.
+  inheritance with virtual dispatch, interfaces with `implements` and multiple
+  interface inheritance (`interface Described extends Named, Sized`), field
+  hiding, overriding with exact signature matching, and `private`/`public`
+  member visibility. No abstract classes, interface default methods, `super`,
+  or secondary constructors yet.
 - **Enums and `match`:** `enum Color { Red, Green, Blue }`; constants are
   `Color.Red`; `match (value) { pattern => expression, ... }` with literal,
   enum-constant, and `_` wildcard patterns; exhaustive checking for enums and
@@ -172,7 +175,8 @@ Void main() {
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
-`inheritance`, `enums`, `records`, `visibility`, and `null_safety`.
+`inheritance`, `enums`, `records`, `visibility`, `null_safety`, and
+`interface_inheritance`.
 
 ### Diagnostics
 
@@ -225,6 +229,10 @@ error[R001]: division by zero
   member access/assignment, method chaining, single inheritance, field hiding,
   constructor chaining/initialization order, virtual dispatch, interfaces with
   implementation verification, and GC-managed instances.
+- **Interface inheritance:** `interface Child extends ParentA, ParentB` with
+  transitive method-set flattening, `T029` parent/cycle validation, `T030`
+  incompatible redeclaration/merge checks, full ancestor method requirements
+  (`T028`), and interface-to-superinterface assignability.
 - **Enums + range matching:** top-level `enum` declarations with comma-separated
   constants, `Enum.Value` access, printing/equality, and `match` expressions with
   literal/enum/wildcard patterns, exhaustiveness checks, duplicate/unreachable arm
@@ -252,12 +260,12 @@ error[R001]: division by zero
 ### Not implemented yet
 
 Sealed types, class/type/variable-binding patterns in `match`, interface
-inheritance and default methods, type tests/casts, user-defined generics,
-modules/imports, top-level/member visibility beyond `private` fields and
-methods, static members, secondary constructors, `super`, closures/first-class
-functions, `Map` and other collections, field-level flow narrowing/smart casts,
-`Result`/`?`, standard library modules, formatter, package manager, test
-blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
+default methods, type tests/casts, user-defined generics, modules/imports,
+top-level/member visibility beyond `private` fields and methods, static
+members, secondary constructors, `super`, closures/first-class functions, `Map`
+and other collections, field-level flow narrowing/smart casts, `Result`/`?`,
+standard library modules, formatter, package manager, test blocks, capability
+sandbox, LSP, and `vela mcp`. Reserved keywords such as
 `sealed` and `import` produce a clear "reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
@@ -282,10 +290,11 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
 - **M1 — Hello world end-to-end (done):** lexer/parser/sema/HIR/bytecode/VM.
 - **M2 — Real programs (done):** GC heap, strings/interpolation, `List<T>`,
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
-- **M3 — OOP and safety (in progress):** classes, inheritance, interfaces,
-  virtual dispatch, field hiding, constructors, enums, `match`, records,
-  member visibility, and null safety (done); sealed types and richer patterns
-  still to come.
+- **M3 — OOP and safety (in progress):** classes, inheritance, interfaces
+  (including interface inheritance), virtual dispatch, field hiding,
+  constructors, enums, `match`, records, member visibility, and null safety
+  (done); sealed types, interface default methods, and richer patterns still to
+  come.
 - **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
   generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON

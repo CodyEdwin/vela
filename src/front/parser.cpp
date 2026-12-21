@@ -597,6 +597,20 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
     decl.name_span = name->span;
     decl.span = kw.span;
 
+    if (match(TokenKind::KwExtends)) {
+        while (true) {
+            const Token* parent = expect_token(
+                TokenKind::Identifier, "P001", "expected a parent interface name after 'extends'");
+            if (parent == nullptr) {
+                return std::nullopt;
+            }
+            decl.parents.push_back(InterfaceRef{parent->text, parent->span});
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+    }
+
     if (!expect_token(TokenKind::LBrace, "P001", "expected '{' to start the interface body")) {
         return std::nullopt;
     }

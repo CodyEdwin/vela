@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M3-dev** (v0.8.0-dev). The compiler supports the M1/M2
+Current milestone: **M3-dev** (v0.9.0-dev). The compiler supports the M1/M2
 subset plus classes, inheritance, interfaces, enums, `match`, and records end to
 end; planned features are listed in the README roadmap and spec §10. Do not
 pretend unimplemented syntax works; reserved keywords must produce clear errors.
@@ -123,8 +123,9 @@ components, structural `==`/`!=`, and `Name(component, ...)` printing. Class
 members can be `private` or `public` (default public; private methods bind
 directly and are not inherited). Null safety: `T?`, `null`, `x == null`/
 `x != null` flow-narrow locals through `if`/guard returns/`&&`/`||`/`while`,
-and `x!` unwraps with runtime `R006` on null. No interfaces extending interfaces
-or default methods yet. Diagnostics are documented in `docs/diagnostics.md`.
+and `x!` unwraps with runtime `R006` on null. Interfaces can extend multiple
+interfaces. No interface default methods yet. Diagnostics are documented in
+`docs/diagnostics.md`.
 
 ## History
 
@@ -136,3 +137,4 @@ or default methods yet. Diagnostics are documented in `docs/diagnostics.md`.
 - **0.6.0-dev** — Records with structural equality and printing.
 - **0.7.0-dev** — `private`/`public` class member visibility (direct-bound private methods).
 - **0.8.0-dev** — Nullable reference types (`T?`), `null`, `!`, local flow narrowing, `R006`/`T036`/`T037`.
+- **0.9.0-dev** — Interface inheritance (`interface I extends A, B`) with flattened method sets.

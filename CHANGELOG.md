@@ -4,6 +4,21 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.9.0-dev: interface inheritance
+
+### Added
+
+- **Interface inheritance:** `interface Child extends ParentA, ParentB { ... }`.
+  Unknown/class/self/duplicate/cyclic parents report `T029`; inherited methods
+  are flattened into each interface's method set; incompatible redeclarations
+  or conflicting inherited signatures report `T030`; classes implementing a
+  derived interface must implement all ancestor methods (`T028`).
+- Interface values are assignable to their superinterfaces, and class values
+  implementing a derived interface are assignable to any ancestor interface.
+  Calls through any interface-typed receiver dispatch virtually.
+- New `examples/interface_inheritance.vela` and
+  `tests/interface_inheritance_tests.cpp`; CLI version is now `0.9.0-dev`.
+
 ## [Unreleased] — 0.8.0-dev: null safety
 
 ### Added

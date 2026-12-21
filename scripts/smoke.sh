@@ -191,6 +191,17 @@ EOF
 )
 check_output "$ROOT/examples/null_safety.vela" "$null_safety_expected"
 
+interface_inheritance_expected=$(cat <<'EOF'
+box:3
+named box
+size 3
+named label
+box
+plain
+EOF
+)
+check_output "$ROOT/examples/interface_inheritance.vela" "$interface_inheritance_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 Void main() {
@@ -278,7 +289,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.8\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.9\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

@@ -130,6 +130,7 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (std::size_t i = 0; i < program.records.size(); ++i) {
         register_record_members(program.records[i], record_class_indices_[i]);
     }
+    finalize_interfaces();
     finalize_class_hierarchy();
     check_program_main(require_main);
 
@@ -242,6 +243,7 @@ void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
     info.name = decl.name;
     info.name_span = decl.name_span;
     info.span = decl.span;
+    info.parents = decl.parents;
 
     const int index = static_cast<int>(interfaces_.size());
     bool conflict = false;
@@ -654,6 +656,120 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
     functions_.push_back(std::move(constructor));
 }
 
+void TypeChecker::finalize_interfaces() {
+    const int count = static_cast<int>(interfaces_.size());
+
+    // Resolve declared parents, rejecting unknown, self, duplicate, and
+    // non-interface parents.
+    for (int i = 0; i < count; ++i) {
+        InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(i)];
+        for (const InterfaceRef& parent : iface.parents) {
+            const auto found = interface_index_.find(parent.name);
+            if (found == interface_index_.end()) {
+                if (class_index_.find(parent.name) != class_index_.end()) {
+                    diagnostics_.error(
+                        "T029", parent.span,
+                        "'" + parent.name + "' is a class, not an interface; interface '" +
+                            iface.name + "' cannot extend it");
+                } else {
+                    diagnostics_.error("T029", parent.span,
+                                       "unknown parent interface '" + parent.name + "'");
+                }
+                continue;
+            }
+            if (found->second == i) {
+                diagnostics_.error("T029", parent.span,
+                                   "interface '" + iface.name + "' cannot extend itself");
+                continue;
+            }
+            if (std::find(iface.parent_indices.begin(), iface.parent_indices.end(),
+                          found->second) != iface.parent_indices.end()) {
+                diagnostics_.error("T029", parent.span,
+                                   "interface '" + iface.name + "' extends interface '" +
+                                       parent.name + "' more than once");
+                continue;
+            }
+            iface.parent_indices.push_back(found->second);
+        }
+    }
+
+    // Postorder walk detects cycles and guarantees parents are flattened
+    // before their children.
+    std::vector<int> state(static_cast<std::size_t>(count), 0);
+    std::vector<int> order;
+    order.reserve(interfaces_.size());
+    std::function<void(int)> visit = [&](int i) {
+        const std::size_t idx = static_cast<std::size_t>(i);
+        if (state[idx] == 1) {
+            diagnostics_.error("T029", interfaces_[idx].name_span,
+                               "cyclic interface inheritance involving '" + interfaces_[idx].name + "'");
+            return;
+        }
+        if (state[idx] == 2) {
+            return;
+        }
+        state[idx] = 1;
+        for (int parent : interfaces_[idx].parent_indices) {
+            if (parent >= 0 && parent < count) {
+                visit(parent);
+            }
+        }
+        state[idx] = 2;
+        order.push_back(i);
+    };
+    for (int i = 0; i < count; ++i) {
+        visit(i);
+    }
+
+    const auto signatures_match = [](const MethodInfo& impl, const MethodInfo& required) {
+        if (impl.param_types.size() != required.param_types.size()) {
+            return false;
+        }
+        if (impl.return_type != required.return_type) {
+            return false;
+        }
+        for (std::size_t i = 0; i < required.param_types.size(); ++i) {
+            if (impl.param_types[i] != required.param_types[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    for (int i : order) {
+        InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(i)];
+        std::vector<std::string> reported;
+        for (int parent : iface.parent_indices) {
+            if (parent < 0 || parent >= count) {
+                continue;
+            }
+            // Copy the parent's flattened method list so cycles/self cannot
+            // invalidate iteration.
+            const std::vector<MethodInfo> inherited = interfaces_[static_cast<std::size_t>(parent)].methods;
+            for (const MethodInfo& method : inherited) {
+                const auto existing = iface.method_index.find(method.name);
+                if (existing != iface.method_index.end()) {
+                    const MethodInfo& current =
+                        iface.methods[static_cast<std::size_t>(existing->second)];
+                    if (!signatures_match(current, method) &&
+                        std::find(reported.begin(), reported.end(), method.name) == reported.end()) {
+                        reported.push_back(method.name);
+                        diagnostics_.error(
+                            "T030", current.name_span,
+                            "interface method '" + iface.name + "." + method.name +
+                                "' conflicts with inherited method from '" +
+                                interfaces_[static_cast<std::size_t>(parent)].name +
+                                "' with an incompatible signature");
+                    }
+                } else {
+                    iface.method_index.emplace(method.name, static_cast<int>(iface.methods.size()));
+                    iface.methods.push_back(method);
+                }
+            }
+        }
+    }
+}
+
 void TypeChecker::finalize_class_hierarchy() {
     const auto count = static_cast<int>(classes_.size());
 
@@ -878,6 +994,38 @@ bool TypeChecker::class_derives_from(const std::string& derived,
     return false;
 }
 
+bool TypeChecker::interface_extends(const std::string& derived,
+                                    const std::string& base) const {
+    if (derived == base) {
+        return true;
+    }
+    const auto start = interface_index_.find(derived);
+    if (start == interface_index_.end()) {
+        return false;
+    }
+    std::vector<int> stack{start->second};
+    std::vector<bool> seen(interfaces_.size(), false);
+    while (!stack.empty()) {
+        const int current = stack.back();
+        stack.pop_back();
+        if (current < 0 || static_cast<std::size_t>(current) >= interfaces_.size()) {
+            continue;
+        }
+        if (seen[static_cast<std::size_t>(current)]) {
+            continue;
+        }
+        seen[static_cast<std::size_t>(current)] = true;
+        const InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(current)];
+        if (iface.name == base) {
+            return true;
+        }
+        for (int parent : iface.parent_indices) {
+            stack.push_back(parent);
+        }
+    }
+    return false;
+}
+
 bool TypeChecker::class_implements_interface(const std::string& class_name,
                                              const std::string& interface_name) const {
     const auto start = class_index_.find(class_name);
@@ -888,9 +1036,10 @@ bool TypeChecker::class_implements_interface(const std::string& class_name,
     std::size_t guard = 0;
     while (current >= 0 && guard <= classes_.size()) {
         const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
-        if (std::find(cls.implements.begin(), cls.implements.end(), interface_name) !=
-            cls.implements.end()) {
-            return true;
+        for (const std::string& implemented : cls.implements) {
+            if (interface_extends(implemented, interface_name)) {
+                return true;
+            }
         }
         current = cls.parent_index;
         ++guard;
@@ -922,6 +1071,9 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
     }
     if (from.is_nullable_reference() || to.is_nullable()) {
         return false; // a nullable value cannot flow into a non-nullable type
+    }
+    if (to.is_interface() && from.is_interface()) {
+        return interface_extends(from.class_name, to.class_name);
     }
     if (to.is_interface() && from.is_class()) {
         return class_implements_interface(from.class_name, to.class_name);

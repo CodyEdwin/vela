@@ -103,7 +103,9 @@ private:
         std::string name;
         Span name_span;
         Span span;
-        std::vector<MethodInfo> methods;
+        std::vector<InterfaceRef> parents;
+        std::vector<int> parent_indices;
+        std::vector<MethodInfo> methods; // own methods plus flattened inherited methods
         std::unordered_map<std::string, int> method_index;
     };
 
@@ -124,6 +126,7 @@ private:
     void register_function(const FunctionDecl& decl);
     void register_class_members(const ClassDecl& decl, int class_index);
     void register_record_members(const RecordDecl& decl, int class_index);
+    void finalize_interfaces();
     void finalize_class_hierarchy();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
@@ -156,6 +159,7 @@ private:
     std::vector<NarrowFact> null_facts(const Expr& expr, bool truthy) const;
     void apply_facts(const std::vector<NarrowFact>& facts);
     bool class_derives_from(const std::string& derived, const std::string& base) const;
+    bool interface_extends(const std::string& derived, const std::string& base) const;
     bool class_implements_interface(const std::string& class_name,
                                     const std::string& interface_name) const;
     bool is_assignable(const Type& from, const Type& to) const;

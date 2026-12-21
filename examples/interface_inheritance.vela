@@ -1,0 +1,56 @@
+interface Named {
+    String name();
+}
+
+interface Sized {
+    Int size();
+}
+
+interface Described extends Named, Sized {
+    String describe();
+}
+
+class Box(final String name, final Int size) implements Described {
+    String name() {
+        return name;
+    }
+
+    Int size() {
+        return size;
+    }
+
+    String describe() {
+        return "{name}:{size}";
+    }
+}
+
+class Label(final String name) implements Named {
+    String name() {
+        return name;
+    }
+}
+
+String showNamed(Named value) {
+    return "named {value.name()}";
+}
+
+String showSized(Sized value) {
+    return "size {value.size()}";
+}
+
+Void main() {
+    Box box = Box("box", 3);
+    Described described = box;
+    Named named = described;
+    Sized sized = box;
+
+    println(box.describe());
+    println(showNamed(named));
+    println(showSized(sized));
+    println(showNamed(Label("label")));
+
+    List<Named> things = [box, Label("plain")];
+    for (Named item in things) {
+        println(item.name());
+    }
+}
