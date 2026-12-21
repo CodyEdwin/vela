@@ -26,6 +26,7 @@ enum class HirExprKind {
     IntLit,
     BoolLit,
     StringLit,
+    NullLit,
     Local,
     Unary,
     Binary,
@@ -35,7 +36,8 @@ enum class HirExprKind {
     NewObject,
     FieldGet,
     EnumValue,
-    Match
+    Match,
+    NonNull
 };
 
 struct HirExpr {
@@ -67,6 +69,16 @@ struct HirStringLit final : HirExpr {
     std::string value;
     HirStringLit(Span span, std::string value)
         : HirExpr(HirExprKind::StringLit, Type::string_type(), span), value(std::move(value)) {}
+};
+
+struct HirNullLit final : HirExpr {
+    explicit HirNullLit(Span span) : HirExpr(HirExprKind::NullLit, Type::null_type(), span) {}
+};
+
+struct HirNonNull final : HirExpr {
+    HirExprPtr operand;
+    HirNonNull(Span span, Type type, HirExprPtr operand)
+        : HirExpr(HirExprKind::NonNull, type, span), operand(std::move(operand)) {}
 };
 
 struct HirLocal final : HirExpr {

@@ -2,7 +2,7 @@
 
 namespace vela {
 
-inline constexpr const char* kVelaVersion = "0.7.0-dev";
+inline constexpr const char* kVelaVersion = "0.8.0-dev";
 inline constexpr const char* kVelaVersionTag = "M3-dev"; // development milestone
 
 } // namespace vela

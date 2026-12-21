@@ -1,0 +1,51 @@
+record Note(String text, String? tag);
+
+String? findName(Int id) {
+    if (id == 1) {
+        return "one";
+    }
+    return null;
+}
+
+String describe(String? value) {
+    if (value == null) {
+        return "missing";
+    }
+    return "name={value} ({len(value)})";
+}
+
+String classify(String? value) {
+    if (value != null && len(value) > 2) {
+        return "long";
+    }
+    if (value == null || len(value) == 0) {
+        return "empty";
+    }
+    return "short";
+}
+
+Void main() {
+    String? maybe = null;
+    println(maybe == null);
+    println(describe(maybe));
+    println(describe(findName(1)));
+    println(classify(findName(1)));
+    println(classify("hi"));
+    println(classify(""));
+
+    String? name = findName(1);
+    println(name!);
+
+    List<String?> names = [null, "a", "bob"];
+    for (String? item in names) {
+        if (item != null) {
+            println("slot: {item}");
+        } else {
+            println("slot: empty");
+        }
+    }
+
+    Note note = Note("todo", null);
+    println(note);
+    println(note == Note("todo", null));
+}

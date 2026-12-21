@@ -9,15 +9,15 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.7.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.8.0-dev (M3 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with virtual dispatch, enums with exhaustive `match`
 > expressions, records with structural equality, `private`/`public` member
-> visibility, `List<T>`, `for` loops, string interpolation, and
-> `panic`/`assert`. Sealed types, null safety, closures, `Result`, modules, the
-> standard library, and the AI/agent tooling are next — see
-> [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
+> visibility, flow-sensitive null safety (`T?`, `null`, `!`), `List<T>`, `for`
+> loops, string interpolation, and `panic`/`assert`. Sealed types, closures,
+> `Result`, modules, the standard library, and the AI/agent tooling are next —
+> see [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
 ## A taste of Vela
@@ -93,18 +93,23 @@ Void main() {
   signatures. Newlines are ordinary whitespace.
 - **Braces are mandatory** for `if`, `else`, `while`, and `for` bodies.
 - **Types are case-sensitive and capitalised**: `Int`, `Bool`, `String`,
-  `Void`, `List<T>`, class/interface names.
+  `Void`, `List<T>`, class/interface/enum/record names, and nullable `T?`
+  reference types.
 - **No `new`:** constructors are called like functions, `Point(3, 4)`.
 - **String interpolation:** `"Hello, {name}! sum = {1 + 2}"`, with `{{`/`}}` for
   literal braces. `+` only concatenates `String + String`.
 - **Error primitives:** `panic("message")` (bottom type `Never`, runtime `R004`)
   and `assert(condition)` (`R005`). No exceptions/`Result` yet.
+- **Null safety:** `String? name = null;`; checks like `if (name != null)` narrow
+  locals in the branch (also `&&`/`||` short-circuit guards, `while`, and guard
+  clauses that return); `name!` unwraps with runtime `R006` on `null`; nullable
+  types cannot be printed/indexed/called without narrowing or `!`.
 - **Lists:** `List<Int> xs = [1, 2, 3];`, `xs[0]`, `xs[0] = 5;`, `len(xs)`,
   `push(xs, 4)`.
 - **OOP:** classes with primary constructors, fields, methods, `this`, single
   inheritance with virtual dispatch, interfaces with `implements`, field hiding,
-  and overriding with exact signature matching. No visibility modifiers,
-  abstract classes, `super`, or secondary constructors yet.
+  overriding with exact signature matching, and `private`/`public` member
+  visibility. No abstract classes, `super`, or secondary constructors yet.
 - **Enums and `match`:** `enum Color { Red, Green, Blue }`; constants are
   `Color.Red`; `match (value) { pattern => expression, ... }` with literal,
   enum-constant, and `_` wildcard patterns; exhaustive checking for enums and
@@ -167,7 +172,7 @@ Void main() {
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
-`inheritance`, `enums`, `records`, and `visibility`.
+`inheritance`, `enums`, `records`, `visibility`, and `null_safety`.
 
 ### Diagnostics
 
@@ -205,9 +210,11 @@ error[R001]: division by zero
 - **Syntax:** type-first declarations, `final`, required semicolons, comments
   (`//`, `/* */`), integer separators, string escapes/interpolation/nesting.
 - **Types:** `Int` (wrapping 64-bit), `Bool`, `String` (UTF-8 bytes),
-  `List<T>`, `Void`, classes, interfaces, enums, records, internal bottom type
-  `Never`. Assignability covers class-to-interface, subclass-to-superclass, and
-  exact nominal matches for enums/records; lists are invariant.
+  `List<T>`, `Void`, classes, interfaces, enums, records, nullable `T?`
+  reference types, and internal bottom type `Never`. Assignability covers
+  class-to-interface, subclass-to-superclass, non-null to nullable widening, and
+  exact nominal matches for enums/records; lists are invariant and null cannot
+  flow to non-nullable types.
 - **Functions:** top-level functions, recursion, forward references, return-path
   checking, no overloading.
 - **Control flow:** `if`/`else if`/`else`, `while`, typed `for` over lists and
@@ -229,6 +236,11 @@ error[R001]: division by zero
   primary constructor parameters; `private` access control (`T034`), private
   methods kept non-inherited/non-virtual, visibility-reduction checks (`T035`),
   and public-only interface methods.
+- **Null safety:** nullable reference types (`String?`, `List<Int>?`, `User?`,
+  `Note?`, `Color?`), `null` literal, null comparisons, local flow narrowing
+  through `if`/`else`, guard returns, `&&`/`||`, and `while`, postfix `!`
+  non-null assertion (`R006`), nullable list elements/record components, and
+  nullable-misuse diagnostics (`T036`/`T037`).
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, class
   instances, records, and enum values; stack traces; malformed-bytecode checks
@@ -243,9 +255,9 @@ Sealed types, class/type/variable-binding patterns in `match`, interface
 inheritance and default methods, type tests/casts, user-defined generics,
 modules/imports, top-level/member visibility beyond `private` fields and
 methods, static members, secondary constructors, `super`, closures/first-class
-functions, `Map` and other collections,
-`Result`/`?`, null safety, standard library modules, formatter, package manager,
-test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
+functions, `Map` and other collections, field-level flow narrowing/smart casts,
+`Result`/`?`, standard library modules, formatter, package manager, test
+blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
 `sealed` and `import` produce a clear "reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
@@ -271,8 +283,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
 - **M2 — Real programs (done):** GC heap, strings/interpolation, `List<T>`,
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces,
-  virtual dispatch, field hiding, constructors, enums, `match`, records, and
-  member visibility (done); sealed types, richer patterns, and null safety
+  virtual dispatch, field hiding, constructors, enums, `match`, records,
+  member visibility, and null safety (done); sealed types and richer patterns
   still to come.
 - **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
   generics, modules/imports, standard library, built-in test blocks.

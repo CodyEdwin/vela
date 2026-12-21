@@ -120,6 +120,8 @@ const char* token_kind_name(TokenKind kind) {
             return "PipePipe";
         case TokenKind::Bang:
             return "Bang";
+        case TokenKind::Question:
+            return "Question";
     }
     return "?";
 }
@@ -204,6 +206,8 @@ std::string describe_token(const Token& token) {
             return "'||'";
         case TokenKind::Bang:
             return "'!'";
+        case TokenKind::Question:
+            return "'?'";
         default:
             break;
     }

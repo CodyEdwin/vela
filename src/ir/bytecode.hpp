@@ -46,7 +46,8 @@ enum class OpCode : std::uint8_t {
     Dup,         // duplicate the top of the stack
     NewObject,   // a = class index, b = constructor argument count; pushes new instance
     GetField,    // a = field index; pops receiver, pushes field value
-    SetField     // a = field index; pops value then receiver
+    SetField,    // a = field index; pops value then receiver
+    AssertNonNull // peeks top of stack; R006 if it is null
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -115,6 +116,8 @@ inline const char* opcode_name(OpCode op) {
             return "GetField";
         case OpCode::SetField:
             return "SetField";
+        case OpCode::AssertNonNull:
+            return "AssertNonNull";
     }
     return "?";
 }

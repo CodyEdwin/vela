@@ -74,6 +74,7 @@ enum class TokenKind {
     AmpAmp,
     PipePipe,
     Bang,
+    Question,
 };
 
 enum class StringPieceKind { Literal, Expression };

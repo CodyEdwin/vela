@@ -19,7 +19,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwSealed:
         case TokenKind::KwImport:
         case TokenKind::KwModule:
-        case TokenKind::KwNull:
         case TokenKind::KwType:
         case TokenKind::KwAs:
         case TokenKind::KwIs:
@@ -121,7 +120,8 @@ std::size_t Parser::skip_type_speculation(std::size_t position) const {
                     closed = true;
                     break;
                 }
-            } else if (kind == TokenKind::Identifier || kind == TokenKind::Comma) {
+            } else if (kind == TokenKind::Identifier || kind == TokenKind::Comma ||
+                       kind == TokenKind::Question) {
                 ++p;
             } else {
                 return kNoPosition;
@@ -130,6 +130,9 @@ std::size_t Parser::skip_type_speculation(std::size_t position) const {
         if (!closed) {
             return kNoPosition;
         }
+    }
+    if (p < tokens_.size() && tokens_[p].kind == TokenKind::Question) {
+        ++p;
     }
     return p;
 }
@@ -281,6 +284,10 @@ std::optional<TypeRef> Parser::parse_type_ref() {
             return std::nullopt;
         }
         ref.span = merge_spans(ref.span, close->span);
+    }
+    if (match(TokenKind::Question)) {
+        ref.nullable = true;
+        ref.span = merge_spans(ref.span, tokens_[pos_ - 1].span);
     }
     return ref;
 }
@@ -1207,6 +1214,11 @@ ExprPtr Parser::parse_postfix() {
         return nullptr;
     }
     while (true) {
+        if (match(TokenKind::Bang)) {
+            const Span span = merge_spans(expr->span, tokens_[pos_ - 1].span);
+            expr = std::make_unique<NonNullExpr>(span, std::move(expr));
+            continue;
+        }
         if (match(TokenKind::LBracket)) {
             ExprPtr index = parse_expression();
             if (!index) {
@@ -1300,6 +1312,9 @@ ExprPtr Parser::parse_primary() {
         case TokenKind::KwThis:
             advance();
             return std::make_unique<ThisExpr>(token.span);
+        case TokenKind::KwNull:
+            advance();
+            return std::make_unique<NullLitExpr>(token.span);
         case TokenKind::Identifier:
             if (peek(1).kind == TokenKind::LParen) {
                 return parse_call();

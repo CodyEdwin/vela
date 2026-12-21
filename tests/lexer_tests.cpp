@@ -35,14 +35,15 @@ std::vector<TokenKind> kinds_of(const Lexed& lexed) {
 } // namespace
 
 TEST_CASE(lexer_operators_and_punctuation) {
-    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ( ) { } [ ] , . .. => ;");
+    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ? ( ) { } [ ] , . .. => ;");
     CHECK(lexed.diagnostics.empty());
 
     const std::vector<TokenKind> expected = {
         TokenKind::Plus,       TokenKind::Minus,      TokenKind::Star,        TokenKind::Slash,
         TokenKind::Percent,    TokenKind::Equal,      TokenKind::EqualEqual,  TokenKind::BangEqual,
         TokenKind::Less,       TokenKind::LessEqual,  TokenKind::Greater,     TokenKind::GreaterEqual,
-        TokenKind::AmpAmp,     TokenKind::PipePipe,   TokenKind::Bang,        TokenKind::LParen,
+        TokenKind::AmpAmp,     TokenKind::PipePipe,   TokenKind::Bang,        TokenKind::Question,
+        TokenKind::LParen,
         TokenKind::RParen,     TokenKind::LBrace,     TokenKind::RBrace,      TokenKind::LBracket,
         TokenKind::RBracket,   TokenKind::Comma,      TokenKind::Dot,         TokenKind::DotDot,
         TokenKind::FatArrow,   TokenKind::Semicolon,  TokenKind::EndOfFile,

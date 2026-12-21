@@ -324,6 +324,17 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
             emit(out, OpCode::Constant, index, 0, offset);
             break;
         }
+        case HirExprKind::NullLit: {
+            const int index = add_constant(out, ConstantValue{NullValue{}});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::NonNull: {
+            const auto& non_null = static_cast<const HirNonNull&>(expr);
+            compile_expr(*non_null.operand, out);
+            emit(out, OpCode::AssertNonNull, 0, 0, offset);
+            break;
+        }
         case HirExprKind::Local: {
             const auto& local = static_cast<const HirLocal&>(expr);
             emit(out, OpCode::GetLocal, local.slot, 0, offset);

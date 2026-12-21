@@ -908,6 +908,21 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
     if (from.is_never()) {
         return true; // an expression that never produces a value fits any type
     }
+    if (from.is_null()) {
+        return to.is_nullable_reference();
+    }
+    if (to.is_nullable_reference()) {
+        if (from.is_nullable_reference()) {
+            return is_assignable(from.non_nullable(), to.non_nullable());
+        }
+        if (from.can_be_nullable() && !from.is_nullable()) {
+            return is_assignable(from, to.non_nullable());
+        }
+        return false;
+    }
+    if (from.is_nullable_reference() || to.is_nullable()) {
+        return false; // a nullable value cannot flow into a non-nullable type
+    }
     if (to.is_interface() && from.is_class()) {
         return class_implements_interface(from.class_name, to.class_name);
     }
@@ -921,6 +936,7 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
 void TypeChecker::reset_function_state() {
     scopes_.clear();
     locals_.clear();
+    narrowed_.clear();
     next_slot_ = 0;
     loop_depth_ = 0;
     current_return_type_ = Type::unit();
@@ -1207,27 +1223,24 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         return true;
     };
 
+    Type resolved = Type::error();
     if (ref.name == "Int") {
         if (reject_args("Int")) return std::nullopt;
-        return Type::int_type();
-    }
-    if (ref.name == "Bool") {
+        resolved = Type::int_type();
+    } else if (ref.name == "Bool") {
         if (reject_args("Bool")) return std::nullopt;
-        return Type::bool_type();
-    }
-    if (ref.name == "String") {
+        resolved = Type::bool_type();
+    } else if (ref.name == "String") {
         if (reject_args("String")) return std::nullopt;
-        return Type::string_type();
-    }
-    if (ref.name == "Void") {
+        resolved = Type::string_type();
+    } else if (ref.name == "Void") {
         if (reject_args("Void")) return std::nullopt;
-        if (allow_void) {
-            return Type::unit();
+        if (!allow_void) {
+            diagnostics_.error("T013", ref.span, "type Void is only allowed as a function return type");
+            return std::nullopt;
         }
-        diagnostics_.error("T013", ref.span, "type Void is only allowed as a function return type");
-        return std::nullopt;
-    }
-    if (ref.name == "List") {
+        resolved = Type::unit();
+    } else if (ref.name == "List") {
         if (ref.args.size() != 1) {
             diagnostics_.error("T003", ref.span,
                                "type 'List' requires exactly one type argument, e.g. List<Int>");
@@ -1237,51 +1250,60 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         if (!element) {
             return std::nullopt;
         }
-        return Type::list_of(*element);
-    }
-    const auto class_found = class_index_.find(ref.name);
-    if (class_found != class_index_.end()) {
+        resolved = Type::list_of(*element);
+    } else if (const auto class_found = class_index_.find(ref.name);
+               class_found != class_index_.end()) {
         if (!ref.args.empty()) {
             diagnostics_.error("T003", ref.span,
                                "type '" + ref.name + "' does not take type arguments");
             return std::nullopt;
         }
-        return class_type_of(classes_[static_cast<std::size_t>(class_found->second)]);
-    }
-    if (interface_index_.find(ref.name) != interface_index_.end()) {
+        resolved = class_type_of(classes_[static_cast<std::size_t>(class_found->second)]);
+    } else if (interface_index_.find(ref.name) != interface_index_.end()) {
         if (!ref.args.empty()) {
             diagnostics_.error("T003", ref.span,
                                "type '" + ref.name + "' does not take type arguments");
             return std::nullopt;
         }
-        return Type::interface_type(ref.name);
-    }
-    if (enum_index_.find(ref.name) != enum_index_.end()) {
+        resolved = Type::interface_type(ref.name);
+    } else if (enum_index_.find(ref.name) != enum_index_.end()) {
         if (!ref.args.empty()) {
             diagnostics_.error("T003", ref.span,
                                "type '" + ref.name + "' does not take type arguments");
             return std::nullopt;
         }
-        return Type::enum_type(ref.name);
+        resolved = Type::enum_type(ref.name);
+    } else {
+        std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
+        for (const std::string& class_name : class_names()) {
+            candidates.push_back(class_name);
+        }
+        for (const std::string& interface_name : interface_names()) {
+            candidates.push_back(interface_name);
+        }
+        for (const std::string& enum_name : enum_names()) {
+            candidates.push_back(enum_name);
+        }
+        const std::string suggestion = suggest(ref.name, candidates);
+        std::string message = "unknown type '" + ref.name + "'";
+        if (!suggestion.empty()) {
+            message += "; did you mean '" + suggestion + "'?";
+        }
+        diagnostics_.error("T003", ref.span, std::move(message));
+        return std::nullopt;
     }
 
-    std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
-    for (const std::string& class_name : class_names()) {
-        candidates.push_back(class_name);
+    if (ref.nullable) {
+        if (!resolved.can_be_nullable()) {
+            diagnostics_.error("T036", ref.span,
+                               "type '" + resolved.name() +
+                                   "?' is invalid: only String, List, class, interface, enum, and "
+                                   "record types can be nullable");
+            return std::nullopt;
+        }
+        return resolved.as_nullable();
     }
-    for (const std::string& interface_name : interface_names()) {
-        candidates.push_back(interface_name);
-    }
-    for (const std::string& enum_name : enum_names()) {
-        candidates.push_back(enum_name);
-    }
-    const std::string suggestion = suggest(ref.name, candidates);
-    std::string message = "unknown type '" + ref.name + "'";
-    if (!suggestion.empty()) {
-        message += "; did you mean '" + suggestion + "'?";
-    }
-    diagnostics_.error("T003", ref.span, std::move(message));
-    return std::nullopt;
+    return resolved;
 }
 
 int TypeChecker::declare_local(const std::string& name, Type type, bool is_mutable, Span span) {
@@ -1317,6 +1339,66 @@ const TypeChecker::LocalVar* TypeChecker::lookup_local(const std::string& name) 
         }
     }
     return nullptr;
+}
+
+Type TypeChecker::effective_local_type(const LocalVar& var) const {
+    const auto found = narrowed_.find(var.slot);
+    return found != narrowed_.end() ? found->second : var.type;
+}
+
+std::vector<TypeChecker::NarrowFact> TypeChecker::null_facts(const Expr& expr,
+                                                             bool truthy) const {
+    std::vector<NarrowFact> facts;
+    if (expr.kind != ExprKind::Binary) {
+        return facts;
+    }
+    const auto& binary = static_cast<const BinaryExpr&>(expr);
+    const auto append = [&](const std::vector<NarrowFact>& more) {
+        facts.insert(facts.end(), more.begin(), more.end());
+    };
+    if (binary.op == BinaryOp::And) {
+        if (truthy) {
+            append(null_facts(*binary.lhs, true));
+            append(null_facts(*binary.rhs, true));
+        }
+        return facts;
+    }
+    if (binary.op == BinaryOp::Or) {
+        if (!truthy) {
+            append(null_facts(*binary.lhs, false));
+            append(null_facts(*binary.rhs, false));
+        }
+        return facts;
+    }
+    if (binary.op != BinaryOp::Eq && binary.op != BinaryOp::NotEq) {
+        return facts;
+    }
+    const Expr* name_expr = nullptr;
+    if (binary.rhs->kind == ExprKind::NullLit && binary.lhs->kind == ExprKind::Name) {
+        name_expr = binary.lhs.get();
+    } else if (binary.lhs->kind == ExprKind::NullLit && binary.rhs->kind == ExprKind::Name) {
+        name_expr = binary.rhs.get();
+    }
+    if (name_expr == nullptr) {
+        return facts;
+    }
+    // `x != null` narrows when truthy; `x == null` narrows when falsy.
+    const bool narrow_when = binary.op == BinaryOp::Eq ? !truthy : truthy;
+    if (!narrow_when) {
+        return facts;
+    }
+    const auto& name = static_cast<const NameExpr&>(*name_expr);
+    const LocalVar* var = lookup_local(name.name);
+    if (var != nullptr && var->type.is_nullable_reference()) {
+        facts.push_back(NarrowFact{var->slot, var->type.non_nullable()});
+    }
+    return facts;
+}
+
+void TypeChecker::apply_facts(const std::vector<NarrowFact>& facts) {
+    for (const NarrowFact& fact : facts) {
+        narrowed_[fact.slot] = fact.type;
+    }
 }
 
 void TypeChecker::push_scope() {
@@ -1454,6 +1536,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                        "type mismatch in assignment: expected " + var->type.name() +
                                            ", found " + value->type.name());
                 }
+                narrowed_.erase(var->slot);
                 out.push_back(std::make_unique<HirAssign>(assign.span, var->slot, assign.name,
                                                           std::move(value)));
                 return false;
@@ -1513,6 +1596,17 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
             const auto& assign = static_cast<const MemberAssignStmt&>(stmt);
             HirExprPtr receiver = check_expr(*assign.receiver);
             const Type receiver_type = receiver->type;
+            if (receiver_type.is_valid() && !receiver_type.is_error() &&
+                receiver_type.is_nullable_reference()) {
+                diagnostics_.error("T037", assign.member_span,
+                                   "cannot assign to field '" + assign.member +
+                                       "' on nullable type " + receiver_type.name() +
+                                       "; check for null or use '!'");
+                HirExprPtr value = check_expr(*assign.value);
+                out.push_back(std::make_unique<HirFieldSet>(assign.span, std::move(receiver), -1,
+                                                            assign.member, std::move(value)));
+                return false;
+            }
             const ClassInfo* cls = receiver_type.is_valid() && !receiver_type.is_error() &&
                                            receiver_type.is_class()
                                        ? find_class(receiver_type.class_name)
@@ -1580,7 +1674,12 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
             const Type element = target_is_list ? target_type.element_type() : Type::error();
 
             HirExprPtr index = check_expr(*assign.index, Type::int_type());
-            if (target_type.is_valid() && !target_type.is_error() && !target_type.is_list()) {
+            if (target_type.is_valid() && !target_type.is_error() &&
+                target_type.is_nullable_reference()) {
+                diagnostics_.error("T037", assign.target->span,
+                                   "cannot assign to an element of nullable type " +
+                                       target_type.name() + "; check for null or use '!'");
+            } else if (target_type.is_valid() && !target_type.is_error() && !target_type.is_list()) {
                 diagnostics_.error("T015", assign.target->span,
                                    "cannot assign to an element of type " + target_type.name() +
                                        "; only List supports index assignment");
@@ -1613,9 +1712,15 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 diagnostics_.error("T007", branch.cond->span,
                                    "condition must be Bool, found " + cond->type.name());
             }
+            const std::vector<NarrowFact> true_facts = null_facts(*branch.cond, true);
+            const std::vector<NarrowFact> false_facts = null_facts(*branch.cond, false);
+            const auto saved = narrowed_;
+            apply_facts(true_facts);
             auto hir_if = std::make_unique<HirIf>(branch.span, std::move(cond),
                                                   branch.else_branch != nullptr);
             const bool then_returns = check_block_into(*branch.then_block, hir_if->then_body);
+            narrowed_ = saved;
+            apply_facts(false_facts);
             bool else_returns = false;
             if (branch.else_branch) {
                 if (branch.else_branch->kind == StmtKind::Block) {
@@ -1624,6 +1729,18 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 } else {
                     else_returns = check_stmt(*branch.else_branch, hir_if->else_body);
                 }
+            }
+            narrowed_ = saved;
+            // After the if, only facts on the continuing path survive: a
+            // branch that always returns removes its path from consideration.
+            if (branch.else_branch == nullptr) {
+                if (then_returns) {
+                    apply_facts(false_facts);
+                }
+            } else if (then_returns && !else_returns) {
+                apply_facts(false_facts);
+            } else if (else_returns && !then_returns) {
+                apply_facts(true_facts);
             }
             const bool always = branch.else_branch != nullptr && then_returns && else_returns;
             out.push_back(std::move(hir_if));
@@ -1637,9 +1754,12 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                    "condition must be Bool, found " + cond->type.name());
             }
             auto hir_while = std::make_unique<HirWhile>(loop.span, std::move(cond));
+            const auto saved = narrowed_;
+            apply_facts(null_facts(*loop.cond, true));
             ++loop_depth_;
             check_block_into(*loop.body, hir_while->body);
             --loop_depth_;
+            narrowed_ = saved;
             out.push_back(std::move(hir_while));
             return false;
         }
@@ -1798,11 +1918,35 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             const auto& lit = static_cast<const StringLitExpr&>(expr);
             return std::make_unique<HirStringLit>(lit.span, lit.value);
         }
+        case ExprKind::NullLit:
+            return std::make_unique<HirNullLit>(expr.span);
+        case ExprKind::NonNull: {
+            const auto& non_null = static_cast<const NonNullExpr&>(expr);
+            HirExprPtr operand = check_expr(*non_null.operand);
+            if (!operand->type.is_valid() || operand->type.is_error()) {
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (operand->type.is_null()) {
+                diagnostics_.error("T037", expr.span, "cannot apply '!' to null");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (operand->type.is_unit()) {
+                diagnostics_.error("T037", expr.span,
+                                   "operator '!' cannot be applied to a Void value");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (operand->type.is_nullable_reference()) {
+                return std::make_unique<HirNonNull>(expr.span, operand->type.non_nullable(),
+                                                    std::move(operand));
+            }
+            return operand; // redundant assertion on a non-null value
+        }
         case ExprKind::Name: {
             const auto& name = static_cast<const NameExpr&>(expr);
             const LocalVar* var = lookup_local(name.name);
             if (var != nullptr) {
-                return std::make_unique<HirLocal>(name.span, var->type, var->slot, name.name);
+                const Type effective = effective_local_type(*var);
+                return std::make_unique<HirLocal>(name.span, effective, var->slot, name.name);
             }
             if (current_class_ >= 0) {
                 const std::optional<ResolvedField> resolved =
@@ -1880,13 +2024,14 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
 
 HirExprPtr TypeChecker::check_list_literal(const ListLitExpr& list, const Type& expected) {
     const bool expected_known = expected.is_valid() && !expected.is_error();
-    const bool expected_is_list = expected_known && expected.is_list();
+    const bool expected_is_list = expected_known && expected.kind == TypeKind::List;
     const Type required = expected_is_list ? expected.element_type() : Type::error();
     const bool have_required = required.is_valid() && !required.is_error();
 
     if (list.elements.empty()) {
         if (expected_is_list) {
-            return std::make_unique<HirListLit>(list.span, expected, std::vector<HirExprPtr>{});
+            return std::make_unique<HirListLit>(list.span, expected.non_nullable(),
+                                                std::vector<HirExprPtr>{});
         }
         if (expected_known) {
             diagnostics_.error("T014", list.span,
@@ -1928,7 +2073,7 @@ HirExprPtr TypeChecker::check_list_literal(const ListLitExpr& list, const Type& 
 
     Type result = Type::error();
     if (expected_is_list) {
-        result = expected;
+        result = expected.non_nullable();
     } else if (!had_error && have_type) {
         result = Type::list_of(inferred);
     }
@@ -1940,7 +2085,12 @@ HirExprPtr TypeChecker::check_index(const IndexExpr& index) {
     const Type target_type = target->type;
     const bool target_is_list = target_type.is_valid() && !target_type.is_error() &&
                                 target_type.is_list();
-    if (target_type.is_valid() && !target_type.is_error() && !target_is_list) {
+    if (target_type.is_valid() && !target_type.is_error() &&
+        target_type.is_nullable_reference()) {
+        diagnostics_.error("T037", index.target->span,
+                           "cannot index a nullable value of type " + target_type.name() +
+                               "; check for null or use '!'");
+    } else if (target_type.is_valid() && !target_type.is_error() && !target_is_list) {
         diagnostics_.error("T015", index.target->span,
                            "cannot index a value of type " + target_type.name() +
                                "; only List supports indexing");
@@ -1985,6 +2135,13 @@ HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
     HirExprPtr receiver = check_expr(*member.receiver);
     const Type receiver_type = receiver->type;
     if (!receiver_type.is_valid() || receiver_type.is_error()) {
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             member.name);
+    }
+    if (receiver_type.is_nullable_reference()) {
+        diagnostics_.error("T037", member.name_span,
+                           "cannot access field '" + member.name + "' on nullable type " +
+                               receiver_type.name() + "; check for null or use '!'");
         return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
                                              member.name);
     }
@@ -2048,6 +2205,12 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
     };
 
     if (!receiver_type.is_valid() || receiver_type.is_error()) {
+        return make_error_call(check_plain_args());
+    }
+    if (receiver_type.is_nullable_reference()) {
+        diagnostics_.error("T037", call.name_span,
+                           "cannot call method '" + call.name + "' on nullable type " +
+                               receiver_type.name() + "; check for null or use '!'");
         return make_error_call(check_plain_args());
     }
     if (receiver_type.is_interface()) {
@@ -2416,7 +2579,16 @@ HirExprPtr TypeChecker::check_unary(const UnaryExpr& unary) {
 
 HirExprPtr TypeChecker::check_binary(const BinaryExpr& binary) {
     HirExprPtr lhs = check_expr(*binary.lhs);
-    HirExprPtr rhs = check_expr(*binary.rhs);
+    HirExprPtr rhs;
+    if (binary.op == BinaryOp::And || binary.op == BinaryOp::Or) {
+        // `x != null && ...` / `x == null || ...` narrow the right operand.
+        const auto saved = narrowed_;
+        apply_facts(null_facts(*binary.lhs, binary.op == BinaryOp::And));
+        rhs = check_expr(*binary.rhs);
+        narrowed_ = saved;
+    } else {
+        rhs = check_expr(*binary.rhs);
+    }
     const Type left = lhs->type;
     const Type right = rhs->type;
     Type result = Type::error();
@@ -2449,8 +2621,19 @@ HirExprPtr TypeChecker::check_binary(const BinaryExpr& binary) {
                 }
                 break;
             case BinaryOp::Eq:
-            case BinaryOp::NotEq:
-                if (left == right && left.is_equality_comparable()) {
+            case BinaryOp::NotEq: {
+                const bool null_test =
+                    (left.is_null() && (right.is_null() || right.is_nullable_reference())) ||
+                    (right.is_null() && (left.is_null() || left.is_nullable_reference()));
+                if (null_test) {
+                    result = Type::bool_type();
+                } else if (left == right && left.is_equality_comparable()) {
+                    result = Type::bool_type();
+                } else if (!left.is_null() && !right.is_null() &&
+                           left.non_nullable() == right.non_nullable() &&
+                           left.non_nullable().is_equality_comparable()) {
+                    // Comparing a nullable value with a non-null value of the
+                    // same base type (e.g. String? == String) is well-defined.
                     result = Type::bool_type();
                 } else {
                     diagnostics_.error("T005", binary.span,
@@ -2458,6 +2641,7 @@ HirExprPtr TypeChecker::check_binary(const BinaryExpr& binary) {
                                            "' expects operands of the same type, found " + operands);
                 }
                 break;
+            }
             case BinaryOp::Lt:
             case BinaryOp::LtEq:
             case BinaryOp::Gt:

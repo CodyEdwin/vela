@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.7.0 LANGUAGES CXX)
+project(vela VERSION 0.8.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -78,6 +78,7 @@ add_executable(vela_tests
     tests/enum_match_tests.cpp
     tests/record_tests.cpp
     tests/visibility_tests.cpp
+    tests/null_safety_tests.cpp
 )
 vela_configure_target(vela_tests)
 target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)

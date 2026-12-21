@@ -198,8 +198,11 @@ vertical slice small and correct, and defers these without changing the pipeline
   structural equality and `Name(...)` printing without new opcodes. `private`
   methods are checked statically and emitted as direct `Call` instructions
   rather than `CallVirtual`, so subclass methods with the same name cannot
-  intercept calls inside the declaring class. M5/M6 may
-  tune the GC (generational/compaction) if benchmarks justify it.
+  intercept calls inside the declaring class. Nullable references are tracked in
+  `Type::nullable`; sema narrows local slots in a side map, lowers `x!` to
+  `HirNonNull`/`AssertNonNull` (runtime `R006` on a `NullValue`), and stores
+  `NullValue` as a GC-inert constant. M5/M6 may tune the GC
+  (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

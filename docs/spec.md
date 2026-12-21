@@ -1,9 +1,10 @@
-# Vela Language Specification — Draft 0.7 (M3 in progress)
+# Vela Language Specification — Draft 0.8 (M3 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
 `fun` keyword, classes with inheritance and interfaces, enums, records, `match`
-expressions, lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
+expressions, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -25,11 +26,11 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 - Keywords are reserved and cannot be used as identifiers:
 
   Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `private`,
-  `public`, `record`, `return`, `this`, `true`, `while`.
+  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `null`,
+  `private`, `public`, `record`, `return`, `this`, `true`, `while`.
 
-  Reserved for future milestones: `as`, `import`, `is`, `module`, `null`,
-  `sealed`, `type`.
+  Reserved for future milestones: `as`, `import`, `is`, `module`, `sealed`,
+  `type`.
 
   `public` and `private` are member visibility modifiers (allowed on class
   fields, class methods, primary constructor parameters, and interface methods);
@@ -62,7 +63,8 @@ Strings are immutable UTF-8 byte sequences.
 - Semantics: `"a{x}b"` is exactly `"a" + toString(x) + "b"` (left-associative
   string concatenation, empty literal segments omitted). Every interpolated
   expression must have a printable type (`Int`, `Bool`, `String`, `List<...>`,
-  enum, or record).
+  enum, or record). A nullable expression must be narrowed or unwrapped with
+  `!` first.
 - Inside an interpolation, nested strings are written without escaping:
   `"outer {"inner"}"` prints `outer inner`.
 - Empty interpolations (`"{}"`) and trailing tokens inside an interpolation are
@@ -94,6 +96,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf).
 | interface type | Nominal type named by an `interface` declaration. Values reference implementing class instances. |
 | enum type | Nominal type named by an `enum` declaration. Values are the enum's named constants. See §4.5. |
 | record type | Nominal value type named by a `record` declaration. Values are immutable GC-managed tuples with structural equality and printing. See §4.6. |
+| nullable type `T?` | Either a value of reference type `T` or `null`. Only `String`, `List<T>`, class, interface, enum, and record types can be nullable. See §5.8. |
 | `Void` | No-value return type of functions and builtins. Only allowed as a function return type. |
 
 Rules:
@@ -110,9 +113,16 @@ Rules:
   for return-path checking.
 - Printable types are `Int`, `Bool`, `String`, `List<T>`, enum types, and record
   types (lists print their elements recursively; enum values print as
-  `Enum.Value`; records print as `Name(field, ...)`). `==`/`!=` are defined for
-  `Int`, `Bool`, `String`, enum types, and record types only; lists and
+  `Enum.Value`; records print as `Name(field, ...)`). Nullable types are not
+  directly printable; narrow or unwrap them first. `==`/`!=` are defined for
+  `Int`, `Bool`, `String`, enum types, and record types, plus `null` tests and
+  same-base nullable comparisons as described in §5.8; lists and
   class/interface instances reject equality (`T005`).
+- A trailing `?` marks a reference type as nullable (`String?`, `Point?`,
+  `List<Int>?`, `Color?`, `Note?`). `?` on `Int`, `Bool`, `Void`, or a non-type
+  is `T036`. Nullable element types are allowed (`List<String?>`).
+- The `null` literal has the internal type `Null`, which is assignable only to
+  nullable reference types (§3.1).
 - Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`. `List` requires
   exactly one type argument (`List<Int>`); other built-in types take none; class,
   interface, enum, and record types take none (`T003`). Type names can nest:
@@ -128,12 +138,17 @@ Rules:
 
 - they are identical types; or
 - `from` is `Never` (and `to` is a valid type); or
+- `from` is `Null` and `to` is a nullable reference type; or
+- `to` is a nullable reference type and `from` is assignable to its non-nullable
+  base type (`Dog` is assignable to `Animal?`, `String` to `String?`, and
+  `Dog?` to `Animal?`); or
 - `to` is an interface type and `from` is a class type that implements `to`
   directly or through its ancestor chain; or
 - `to` and `from` are class types and `from` is the same class or a descendant
   (via `extends`) of `to`.
 
-All other combinations require identical types. `List<T>` is invariant
+A nullable value is never assignable to a non-nullable type (`T001`). All other
+combinations require identical types. `List<T>` is invariant
 (`List<Rect>` is not assignable to `List<Shape>`), though an individual element
 of a `List<Shape>` literal or a `push` to it may be any class implementing
 `Shape`. Interfaces do not extend other interfaces. Assignability is checked for
@@ -437,7 +452,7 @@ Lowest to highest:
 | 5 | `+`, `-` | left |
 | 6 | `*`, `/`, `%` | left |
 | 7 | unary `-`, `!` | right |
-| 8 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)` | left-to-right |
+| 8 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion) | left-to-right |
 
 ### 5.2 Operators
 
@@ -447,8 +462,9 @@ Lowest to highest:
 - `<`, `<=`, `>`, `>=`: `(Int, Int) -> Bool`.
 - `==`, `!=` accept two operands of the same type and return `Bool`, where the
   type is `Int`, `Bool`, `String`, an enum type, or a record type (§3, §4.5,
-  §4.6). Comparing values of different types, lists, or class/interface instances
-  is `T005`.
+  §4.6), or one/both operands are nullable as specified in §5.8. Comparing
+  values of different incompatible types, lists, or class/interface instances is
+  `T005`. Arithmetic, ordering, and `+` reject nullable operands (`T005`).
 - `&&`, `||`: `(Bool, Bool) -> Bool`.
 - Any other operand combination is `T005`.
 
@@ -466,7 +482,8 @@ Integer semantics (64-bit two's complement, wrapping):
 - Binary operands and call arguments are evaluated left to right.
 - `&&` does not evaluate its right operand when the left is `false`; `||` does
   not evaluate its right operand when the left is `true`. The right operand is
-  still statically type-checked.
+  still statically type-checked. Null checks on the left narrow the right
+  operand (§5.8).
 
 ### 5.4 Names and calls
 
@@ -511,10 +528,10 @@ List<Int> xs = [1, 2, 3];
 ### 5.6 Members and method calls
 
 - `receiver.field` reads a field. The receiver static type must be a class type
-  (`T023` otherwise; interface-typed receivers have no fields). The class or an
-  ancestor must declare the field (`T023` otherwise). A private field is only
-  accessible inside its declaring class (`T034`). Result type is the field's
-  declared type.
+  (`T023` otherwise; interface-typed receivers have no fields). A nullable
+  receiver is `T037` until narrowed or unwrapped. The class or an ancestor must
+  declare the field (`T023` otherwise). A private field is only accessible
+  inside its declaring class (`T034`). Result type is the field's declared type.
 - `receiver.field = value;` assigns a field. Evaluation order is receiver, then
   value. The resolved field must be mutable (`T025` otherwise), accessible
   (`T034` for private fields from outside the declaring class), and the value
@@ -587,6 +604,69 @@ String classify(Int n) {
 - The scrutinee is stored in a hidden local slot; arms compile to equality tests
   and jumps, and the final arm value is the expression result.
 
+### 5.8 Null safety
+
+```
+String? findName(Int id) {
+    if (id == 1) {
+        return "one";
+    }
+    return null;
+}
+
+String describe(String? value) {
+    if (value == null) {
+        return "missing";
+    }
+    return "name={value} ({len(value)})";
+}
+
+String? name = findName(1);
+println(name!);
+```
+
+- **Nullable types** are written with a trailing `?` on `String`, `List<T>`,
+  class, interface, enum, or record types; `Int?`, `Bool?`, and `Void?` are
+  invalid (`T036`). `null` produces the null value. A nullable type can hold
+  either a non-null value of its base type or `null`.
+- **Safe use:** a nullable value cannot be printed, interpolated, indexed,
+  iterated, passed where a non-nullable type is expected, or used with
+  arithmetic/ordering. Using a nullable receiver for field access/assignment or
+  method calls without checking is `T037`; other nullable type mismatches are
+  reported as `T001`/`T005` with the nullable type name (`String?`).
+- **Non-null assertion:** postfix `x!` evaluates `x`; if it is non-null, its
+  value has the non-nullable base type. If it is `null`, execution aborts with
+  runtime error `R006` (`null assertion failed`). Applying `!` to a non-null
+  value is allowed as a no-op; applying it to the `null` literal is `T037`.
+- **Equality:** `x == null` and `x != null` are valid for any nullable `x`.
+  `null == null` / `null != null` are valid. Two values of the same nullable base
+  type support `==`/`!=` when the base supports equality (`String?`, enum?,
+  record?); a nullable value and a non-null value of the same comparable base
+  type may also be compared (`String? == String`, `Color? == Color.Red`).
+  Nullable lists and non-record class/interface values only support null tests
+  (`T005` otherwise). At runtime, `null` equals only `null`; non-null values
+  compare using their usual equality.
+- **Flow narrowing:** the type checker narrows a nullable **local variable or
+  parameter** to its non-null base type in these regions:
+  - inside the `then` branch of `if (x != null)`; inside the `else` branch of
+    `if (x == null)` (including `else if`);
+  - after `if (x == null) { ... }` when the `then` branch always returns
+    (`return`, `panic`, etc.) and there is no `else`;
+  - after an `if`/`else` when one branch always returns, in the continuing
+    branch (`if (x != null) { return ...; }` narrows after the `if`);
+  - in the right operand of `x != null && ...` (and chained `&&`) and of
+    `x == null || ...` (and chained `||`);
+  - inside the body of `while (x != null) { ... }`.
+  Assigning to the local clears its narrowing because the assigned value may be
+  `null`. Narrowing applies to locals/parameters only; field access still
+  requires a null check into a local or `!` on each use.
+- **Nested nullable types:** `List<String?>` holds nullable elements; loop
+  variables must be declared nullable to receive them when iterating unless
+  narrowed. `List<Int>?` is a nullable list; unwrap/narrow before indexing,
+  `len`, `push`, or iteration. Records can have nullable components
+  (`record Note(String text, String? tag)`) and nullable values print as `null`
+  inside lists and records. `toString(nullable)` is rejected until narrowed.
+
 ## 6. Statements
 
 - **Variable declaration:** `[ "final" ] Type name "=" expression ";"` (§4.1).
@@ -646,7 +726,10 @@ an expression; see §5.7).
   `T001`.
 - Formatting: `Int` decimal with `-` for negatives; `Bool` `true`/`false`;
   `String` raw without quotes; `List` as `[elem, elem, ...]` recursively; enum
-  values as `EnumName.Value`; records as `Name(component, ...)` recursively.
+  values as `EnumName.Value`; records as `Name(component, ...)` recursively;
+  nullable values that are `null` render as `null` inside lists and records.
+  Nullable values passed directly to `print`/`println`/`toString` are rejected
+  (`T001`) until narrowed or unwrapped.
 - Reserved builtin names (cannot be user function/class/interface/enum/record
   names; `T009`): `print`, `println`, `toString`, `len`, `push`, `panic`,
   `assert`.
@@ -670,6 +753,7 @@ trace notes. Output written before the error is kept.
 | `R003` | List index out of range in `xs[i]` or `xs[i] = v` |
 | `R004` | `panic(message)` executed |
 | `R005` | `assert(condition)` failed |
+| `R006` | Non-null assertion `x!` evaluated on `null` |
 | `R090` | Invalid bytecode detected by the VM (never produced by the compiler) |
 | `R091` | Missing or invalid entry point metadata (never produced by the compiler) |
 

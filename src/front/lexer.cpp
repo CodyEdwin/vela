@@ -515,6 +515,9 @@ std::vector<Token> Lexer::tokenize() {
                     add_token(TokenKind::Bang, start, static_cast<std::uint32_t>(pos_));
                 }
                 break;
+            case '?':
+                add_token(TokenKind::Question, start, static_cast<std::uint32_t>(pos_));
+                break;
             case '<':
                 if (match_char('=')) {
                     add_token(TokenKind::LessEqual, start, static_cast<std::uint32_t>(pos_));

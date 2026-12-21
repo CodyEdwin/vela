@@ -46,6 +46,9 @@ Value materialise_constant(Heap& heap, const BytecodeProgram& program,
     if (const auto* boolean = std::get_if<bool>(&constant)) {
         return Value{*boolean};
     }
+    if (std::holds_alternative<NullValue>(constant)) {
+        return Value{NullValue{}};
+    }
     if (const auto* enum_constant = std::get_if<EnumConstant>(&constant)) {
         std::string display = "<enum>";
         if (enum_constant->enum_index >= 0 &&
@@ -513,6 +516,15 @@ std::expected<void, RuntimeError> Vm::run() {
                     return invalid("field index out of range in GetField");
                 }
                 stack_.push_back(instance->fields[static_cast<std::size_t>(instruction.a)]);
+                break;
+            }
+            case OpCode::AssertNonNull: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in AssertNonNull");
+                }
+                if (std::holds_alternative<NullValue>(stack_.back())) {
+                    return fail("R006", "null assertion failed", offset);
+                }
                 break;
             }
             case OpCode::SetField: {

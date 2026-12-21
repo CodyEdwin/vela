@@ -147,6 +147,14 @@ private:
     bool can_access_private(int owner_class) const {
         return current_class_ >= 0 && current_class_ == owner_class;
     }
+
+    struct NarrowFact {
+        int slot = -1;
+        Type type;
+    };
+    Type effective_local_type(const LocalVar& var) const;
+    std::vector<NarrowFact> null_facts(const Expr& expr, bool truthy) const;
+    void apply_facts(const std::vector<NarrowFact>& facts);
     bool class_derives_from(const std::string& derived, const std::string& base) const;
     bool class_implements_interface(const std::string& class_name,
                                     const std::string& interface_name) const;
@@ -196,6 +204,7 @@ private:
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;
     std::vector<LocalInfo> locals_;
+    std::unordered_map<int, Type> narrowed_; // local slot -> narrowed non-null type
     int next_slot_ = 0;
     int loop_depth_ = 0;
     Type current_return_type_ = Type::unit();

@@ -154,6 +154,8 @@ if any `P` error occurred.
 | `T033` | Non-exhaustive `match` | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Int: add a wildcard '_' arm` |
 | `T034` | Access to a `private` field or method from outside its declaring class | `field 'balance' of class 'Account' is private` / `method 'Account.log' is private` |
 | `T035` | Invalid visibility declaration or override | `interface method 'Named.hidden' cannot be private` / `method 'Bad.name' cannot reduce visibility of inherited method 'Account.name'` |
+| `T036` | `?` applied to a type that cannot be nullable | `type 'Int?' is invalid: only String, List, class, interface, enum, and record types can be nullable` |
+| `T037` | Nullable value used without a null check, or invalid non-null assertion | `cannot access field 'name' on nullable type User?; check for null or use '!'` / `cannot index a nullable value of type List<Int>?; check for null or use '!'` / `cannot apply '!' to null` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are
@@ -172,6 +174,7 @@ innermost frame supplies the source span and each caller frame becomes a note
 | `R003` | List index out of range in `xs[i]` or `xs[i] = v` | `list index 5 out of range (length 3)` |
 | `R004` | `panic(message)` executed | `panic: <message>` |
 | `R005` | `assert(condition)` evaluated to `false` | `assertion failed` |
+| `R006` | Non-null assertion `x!` evaluated on `null` | `null assertion failed` |
 | `R090` | The VM detected malformed or internally inconsistent bytecode (defence in depth; compiler output never triggers this) | `invalid bytecode: ...` |
 | `R091` | Entry point metadata is missing or invalid | `program has no valid entry point` |
 

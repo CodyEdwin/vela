@@ -17,6 +17,7 @@ struct TypeRef {
     Span span;
     std::string name;
     std::vector<TypeRef> args; // e.g. List<Int> has one argument
+    bool nullable = false;     // trailing '?' (e.g. String?)
 };
 
 // ----------------------------------------------------------------- expressions
@@ -28,6 +29,7 @@ enum class ExprKind {
     IntLit,
     BoolLit,
     StringLit,
+    NullLit,
     Name,
     This,
     Unary,
@@ -37,7 +39,8 @@ enum class ExprKind {
     Index,
     Member,
     MethodCall,
-    Match
+    Match,
+    NonNull
 };
 
 struct Expr {
@@ -63,6 +66,16 @@ struct BoolLitExpr final : Expr {
 struct StringLitExpr final : Expr {
     std::string value;
     StringLitExpr(Span span, std::string value) : Expr(ExprKind::StringLit, span), value(std::move(value)) {}
+};
+
+struct NullLitExpr final : Expr {
+    explicit NullLitExpr(Span span) : Expr(ExprKind::NullLit, span) {}
+};
+
+struct NonNullExpr final : Expr {
+    ExprPtr operand;
+    NonNullExpr(Span span, ExprPtr operand)
+        : Expr(ExprKind::NonNull, span), operand(std::move(operand)) {}
 };
 
 struct NameExpr final : Expr {

@@ -4,6 +4,31 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.8.0-dev: null safety
+
+### Added
+
+- **Nullable reference types:** trailing `?` on `String`, `List<T>`, class,
+  interface, enum, and record types (`String?`, `List<String?>`, `User?`,
+  `Note?`, `Color?`). Applying `?` to `Int`, `Bool`, or `Void` reports `T036`.
+  `null` is now an implemented keyword/literal assignable only to nullable
+  reference types; non-null values widen implicitly to nullable bases.
+- **Null assertions and comparisons:** postfix `x!` unwraps a nullable value,
+  aborting with runtime error `R006` (`null assertion failed`) if it is `null`;
+  `null` literal usage checked; `==`/`!=` support null tests for any nullable
+  value and same-base nullable comparisons for strings, enums, and records.
+- **Flow narrowing:** locals/parameters narrow to non-null in `if (x != null)`
+  then-branches, `if (x == null)` else-branches, after guard-returning branches,
+  in `&&`/`||` short-circuit right operands, and inside `while (x != null)`
+  bodies. Assigning to a narrowed local clears narrowing. Fields are not
+  narrowed; use `!` or a local copy.
+- **Nullable misuse diagnostics:** `T037` for indexing, member access/assignment,
+  or method calls on un-narrowed nullable receivers; nullable arguments to
+  builtins/operators are rejected as `T001`/`T005`. Nullable values are not
+  directly printable; `null` renders as `null` inside lists and records.
+- New `examples/null_safety.vela` and `tests/null_safety_tests.cpp`; CLI version
+  is now `0.8.0-dev`.
+
 ## [Unreleased] — 0.7.0-dev: member visibility
 
 ### Added

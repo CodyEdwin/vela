@@ -154,6 +154,9 @@ void Heap::reset() {
 namespace {
 
 std::string format_value(const Value& value, int depth) {
+    if (std::holds_alternative<NullValue>(value)) {
+        return "null";
+    }
     if (const auto* unit = std::get_if<Unit>(&value)) {
         (void)unit;
         return "()";

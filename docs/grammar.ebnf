@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.7 (M3 in progress)
+(* Vela grammar — Draft 0.8 (M3 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -31,7 +31,7 @@ record_component = type IDENT ;
 
 (* Only built-in type names and declared classes/interfaces/enums/records exist;
    sema validates arity and rejects unknown names. *)
-type             = IDENT [ "<" type { "," type } ">" ] ;
+type             = IDENT [ "<" type { "," type } ">" ] [ "?" ] ;
 
 block            = "{" { NEWLINE | ";" | statement } "}" ;
 
@@ -79,12 +79,14 @@ factor           = unary { ( "*" | "/" | "%" ) unary } ;
 unary            = ( "-" | "!" ) unary | postfix ;
 
 postfix          = primary { "[" expression "]"
-                           | "." IDENT [ "(" [ arg_list ] ")" ] } ;
+                           | "." IDENT [ "(" [ arg_list ] ")" ]
+                           | "!" } ;   (* postfix '!' is non-null assertion *)
 
 primary          = INT
                  | STRING
                  | "true"
                  | "false"
+                 | "null"
                  | "this"
                  | IDENT "(" [ arg_list ] ")"
                  | IDENT
@@ -118,8 +120,8 @@ NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normal
 
 (* Keywords — implemented in this draft:
      break class continue else enum extends false final for if implements in
-     interface match private public record return this true while
+     interface match null private public record return this true while
    (`public`/`private` are member visibility modifiers; at top level they are P001.)
    Reserved for future milestones (P007 in declaration/statement position):
-     as import is module null sealed type
+     as import is module sealed type
    `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)
