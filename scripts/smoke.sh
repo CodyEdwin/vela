@@ -96,6 +96,16 @@ Fizz
 14
 FizzBuzz"
 
+classes_expected=$(cat <<'EOF'
+counter = 15
+point(1, 0) distance_squared=1
+point(3, 4) distance_squared=25
+point(-2, 1) distance_squared=5
+P(3, 4)
+EOF
+)
+check_output "$ROOT/examples/classes.vela" "$classes_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 fun main() {
@@ -183,7 +193,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.2\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.3\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

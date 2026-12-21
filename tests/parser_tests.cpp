@@ -326,10 +326,10 @@ TEST_CASE(parser_reserved_keyword_diagnostic) {
 }
 
 TEST_CASE(parser_reserved_top_level_keyword) {
-    const Parsed parsed = parse_source("class Foo {\n}\nfun main() {\n}\n");
+    const Parsed parsed = parse_source("interface Foo {\n}\nfun main() {\n}\n");
     CHECK_EQ(parsed.diagnostics.error_count(), 1U);
     CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-    CHECK(any_message_contains(parsed.diagnostics, "'class' is reserved for a future version of Vela"));
+    CHECK(any_message_contains(parsed.diagnostics, "'interface' is reserved for a future version of Vela"));
     CHECK_EQ(parsed.program.functions.size(), 1U);
     CHECK_EQ(parsed.program.functions[0].name, std::string("main"));
 }
@@ -556,6 +556,129 @@ TEST_CASE(parser_index_assignment_and_invalid_target) {
         CHECK_EQ(body.size(), 2U);
         CHECK_EQ(static_cast<const VarDeclStmt&>(*body[1]).name, std::string("y"));
     }
+}
+
+TEST_CASE(parser_class_declaration) {
+    const Parsed parsed = parse_source(
+        "class Point(val x: Int, var y: Int) {\n"
+        "    var label: String = \"p\"\n"
+        "    fun sum() -> Int {\n"
+        "        return x + y\n"
+        "    }\n"
+        "    fun reset() {\n"
+        "        y = 0\n"
+        "    }\n"
+        "}\n"
+        "fun main() {\n"
+        "    val p = Point(1, 2)\n"
+        "    println(p.x)\n"
+        "    p.y = 5\n"
+        "    println(p.sum())\n"
+        "    p.reset()\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    CHECK_EQ(parsed.program.classes.size(), 1U);
+    CHECK_EQ(parsed.program.functions.size(), 1U);
+
+    const ClassDecl& point = parsed.program.classes[0];
+    CHECK_EQ(point.name, std::string("Point"));
+    CHECK_EQ(point.ctor_params.size(), 2U);
+    CHECK_EQ(point.ctor_params[0].name, std::string("x"));
+    CHECK(!point.ctor_params[0].is_var);
+    CHECK_EQ(point.ctor_params[0].type.name, std::string("Int"));
+    CHECK_EQ(point.ctor_params[1].name, std::string("y"));
+    CHECK(point.ctor_params[1].is_var);
+    CHECK_EQ(point.fields.size(), 1U);
+    CHECK_EQ(point.fields[0].name, std::string("label"));
+    CHECK_EQ(point.fields[0].type.name, std::string("String"));
+    CHECK_EQ(point.methods.size(), 2U);
+    CHECK_EQ(point.methods[0].name, std::string("sum"));
+    CHECK(point.methods[0].return_type.has_value());
+    CHECK_EQ(point.methods[1].name, std::string("reset"));
+    CHECK(!point.methods[1].return_type.has_value());
+
+    const auto& body = parsed.program.functions[0].body->statements;
+    CHECK_EQ(body.size(), 5U);
+    const auto& p_decl = static_cast<const VarDeclStmt&>(*body[0]);
+    const auto& ctor = static_cast<const CallExpr&>(*p_decl.init);
+    CHECK_EQ(ctor.callee, std::string("Point"));
+    CHECK_EQ(ctor.args.size(), 2U);
+
+    const auto& print_x = static_cast<const ExprStmt&>(*body[1]);
+    const auto& print_call = static_cast<const CallExpr&>(*print_x.expr);
+    CHECK_EQ(print_call.args.size(), 1U);
+    CHECK_EQ(print_call.args[0]->kind, ExprKind::Member);
+    CHECK_EQ(static_cast<const MemberExpr&>(*print_call.args[0]).name, std::string("x"));
+
+    CHECK_EQ(body[2]->kind, StmtKind::MemberAssign);
+    const auto& member_assign = static_cast<const MemberAssignStmt&>(*body[2]);
+    CHECK_EQ(member_assign.member, std::string("y"));
+    CHECK_EQ(member_assign.receiver->kind, ExprKind::Name);
+
+    const auto& print_sum = static_cast<const ExprStmt&>(*body[3]);
+    const auto& sum_call = static_cast<const CallExpr&>(*print_sum.expr);
+    CHECK_EQ(sum_call.args[0]->kind, ExprKind::MethodCall);
+    const auto& method_call = static_cast<const MethodCallExpr&>(*sum_call.args[0]);
+    CHECK_EQ(method_call.name, std::string("sum"));
+    CHECK_EQ(method_call.receiver->kind, ExprKind::Name);
+
+    CHECK_EQ(body[4]->kind, StmtKind::Expr);
+    CHECK_EQ(static_cast<const ExprStmt&>(*body[4]).expr->kind, ExprKind::MethodCall);
+}
+
+TEST_CASE(parser_this_chaining_and_trailing_commas) {
+    const Parsed parsed = parse_source(
+        "class Box {\n"
+        "    fun get() -> Box {\n"
+        "        return this\n"
+        "    }\n"
+        "    fun value() -> Int {\n"
+        "        return 1\n"
+        "    }\n"
+        "}\n"
+        "fun main() {\n"
+        "    val b = Box()\n"
+        "    println(b.get().value())\n"
+        "    println(b.get(),)\n"
+        "    val t = this\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    const auto& get_method = parsed.program.classes[0].methods[0];
+    const auto& ret = static_cast<const ReturnStmt&>(*get_method.body->statements[0]);
+    CHECK_EQ(ret.value->kind, ExprKind::This);
+
+    const auto& main_body = parsed.program.functions[0].body->statements;
+    const auto& chain_stmt = static_cast<const ExprStmt&>(*main_body[1]);
+    const auto& chain_call = static_cast<const CallExpr&>(*chain_stmt.expr);
+    CHECK_EQ(chain_call.args[0]->kind, ExprKind::MethodCall);
+    const auto& outer_method = static_cast<const MethodCallExpr&>(*chain_call.args[0]);
+    CHECK_EQ(outer_method.name, std::string("value"));
+    CHECK_EQ(outer_method.receiver->kind, ExprKind::MethodCall);
+
+    const auto& trailing_call = static_cast<const ExprStmt&>(*main_body[2]);
+    CHECK_EQ(static_cast<const CallExpr&>(*trailing_call.expr).args.size(), 1U);
+    const auto& this_decl = static_cast<const VarDeclStmt&>(*main_body[3]);
+    CHECK_EQ(this_decl.init->kind, ExprKind::This);
+}
+
+TEST_CASE(parser_class_member_errors_recover) {
+    const Parsed parsed = parse_source(
+        "class Broken {\n"
+        "    val okay: Int = 1\n"
+        "    fun good() {\n"
+        "        println(okay)\n"
+        "    }\n"
+        "    nonsense\n"
+        "}\n"
+        "fun main() {\n"
+        "    println(Broken())\n"
+        "}\n");
+    CHECK(has_diagnostic(parsed.diagnostics, "P001"));
+    CHECK(any_message_contains(parsed.diagnostics, "expected a field or method declaration in class 'Broken'"));
+    CHECK_EQ(parsed.program.classes.size(), 1U);
+    CHECK_EQ(parsed.program.classes[0].fields.size(), 1U);
+    CHECK_EQ(parsed.program.classes[0].methods.size(), 1U);
+    CHECK_EQ(parsed.program.functions.size(), 1U);
 }
 
 TEST_CASE(parser_multiple_functions_on_separate_lines) {

@@ -25,6 +25,7 @@ enum class TokenKind {
     KwReturn,
     KwTrue,
     KwFalse,
+    KwThis,
 
     // Reserved for future milestones; using them is a syntax error today.
     KwFor,
@@ -57,6 +58,7 @@ enum class TokenKind {
     Comma,
     Colon,
     Arrow,
+    Dot,
     DotDot,
     Semicolon,
     Plus,

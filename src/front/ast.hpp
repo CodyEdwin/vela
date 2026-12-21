@@ -24,7 +24,20 @@ struct TypeRef {
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;
 
-enum class ExprKind { IntLit, BoolLit, StringLit, Name, Unary, Binary, Call, ListLit, Index };
+enum class ExprKind {
+    IntLit,
+    BoolLit,
+    StringLit,
+    Name,
+    This,
+    Unary,
+    Binary,
+    Call,
+    ListLit,
+    Index,
+    Member,
+    MethodCall
+};
 
 struct Expr {
     ExprKind kind;
@@ -54,6 +67,10 @@ struct StringLitExpr final : Expr {
 struct NameExpr final : Expr {
     std::string name;
     NameExpr(Span span, std::string name) : Expr(ExprKind::Name, span), name(std::move(name)) {}
+};
+
+struct ThisExpr final : Expr {
+    explicit ThisExpr(Span span) : Expr(ExprKind::This, span) {}
 };
 
 struct UnaryExpr final : Expr {
@@ -91,6 +108,29 @@ struct IndexExpr final : Expr {
         : Expr(ExprKind::Index, span), target(std::move(target)), index(std::move(index)) {}
 };
 
+struct MemberExpr final : Expr {
+    ExprPtr receiver;
+    std::string name;
+    Span name_span;
+    MemberExpr(Span span, ExprPtr receiver, std::string name, Span name_span)
+        : Expr(ExprKind::Member, span),
+          receiver(std::move(receiver)),
+          name(std::move(name)),
+          name_span(name_span) {}
+};
+
+struct MethodCallExpr final : Expr {
+    ExprPtr receiver;
+    std::string name;
+    Span name_span;
+    std::vector<ExprPtr> args;
+    MethodCallExpr(Span span, ExprPtr receiver, std::string name, Span name_span)
+        : Expr(ExprKind::MethodCall, span),
+          receiver(std::move(receiver)),
+          name(std::move(name)),
+          name_span(name_span) {}
+};
+
 // ------------------------------------------------------------------ statements
 
 struct Stmt;
@@ -100,6 +140,7 @@ enum class StmtKind {
     VarDecl,
     Assign,
     IndexAssign,
+    MemberAssign,
     If,
     While,
     For,
@@ -154,6 +195,20 @@ struct IndexAssignStmt final : Stmt {
         : Stmt(StmtKind::IndexAssign, span),
           target(std::move(target)),
           index(std::move(index)),
+          value(std::move(value)) {}
+};
+
+struct MemberAssignStmt final : Stmt {
+    ExprPtr receiver;
+    std::string member;
+    Span member_span;
+    ExprPtr value;
+
+    MemberAssignStmt(Span span, ExprPtr receiver, std::string member, Span member_span, ExprPtr value)
+        : Stmt(StmtKind::MemberAssign, span),
+          receiver(std::move(receiver)),
+          member(std::move(member)),
+          member_span(member_span),
           value(std::move(value)) {}
 };
 
@@ -225,8 +280,35 @@ struct FunctionDecl {
     std::unique_ptr<BlockStmt> body;
 };
 
+struct ClassCtorParam {
+    bool is_var = false;
+    std::string name;
+    Span name_span;
+    TypeRef type;
+    Span span;
+};
+
+struct ClassFieldDecl {
+    Span span;
+    bool is_var = false;
+    std::string name;
+    Span name_span;
+    TypeRef type;
+    ExprPtr init;
+};
+
+struct ClassDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<ClassCtorParam> ctor_params;
+    std::vector<ClassFieldDecl> fields;
+    std::vector<FunctionDecl> methods;
+};
+
 struct Program {
     std::vector<FunctionDecl> functions;
+    std::vector<ClassDecl> classes;
 };
 
 } // namespace vela

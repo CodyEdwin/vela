@@ -32,7 +32,9 @@ private:
     void synchronize_top_level();
 
     std::optional<FunctionDecl> parse_function();
+    std::optional<ClassDecl> parse_class();
     bool parse_params(std::vector<Param>& out);
+    bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();
     std::unique_ptr<BlockStmt> parse_block();
 

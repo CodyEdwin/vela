@@ -118,15 +118,17 @@ if any `P` error occurred.
 | `T001` | List element mismatch | `list element type mismatch: expected Int, found String` |
 | `T001` | Push type mismatch / non-list first argument | `cannot push String to List<Int>` / `push expects a List as its first argument, found Int` |
 | `T001` | `len` argument type | `len expects a List or String, found Int` |
+| `T001` | Constructor/method argument or field initializer/assignment mismatch | `constructor argument 1 of 'Point' expects Int, found String` / `field 'x' initializer type mismatch: expected Int, found String` |
 | `T002` | Undefined variable or function, with a suggestion when one is close | `undefined variable 'lenght'; did you mean 'length'?` |
 | `T002` | Function used as a value | `undefined variable 'helper'; 'helper' is a function — did you mean 'helper()'?` |
 | `T003` | Unknown type name, wrong number of type arguments, or type arguments on a non-generic type | `unknown type 'int'; did you mean 'Int'?` / `type 'List' requires exactly one type argument, e.g. List<Int>` |
 | `T004` | Wrong number of arguments | `function 'add' expects 2 arguments, found 1` |
+| `T004` | Wrong constructor/method argument count | `class 'Point' constructor expects 2 arguments, found 3` / `method 'Point.distance' expects 1 argument, found 0` |
 | `T005` | Invalid operand type(s) for an operator | `operator '+' expects two Ints or two Strings, found Int and String` |
 | `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `val` vs `var`) |
 | `T007` | Condition is not `Bool` | `condition must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
-| `T009` | Duplicate declaration (function, parameter, local), or a function name conflicting with a builtin | `duplicate function 'f'` / `function name 'len' is reserved for a builtin` |
+| `T009` | Duplicate declaration (class, function, field, method, parameter, local), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `function 'Empty' conflicts with class 'Empty'` |
 | `T010` | Missing or invalid `main` | `program must define 'fun main()'` |
 | `T011` | A `Void` expression used where a value is required (variable, list element, push, return) | `cannot bind a Void value to a variable; 'x' needs a value` |
 | `T013` | `Void` used as a variable, parameter, or list element type | `type Void is only allowed as a function return type` |
@@ -136,6 +138,11 @@ if any `P` error occurred.
 | `T018` | `for` range bound is not `Int` | `for range start must be Int, found String` |
 | `T019` | `for` iterable is not a `List` | `for-in expects a List, found Int` |
 | `T020` | `break` or `continue` outside a loop | `'break' can only be used inside a loop` |
+| `T021` | Invalid use of `this` (outside a method, or in a field initializer) | `'this' is only valid inside a class method` |
+| `T022` | A field is read in an initializer before it has been initialized | `field 'later' is used before it is initialized` |
+| `T023` | Unknown field or member access on a non-class value | `type 'Point' has no field 'z'` / `cannot access field 'x' on type Int` |
+| `T024` | Unknown method or method call on a non-class value | `type 'Point' has no method 'foo'` / `cannot call method 'foo' on type Int` |
+| `T025` | Assignment to an immutable (`val`) field | `cannot assign to immutable field 'value'` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are

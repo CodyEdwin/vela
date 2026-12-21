@@ -34,6 +34,7 @@ TokenKind keyword_kind(std::string_view word) {
     if (word == "return") return TokenKind::KwReturn;
     if (word == "true") return TokenKind::KwTrue;
     if (word == "false") return TokenKind::KwFalse;
+    if (word == "this") return TokenKind::KwThis;
     if (word == "for") return TokenKind::KwFor;
     if (word == "in") return TokenKind::KwIn;
     if (word == "class") return TokenKind::KwClass;
@@ -489,8 +490,7 @@ std::vector<Token> Lexer::tokenize() {
                 if (match_char('.')) {
                     add_token(TokenKind::DotDot, start, static_cast<std::uint32_t>(pos_));
                 } else {
-                    diagnostics_.error("L001", make_span(start, static_cast<std::uint32_t>(pos_)),
-                                       "unexpected character '.'; member access is not supported yet");
+                    add_token(TokenKind::Dot, start, static_cast<std::uint32_t>(pos_));
                 }
                 break;
             case ',':

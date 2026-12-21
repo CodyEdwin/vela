@@ -51,7 +51,7 @@ The important properties for AI-assisted development:
 
 | Capability | Needed for | Milestone |
 |---|---|---|
-| Classes, methods, interfaces | Widgets, state objects, event handlers | M3 |
+| Classes, methods, interfaces | Widgets, state objects, event handlers | M3 (classes done; interfaces pending) |
 | Closures / first-class functions | Callbacks, declarative views | M3+ |
 | Nullable types and `Result` | Event results, optional child nodes, error handling | M2/M3 |
 | Modules + visibility | Clean `std.ui` boundaries, native module declarations | M4 |

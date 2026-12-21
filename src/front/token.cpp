@@ -32,6 +32,8 @@ const char* token_kind_name(TokenKind kind) {
             return "KwTrue";
         case TokenKind::KwFalse:
             return "KwFalse";
+        case TokenKind::KwThis:
+            return "KwThis";
         case TokenKind::KwFor:
             return "KwFor";
         case TokenKind::KwIn:
@@ -88,6 +90,8 @@ const char* token_kind_name(TokenKind kind) {
             return "Colon";
         case TokenKind::Arrow:
             return "Arrow";
+        case TokenKind::Dot:
+            return "Dot";
         case TokenKind::DotDot:
             return "DotDot";
         case TokenKind::Semicolon:
@@ -197,6 +201,7 @@ std::string describe_token(const Token& token) {
     if (token.kind == TokenKind::Comma) return "','";
     if (token.kind == TokenKind::Colon) return "':'";
     if (token.kind == TokenKind::Arrow) return "'->'";
+    if (token.kind == TokenKind::Dot) return "'.'";
     if (token.kind == TokenKind::DotDot) return "'..'";
     if (token.kind == TokenKind::Semicolon) return "';'";
     if (token.kind == TokenKind::Plus) return "'+'";

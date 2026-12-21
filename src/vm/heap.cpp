@@ -25,6 +25,14 @@ ListObj* Heap::allocate_list() {
     return raw;
 }
 
+InstanceObj* Heap::allocate_instance(int class_id, std::size_t field_count) {
+    auto object = std::make_unique<InstanceObj>(class_id, field_count);
+    InstanceObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
 std::size_t Heap::object_size(const GcObject& object) {
     switch (object.kind) {
         case GcKind::String: {
@@ -34,6 +42,10 @@ std::size_t Heap::object_size(const GcObject& object) {
         case GcKind::List: {
             const auto& list = static_cast<const ListObj&>(object);
             return sizeof(ListObj) + list.items.capacity() * sizeof(Value);
+        }
+        case GcKind::Instance: {
+            const auto& instance = static_cast<const InstanceObj&>(object);
+            return sizeof(InstanceObj) + instance.fields.capacity() * sizeof(Value);
         }
     }
     return sizeof(GcObject);
@@ -54,6 +66,10 @@ void Heap::mark(const Value& value) {
     }
     if (const auto* list = std::get_if<ListObj*>(&value)) {
         mark_object(*list);
+        return;
+    }
+    if (const auto* instance = std::get_if<InstanceObj*>(&value)) {
+        mark_object(*instance);
     }
 }
 
@@ -68,6 +84,13 @@ void Heap::trace_worklist() {
                 auto& list = static_cast<ListObj&>(*object);
                 for (const Value& item : list.items) {
                     mark(item);
+                }
+                break;
+            }
+            case GcKind::Instance: {
+                auto& instance = static_cast<InstanceObj&>(*object);
+                for (const Value& field : instance.fields) {
+                    mark(field);
                 }
                 break;
             }
@@ -140,6 +163,9 @@ std::string format_value(const Value& value, int depth) {
         out += "]";
         return out;
     }
+    if (std::holds_alternative<InstanceObj*>(value)) {
+        return "<instance>";
+    }
     return {};
 }
 
@@ -165,6 +191,9 @@ bool runtime_values_equal(const Value& lhs, const Value& rhs) {
         // Lists compare by identity; structural equality is not part of the
         // language yet.
         return *left == std::get<ListObj*>(rhs);
+    }
+    if (const auto* left = std::get_if<InstanceObj*>(&lhs)) {
+        return *left == std::get<InstanceObj*>(rhs);
     }
     return lhs == rhs;
 }

@@ -3,11 +3,17 @@
    Newline handling is pragmatic, not context-free: statement terminators are
    described in prose below. See docs/spec.md §2. *)
 
-program          = { NEWLINE | function_decl } EOF ;
+program          = { NEWLINE | function_decl | class_decl } EOF ;
 
 function_decl    = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] block [ decl_end ] ;
 param_list       = param { "," param } ;
 param            = IDENT ":" type ;
+
+class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ] "{" { NEWLINE | class_member } "}" [ decl_end ] ;
+ctor_param_list  = ctor_param { "," ctor_param } ;
+ctor_param       = ( "val" | "var" ) IDENT ":" type ;
+class_member     = field_decl | function_decl ;
+field_decl       = ( "val" | "var" ) IDENT ":" type "=" expression stmt_end ;
 
 (* Only built-in type names exist in M2; sema validates arity and rejects the rest. *)
 type             = IDENT [ "<" type { "," type } ">" ] ;
@@ -27,10 +33,12 @@ statement        = var_decl
 
 var_decl         = ( "val" | "var" ) IDENT [ ":" type ] "=" expression stmt_end ;
 
-(* Assignment targets are variables or indexing chains. The parser parses a
-   general expression first and then checks for "="; any other target is P009. *)
+(* Assignment targets are variables, indexing chains, or member accesses. The
+   parser parses a general expression first and then checks for "="; any other
+   target is P009. *)
 assignment       = lvalue "=" expression stmt_end ;
-lvalue           = IDENT { "[" NEWLINE* expression NEWLINE* "]" } ;
+lvalue           = IDENT { "[" NEWLINE* expression NEWLINE* "]" }
+                 | postfix ;   (* sema restricts this to a field access chain *)
 
 if_stmt          = "if" "(" expression ")" block [ else_part ] stmt_end ;
 else_part        = "else" ( block | if_stmt ) ;
@@ -69,12 +77,14 @@ term             = factor { ( "+" | "-" ) NEWLINE* factor } ;
 factor           = unary { ( "*" | "/" | "%" ) NEWLINE* unary } ;
 unary            = ( "-" | "!" ) NEWLINE* unary | postfix ;
 
-postfix          = primary { "[" NEWLINE* expression NEWLINE* "]" } ;
+postfix          = primary { "[" NEWLINE* expression NEWLINE* "]"
+                           | "." IDENT [ "(" [ arg_list ] ")" ] } ;
 
 primary          = INT
                  | STRING
                  | "true"
                  | "false"
+                 | "this"
                  | IDENT "(" [ arg_list ] ")"
                  | IDENT
                  | "(" NEWLINE* expression NEWLINE* ")"
@@ -82,7 +92,7 @@ primary          = INT
 
 list_elements    = expression { "," NEWLINE* expression } [ "," ] ;
 
-arg_list         = argument { "," NEWLINE* argument } ;
+arg_list         = argument { "," NEWLINE* argument } [ "," ] ;
 argument         = NEWLINE* expression NEWLINE* ;
 
 (* Parameter lists additionally ignore NEWLINE around "(" , "," and ")". *)
@@ -104,7 +114,7 @@ NEWLINE          = "\n" ;                          (* CRLF and CR normalised to 
 EOF              = end of input ;
 
 (* Keywords: as break class continue else enum false for fun if implements import
-   in interface is match module null private public record return sealed true type
-   val var while. Implemented: break continue else false for fun if in return true
-   val var while. The remaining keywords report P007 when used in
+   in interface is match module null private public record return sealed true this
+   type val var while. Implemented: break class continue else false for fun if in
+   return this true val var while. The remaining keywords report P007 when used in
    statement/declaration position. *)

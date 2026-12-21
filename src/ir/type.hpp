@@ -5,7 +5,7 @@
 
 namespace vela {
 
-enum class TypeKind { Error, Unit, Int, Bool, String, List };
+enum class TypeKind { Error, Unit, Int, Bool, String, List, Class };
 
 inline const char* type_kind_name(TypeKind kind) {
     switch (kind) {
@@ -21,26 +21,32 @@ inline const char* type_kind_name(TypeKind kind) {
             return "String";
         case TypeKind::List:
             return "List";
+        case TypeKind::Class:
+            return "Class";
     }
     return "<error>";
 }
 
 // A language-level type. Primitive types are lightweight values; composite
-// types (currently List<T>) own a shared, immutable element type so Type stays
-// cheap to copy and compare structurally. User-defined nominal types and
-// function types will extend this in later milestones.
+// types (List<T>) own a shared, immutable element type; class types carry the
+// nominal class name. Type stays cheap to copy and compares structurally.
 struct Type {
     TypeKind kind = TypeKind::Error;
     std::shared_ptr<const Type> element; // only meaningful when kind == List
+    std::string class_name;              // only meaningful when kind == Class
 
-    static Type error() { return Type{TypeKind::Error, {}}; }
-    static Type unit() { return Type{TypeKind::Unit, {}}; }
-    static Type int_type() { return Type{TypeKind::Int, {}}; }
-    static Type bool_type() { return Type{TypeKind::Bool, {}}; }
-    static Type string_type() { return Type{TypeKind::String, {}}; }
+    static Type error() { return Type{TypeKind::Error, {}, {}}; }
+    static Type unit() { return Type{TypeKind::Unit, {}, {}}; }
+    static Type int_type() { return Type{TypeKind::Int, {}, {}}; }
+    static Type bool_type() { return Type{TypeKind::Bool, {}, {}}; }
+    static Type string_type() { return Type{TypeKind::String, {}, {}}; }
 
     static Type list_of(const Type& element_type) {
-        return Type{TypeKind::List, std::make_shared<Type>(element_type)};
+        return Type{TypeKind::List, std::make_shared<Type>(element_type), {}};
+    }
+
+    static Type class_type(std::string name) {
+        return Type{TypeKind::Class, {}, std::move(name)};
     }
 
     Type element_type() const {
@@ -51,6 +57,7 @@ struct Type {
     bool is_unit() const { return kind == TypeKind::Unit; }
     bool is_valid() const { return kind != TypeKind::Error; }
     bool is_list() const { return kind == TypeKind::List; }
+    bool is_class() const { return kind == TypeKind::Class; }
 
     // Types that can be rendered to text by print/println/toString and string
     // interpolation.
@@ -59,8 +66,9 @@ struct Type {
                kind == TypeKind::List;
     }
 
-    // Types that support == and !=. Lists compare by identity at runtime but
-    // list equality is deliberately not exposed until its semantics are fixed.
+    // Types that support == and !=. Lists and class instances compare by
+    // identity at runtime, but reference equality is deliberately not exposed
+    // until its semantics are fixed.
     bool is_equality_comparable() const {
         return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String;
     }
@@ -68,6 +76,9 @@ struct Type {
     std::string name() const {
         if (kind == TypeKind::List) {
             return "List<" + element_type().name() + ">";
+        }
+        if (kind == TypeKind::Class) {
+            return class_name;
         }
         return type_kind_name(kind);
     }
@@ -78,6 +89,9 @@ struct Type {
         }
         if (kind == TypeKind::List) {
             return element_type() == other.element_type();
+        }
+        if (kind == TypeKind::Class) {
+            return class_name == other.class_name;
         }
         return true;
     }

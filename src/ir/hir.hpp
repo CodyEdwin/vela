@@ -30,7 +30,9 @@ enum class HirExprKind {
     Binary,
     Call,
     ListLit,
-    Index
+    Index,
+    NewObject,
+    FieldGet
 };
 
 struct HirExpr {
@@ -113,6 +115,28 @@ struct HirIndex final : HirExpr {
           index(std::move(index)) {}
 };
 
+struct HirNewObject final : HirExpr {
+    int class_index = -1;
+    std::vector<HirExprPtr> args;
+
+    HirNewObject(Span span, Type type, int class_index, std::vector<HirExprPtr> args)
+        : HirExpr(HirExprKind::NewObject, type, span),
+          class_index(class_index),
+          args(std::move(args)) {}
+};
+
+struct HirFieldGet final : HirExpr {
+    HirExprPtr receiver;
+    int field_index = -1;
+    std::string field_name;
+
+    HirFieldGet(Span span, Type type, HirExprPtr receiver, int field_index, std::string field_name)
+        : HirExpr(HirExprKind::FieldGet, type, span),
+          receiver(std::move(receiver)),
+          field_index(field_index),
+          field_name(std::move(field_name)) {}
+};
+
 // ------------------------------------------------------------- HIR statements
 
 struct HirStmt;
@@ -122,6 +146,7 @@ enum class HirStmtKind {
     VarDecl,
     Assign,
     IndexAssign,
+    FieldSet,
     If,
     While,
     For,
@@ -173,6 +198,21 @@ struct HirIndexAssign final : HirStmt {
         : HirStmt(HirStmtKind::IndexAssign, span),
           target(std::move(target)),
           index(std::move(index)),
+          value(std::move(value)) {}
+};
+
+struct HirFieldSet final : HirStmt {
+    HirExprPtr receiver;
+    int field_index = -1;
+    std::string field_name;
+    HirExprPtr value;
+
+    HirFieldSet(Span span, HirExprPtr receiver, int field_index, std::string field_name,
+                HirExprPtr value)
+        : HirStmt(HirStmtKind::FieldSet, span),
+          receiver(std::move(receiver)),
+          field_index(field_index),
+          field_name(std::move(field_name)),
           value(std::move(value)) {}
 };
 
@@ -261,8 +301,16 @@ struct HirFunction {
     std::vector<LocalInfo> locals; // indexed by slot, for debugging and tooling
 };
 
+struct HirClassInfo {
+    std::string name;
+    int field_count = 0;
+    int ctor_arity = 0;
+    int init_function_index = -1;
+};
+
 struct HirProgram {
     std::vector<HirFunction> functions;
+    std::vector<HirClassInfo> classes;
     int main_index = -1;
 };
 

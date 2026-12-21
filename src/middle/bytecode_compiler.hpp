@@ -38,6 +38,7 @@ private:
         std::vector<std::size_t> continue_jumps;
     };
     std::vector<LoopContext> loops_;
+    const HirProgram* hir_ = nullptr;
 };
 
 } // namespace vela

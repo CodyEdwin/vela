@@ -81,18 +81,48 @@ TypeChecker::TypeChecker(const SourceManager& sources, DiagnosticBag& diagnostic
 std::optional<HirProgram> TypeChecker::check(const Program& program, bool require_main) {
     functions_.clear();
     function_index_.clear();
+    classes_.clear();
+    class_index_.clear();
     main_index_ = -1;
 
+    // Pass 1: register class names so types and constructors can refer to
+    // classes declared later in the file.
+    for (const ClassDecl& decl : program.classes) {
+        register_class_shell(decl);
+    }
+    // Pass 2: top-level functions.
     for (const FunctionDecl& decl : program.functions) {
         register_function(decl);
+    }
+    // Pass 3: class fields, methods, and synthetic initializer functions.
+    for (std::size_t i = 0; i < program.classes.size(); ++i) {
+        register_class_members(program.classes[i], static_cast<int>(i));
     }
     check_program_main(require_main);
 
     HirProgram hir;
-    hir.functions.reserve(program.functions.size());
-    for (std::size_t i = 0; i < program.functions.size(); ++i) {
-        // Functions were registered in the same order, so indices line up.
-        hir.functions.push_back(check_function(program.functions[i], static_cast<int>(i)));
+    hir.functions.reserve(functions_.size());
+    for (const FunctionInfo& info : functions_) {
+        switch (info.kind) {
+            case FunctionKind::TopLevel:
+                hir.functions.push_back(check_function(*info.decl, info.index));
+                break;
+            case FunctionKind::Method:
+                hir.functions.push_back(check_method_function(info));
+                break;
+            case FunctionKind::Initializer:
+                hir.functions.push_back(check_initializer_function(info));
+                break;
+        }
+    }
+    hir.classes.reserve(classes_.size());
+    for (const ClassInfo& cls : classes_) {
+        HirClassInfo class_info;
+        class_info.name = cls.name;
+        class_info.field_count = static_cast<int>(cls.fields.size());
+        class_info.ctor_arity = cls.ctor_arity;
+        class_info.init_function_index = cls.init_function_index;
+        hir.classes.push_back(std::move(class_info));
     }
     hir.main_index = main_index_;
 
@@ -102,16 +132,60 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     return hir;
 }
 
+namespace {
+
+bool is_builtin_type_name(const std::string& name) {
+    return name == "Int" || name == "Bool" || name == "String" || name == "Void" || name == "List";
+}
+
+} // namespace
+
+void TypeChecker::register_class_shell(const ClassDecl& decl) {
+    ClassInfo info;
+    info.name = decl.name;
+    info.name_span = decl.name_span;
+    info.span = decl.span;
+
+    const int index = static_cast<int>(classes_.size());
+    bool conflict = false;
+    if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
+        diagnostics_.error("T009", decl.name_span,
+                           "class name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    const auto existing = class_index_.find(decl.name);
+    if (existing != class_index_.end()) {
+        Diagnostic& diagnostic =
+            diagnostics_.error("T009", decl.name_span, "duplicate class '" + decl.name + "'");
+        const ClassInfo& previous = classes_[static_cast<std::size_t>(existing->second)];
+        const LineCol where = sources_.has(previous.name_span.file)
+                                  ? sources_.get(previous.name_span.file).line_col(previous.name_span.begin)
+                                  : LineCol{};
+        diagnostic.notes.push_back("previous definition of '" + decl.name + "' was at line " +
+                                   std::to_string(where.line));
+        conflict = true;
+    }
+    if (!conflict) {
+        class_index_.emplace(decl.name, index);
+    }
+    classes_.push_back(std::move(info));
+}
+
 void TypeChecker::register_function(const FunctionDecl& decl) {
     FunctionInfo info;
     info.name = decl.name;
     info.index = static_cast<int>(functions_.size());
     info.name_span = decl.name_span;
     info.span = decl.span;
+    info.kind = FunctionKind::TopLevel;
+    info.decl = &decl;
 
     if (builtin_kind(decl.name)) {
         diagnostics_.error("T009", decl.name_span,
                            "function name '" + decl.name + "' is reserved for a builtin");
+    } else if (class_index_.find(decl.name) != class_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "function '" + decl.name + "' conflicts with class '" + decl.name + "'");
     } else {
         const auto existing = function_index_.find(decl.name);
         if (existing != function_index_.end()) {
@@ -146,6 +220,135 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
     functions_.push_back(std::move(info));
 }
 
+void TypeChecker::register_class_members(const ClassDecl& decl, int class_index) {
+    ClassInfo& entry = classes_[static_cast<std::size_t>(class_index)];
+
+    const auto note_previous = [&](Span previous_span) {
+        return sources_.has(previous_span.file)
+                   ? sources_.get(previous_span.file).line_col(previous_span.begin).line
+                   : 0U;
+    };
+
+    // Primary constructor parameters become the first fields.
+    for (const ClassCtorParam& param : decl.ctor_params) {
+        std::optional<Type> type = resolve_type(param.type, false);
+        const Type field_type = type.value_or(Type::error());
+        const auto existing = entry.field_index.find(param.name);
+        if (existing != entry.field_index.end()) {
+            Diagnostic& diagnostic = diagnostics_.error(
+                "T009", param.name_span,
+                "duplicate field '" + param.name + "' in class '" + entry.name + "'");
+            diagnostic.notes.push_back("previous field was at line " +
+                                       std::to_string(note_previous(
+                                           entry.fields[static_cast<std::size_t>(existing->second)].span)));
+        } else {
+            entry.field_index.emplace(param.name, static_cast<int>(entry.fields.size()));
+        }
+        entry.fields.push_back(FieldInfo{param.name, field_type, param.is_var, param.name_span,
+                                         true, nullptr});
+        entry.ctor_param_types.push_back(field_type);
+    }
+    entry.ctor_arity = static_cast<int>(entry.ctor_param_types.size());
+
+    // Body fields (all require explicit types and initializers).
+    for (const ClassFieldDecl& field : decl.fields) {
+        std::optional<Type> type = resolve_type(field.type, false);
+        const Type field_type = type.value_or(Type::error());
+        const auto existing = entry.field_index.find(field.name);
+        if (existing != entry.field_index.end()) {
+            Diagnostic& diagnostic = diagnostics_.error(
+                "T009", field.name_span,
+                "duplicate field '" + field.name + "' in class '" + entry.name + "'");
+            diagnostic.notes.push_back("previous field was at line " +
+                                       std::to_string(note_previous(
+                                           entry.fields[static_cast<std::size_t>(existing->second)].span)));
+        } else {
+            entry.field_index.emplace(field.name, static_cast<int>(entry.fields.size()));
+        }
+        entry.fields.push_back(FieldInfo{field.name, field_type, field.is_var, field.name_span,
+                                         false, field.init.get()});
+    }
+
+    // Methods.
+    for (const FunctionDecl& method : decl.methods) {
+        FunctionInfo info;
+        info.name = entry.name + "." + method.name;
+        info.name_span = method.name_span;
+        info.span = method.span;
+        info.kind = FunctionKind::Method;
+        info.class_index = class_index;
+        info.decl = &method;
+        if (method.return_type) {
+            std::optional<Type> return_type = resolve_type(*method.return_type, true);
+            info.return_type = return_type.value_or(Type::error());
+        } else {
+            info.return_type = Type::unit();
+        }
+        std::vector<Type> method_param_types;
+        for (const Param& param : method.params) {
+            std::optional<Type> param_type = resolve_type(param.type, false);
+            const Type resolved = param_type.value_or(Type::error());
+            info.param_types.push_back(resolved);
+            method_param_types.push_back(resolved);
+        }
+        info.index = static_cast<int>(functions_.size());
+
+        MethodInfo method_info;
+        method_info.name = method.name;
+        method_info.function_index = info.index;
+        method_info.return_type = info.return_type;
+        method_info.param_types = method_param_types;
+        method_info.name_span = method.name_span;
+        method_info.span = method.span;
+
+        const auto existing = entry.method_index.find(method.name);
+        if (existing != entry.method_index.end()) {
+            Diagnostic& diagnostic = diagnostics_.error(
+                "T009", method.name_span,
+                "duplicate method '" + method.name + "' in class '" + entry.name + "'");
+            diagnostic.notes.push_back("previous method was at line " +
+                                       std::to_string(note_previous(
+                                           entry.methods[static_cast<std::size_t>(existing->second)].name_span)));
+        } else {
+            entry.method_index.emplace(method.name, static_cast<int>(entry.methods.size()));
+        }
+        entry.methods.push_back(std::move(method_info));
+        functions_.push_back(std::move(info));
+    }
+
+    // Synthetic initializer: runs body-field initializers after the primary
+    // fields have been populated from constructor arguments.
+    FunctionInfo init;
+    init.name = entry.name + ".<init>";
+    init.name_span = decl.name_span;
+    init.span = decl.span;
+    init.kind = FunctionKind::Initializer;
+    init.class_index = class_index;
+    init.return_type = Type::unit();
+    init.index = static_cast<int>(functions_.size());
+    entry.init_function_index = init.index;
+    functions_.push_back(std::move(init));
+}
+
+const TypeChecker::ClassInfo* TypeChecker::find_class(const std::string& name) const {
+    const auto found = class_index_.find(name);
+    if (found == class_index_.end()) {
+        return nullptr;
+    }
+    return &classes_[static_cast<std::size_t>(found->second)];
+}
+
+void TypeChecker::reset_function_state() {
+    scopes_.clear();
+    locals_.clear();
+    next_slot_ = 0;
+    loop_depth_ = 0;
+    current_return_type_ = Type::unit();
+    current_class_ = -1;
+    current_is_initializer_ = false;
+    allowed_fields_ = 0;
+}
+
 void TypeChecker::check_program_main(bool require_main) {
     if (!require_main) {
         return;
@@ -164,10 +367,7 @@ void TypeChecker::check_program_main(bool require_main) {
 }
 
 HirFunction TypeChecker::check_function(const FunctionDecl& decl, int function_index) {
-    scopes_.clear();
-    locals_.clear();
-    next_slot_ = 0;
-    loop_depth_ = 0;
+    reset_function_state();
 
     const FunctionInfo& info = functions_[static_cast<std::size_t>(function_index)];
     current_return_type_ = info.return_type;
@@ -201,6 +401,94 @@ HirFunction TypeChecker::check_function(const FunctionDecl& decl, int function_i
     function.local_count = next_slot_;
     function.locals = std::move(locals_);
     pop_scope();
+    return function;
+}
+
+HirFunction TypeChecker::check_method_function(const FunctionInfo& info) {
+    reset_function_state();
+    const ClassInfo& cls = classes_[static_cast<std::size_t>(info.class_index)];
+    const FunctionDecl& decl = *info.decl;
+
+    current_return_type_ = info.return_type;
+    current_class_ = info.class_index;
+    current_is_initializer_ = false;
+    push_scope();
+
+    HirFunction function;
+    function.name = info.name;
+    function.name_span = info.name_span;
+    function.span = info.span;
+    function.return_type = info.return_type;
+
+    // Slot 0 is the receiver; bytecode calls pass `this` as the first argument.
+    const Type this_type = Type::class_type(cls.name);
+    (void)next_slot_++;
+    locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
+    function.params.push_back(HirParam{"this", this_type, info.name_span});
+
+    for (std::size_t i = 0; i < decl.params.size(); ++i) {
+        const Param& param = decl.params[i];
+        const Type type = info.param_types[i];
+        (void)declare_local(param.name, type, false, param.name_span);
+        function.params.push_back(HirParam{param.name, type, param.span});
+    }
+
+    const bool always_returns = check_statements(decl.body->statements, function.body);
+    if (info.return_type.is_valid() && !info.return_type.is_unit() && !always_returns) {
+        diagnostics_.error("T008", info.name_span,
+                           "function '" + info.name + "' must return a value of type " +
+                               info.return_type.name() + " on all paths");
+    }
+
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+    pop_scope();
+    current_class_ = -1;
+    return function;
+}
+
+HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
+    reset_function_state();
+    const ClassInfo& cls = classes_[static_cast<std::size_t>(info.class_index)];
+    current_return_type_ = Type::unit();
+    current_class_ = info.class_index;
+    current_is_initializer_ = true;
+    allowed_fields_ = cls.ctor_arity;
+    push_scope();
+
+    HirFunction function;
+    function.name = info.name;
+    function.name_span = info.name_span;
+    function.span = info.span;
+    function.return_type = Type::unit();
+
+    const Type this_type = Type::class_type(cls.name);
+    (void)next_slot_++;
+    locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
+    function.params.push_back(HirParam{"this", this_type, info.name_span});
+
+    for (std::size_t k = static_cast<std::size_t>(cls.ctor_arity); k < cls.fields.size(); ++k) {
+        const FieldInfo& field = cls.fields[k];
+        allowed_fields_ = static_cast<int>(k);
+        HirExprPtr init = check_expr(*field.init_expr, field.type);
+        if (init->type.is_valid() && !init->type.is_error() && field.type.is_valid() &&
+            !field.type.is_error() && init->type != field.type) {
+            diagnostics_.error("T001", field.init_expr->span,
+                               "field '" + field.name + "' initializer type mismatch: expected " +
+                                   field.type.name() + ", found " + init->type.name());
+        }
+        auto receiver = std::make_unique<HirLocal>(info.name_span, this_type, 0, "this");
+        function.body.push_back(std::make_unique<HirFieldSet>(
+            field.span, std::move(receiver), static_cast<int>(k), field.name, std::move(init)));
+        allowed_fields_ = static_cast<int>(k) + 1;
+    }
+
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+    pop_scope();
+    current_class_ = -1;
+    current_is_initializer_ = false;
+    allowed_fields_ = 0;
     return function;
 }
 
@@ -246,8 +534,20 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         return Type::list_of(*element);
     }
+    if (class_index_.find(ref.name) != class_index_.end()) {
+        if (!ref.args.empty()) {
+            diagnostics_.error("T003", ref.span,
+                               "type '" + ref.name + "' does not take type arguments");
+            return std::nullopt;
+        }
+        return Type::class_type(ref.name);
+    }
 
-    const std::string suggestion = suggest(ref.name, {"Int", "Bool", "String", "Void", "List"});
+    std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
+    for (const std::string& class_name : class_names()) {
+        candidates.push_back(class_name);
+    }
+    const std::string suggestion = suggest(ref.name, candidates);
     std::string message = "unknown type '" + ref.name + "'";
     if (!suggestion.empty()) {
         message += "; did you mean '" + suggestion + "'?";
@@ -320,6 +620,15 @@ std::vector<std::string> TypeChecker::function_names() const {
     return names;
 }
 
+std::vector<std::string> TypeChecker::class_names() const {
+    std::vector<std::string> names;
+    names.reserve(class_index_.size());
+    for (const auto& entry : class_index_) {
+        names.push_back(entry.first);
+    }
+    return names;
+}
+
 bool TypeChecker::check_statements(const std::vector<StmtPtr>& statements,
                                    std::vector<HirStmtPtr>& out) {
     bool always_returns = false;
@@ -383,22 +692,8 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
         case StmtKind::Assign: {
             const auto& assign = static_cast<const AssignStmt&>(stmt);
             const LocalVar* var = lookup_local(assign.name);
-            HirExprPtr value = check_expr(*assign.value, var != nullptr ? var->type : Type::error());
-            int slot = -1;
-            if (var == nullptr) {
-                std::string message = "undefined variable '" + assign.name + "'";
-                const auto found_function = function_index_.find(assign.name);
-                if (found_function != function_index_.end()) {
-                    message += "; '" + assign.name + "' is a function, not a variable";
-                } else {
-                    const std::string candidate = suggest(assign.name, visible_local_names());
-                    if (!candidate.empty()) {
-                        message += "; did you mean '" + candidate + "'?";
-                    }
-                }
-                diagnostics_.error("T002", assign.name_span, std::move(message));
-            } else {
-                slot = var->slot;
+            if (var != nullptr) {
+                HirExprPtr value = check_expr(*assign.value, var->type);
                 if (!var->is_mutable) {
                     Diagnostic& diagnostic = diagnostics_.error(
                         "T006", assign.name_span,
@@ -413,8 +708,99 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                        "type mismatch in assignment: expected " + var->type.name() +
                                            ", found " + value->type.name());
                 }
+                out.push_back(std::make_unique<HirAssign>(assign.span, var->slot, assign.name,
+                                                          std::move(value)));
+                return false;
             }
-            out.push_back(std::make_unique<HirAssign>(assign.span, slot, assign.name, std::move(value)));
+
+            // Inside a method, a bare name may refer to a field of `this`.
+            if (current_class_ >= 0) {
+                const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
+                const auto found_field = cls.field_index.find(assign.name);
+                if (found_field != cls.field_index.end()) {
+                    const FieldInfo& field = cls.fields[static_cast<std::size_t>(found_field->second)];
+                    HirExprPtr value = check_expr(*assign.value, field.type);
+                    if (!field.is_mutable) {
+                        diagnostics_.error("T025", assign.name_span,
+                                           "cannot assign to immutable field '" + field.name + "'");
+                    }
+                    if (value->type.is_valid() && !value->type.is_error() && field.type.is_valid() &&
+                        !field.type.is_error() && value->type != field.type) {
+                        diagnostics_.error("T001", assign.value->span,
+                                           "type mismatch in assignment: expected " + field.type.name() +
+                                               ", found " + value->type.name());
+                    }
+                    auto receiver = std::make_unique<HirLocal>(
+                        assign.name_span, Type::class_type(cls.name), 0, "this");
+                    out.push_back(std::make_unique<HirFieldSet>(
+                        assign.span, std::move(receiver), static_cast<int>(found_field->second),
+                        field.name, std::move(value)));
+                    return false;
+                }
+            }
+
+            HirExprPtr value = check_expr(*assign.value);
+            std::string message = "undefined variable '" + assign.name + "'";
+            const auto found_function = function_index_.find(assign.name);
+            if (found_function != function_index_.end()) {
+                message += "; '" + assign.name + "' is a function, not a variable";
+            } else {
+                const std::string candidate = suggest(assign.name, visible_local_names());
+                if (!candidate.empty()) {
+                    message += "; did you mean '" + candidate + "'?";
+                }
+            }
+            diagnostics_.error("T002", assign.name_span, std::move(message));
+            out.push_back(std::make_unique<HirAssign>(assign.span, -1, assign.name, std::move(value)));
+            return false;
+        }
+        case StmtKind::MemberAssign: {
+            const auto& assign = static_cast<const MemberAssignStmt&>(stmt);
+            HirExprPtr receiver = check_expr(*assign.receiver);
+            const Type receiver_type = receiver->type;
+            const ClassInfo* cls = receiver_type.is_valid() && !receiver_type.is_error() &&
+                                           receiver_type.is_class()
+                                       ? find_class(receiver_type.class_name)
+                                       : nullptr;
+            if (receiver_type.is_valid() && !receiver_type.is_error() && !cls) {
+                diagnostics_.error("T023", assign.member_span,
+                                   "cannot assign to field '" + assign.member + "' on type " +
+                                       receiver_type.name());
+                HirExprPtr value = check_expr(*assign.value);
+                out.push_back(std::make_unique<HirFieldSet>(assign.span, std::move(receiver), -1,
+                                                            assign.member, std::move(value)));
+                return false;
+            }
+            if (cls == nullptr) {
+                HirExprPtr value = check_expr(*assign.value);
+                out.push_back(std::make_unique<HirFieldSet>(assign.span, std::move(receiver), -1,
+                                                            assign.member, std::move(value)));
+                return false;
+            }
+            const auto found_field = cls->field_index.find(assign.member);
+            if (found_field == cls->field_index.end()) {
+                diagnostics_.error("T023", assign.member_span,
+                                   "type '" + cls->name + "' has no field '" + assign.member + "'");
+                HirExprPtr value = check_expr(*assign.value);
+                out.push_back(std::make_unique<HirFieldSet>(assign.span, std::move(receiver), -1,
+                                                            assign.member, std::move(value)));
+                return false;
+            }
+            const FieldInfo& field = cls->fields[static_cast<std::size_t>(found_field->second)];
+            HirExprPtr value = check_expr(*assign.value, field.type);
+            if (!field.is_mutable) {
+                diagnostics_.error("T025", assign.member_span,
+                                   "cannot assign to immutable field '" + field.name + "'");
+            }
+            if (value->type.is_valid() && !value->type.is_error() && field.type.is_valid() &&
+                !field.type.is_error() && value->type != field.type) {
+                diagnostics_.error("T001", assign.value->span,
+                                   "type mismatch in assignment: expected " + field.type.name() +
+                                       ", found " + value->type.name());
+            }
+            out.push_back(std::make_unique<HirFieldSet>(
+                assign.span, std::move(receiver), static_cast<int>(found_field->second), field.name,
+                std::move(value)));
             return false;
         }
         case StmtKind::IndexAssign: {
@@ -629,20 +1015,51 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
         case ExprKind::Name: {
             const auto& name = static_cast<const NameExpr&>(expr);
             const LocalVar* var = lookup_local(name.name);
-            if (var == nullptr) {
-                std::string message = "undefined variable '" + name.name + "'";
-                if (function_index_.find(name.name) != function_index_.end()) {
-                    message += "; '" + name.name + "' is a function — did you mean '" + name.name + "()'?";
-                } else {
-                    const std::string candidate = suggest(name.name, visible_local_names());
-                    if (!candidate.empty()) {
-                        message += "; did you mean '" + candidate + "'?";
-                    }
-                }
-                diagnostics_.error("T002", name.span, std::move(message));
-                return std::make_unique<HirErrorExpr>(name.span);
+            if (var != nullptr) {
+                return std::make_unique<HirLocal>(name.span, var->type, var->slot, name.name);
             }
-            return std::make_unique<HirLocal>(name.span, var->type, var->slot, name.name);
+            if (current_class_ >= 0) {
+                const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
+                const auto found_field = cls.field_index.find(name.name);
+                if (found_field != cls.field_index.end()) {
+                    const FieldInfo& field =
+                        cls.fields[static_cast<std::size_t>(found_field->second)];
+                    if (current_is_initializer_ &&
+                        found_field->second >= allowed_fields_) {
+                        diagnostics_.error("T022", name.span,
+                                           "field '" + field.name + "' is used before it is initialized");
+                        return std::make_unique<HirErrorExpr>(name.span);
+                    }
+                    auto receiver = std::make_unique<HirLocal>(
+                        name.span, Type::class_type(cls.name), 0, "this");
+                    return std::make_unique<HirFieldGet>(
+                        name.span, field.type, std::move(receiver), found_field->second, field.name);
+                }
+            }
+            std::string message = "undefined variable '" + name.name + "'";
+            if (function_index_.find(name.name) != function_index_.end()) {
+                message += "; '" + name.name + "' is a function — did you mean '" + name.name + "()'?";
+            } else {
+                const std::string candidate = suggest(name.name, visible_local_names());
+                if (!candidate.empty()) {
+                    message += "; did you mean '" + candidate + "'?";
+                }
+            }
+            diagnostics_.error("T002", name.span, std::move(message));
+            return std::make_unique<HirErrorExpr>(name.span);
+        }
+        case ExprKind::This: {
+            if (current_class_ < 0) {
+                diagnostics_.error("T021", expr.span, "'this' is only valid inside a class method");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (current_is_initializer_) {
+                diagnostics_.error("T021", expr.span,
+                                   "'this' cannot be used in a field initializer");
+                return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
+            return std::make_unique<HirLocal>(expr.span, Type::class_type(cls.name), 0, "this");
         }
         case ExprKind::Unary:
             return check_unary(static_cast<const UnaryExpr&>(expr));
@@ -654,6 +1071,10 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             return check_list_literal(static_cast<const ListLitExpr&>(expr), expected);
         case ExprKind::Index:
             return check_index(static_cast<const IndexExpr&>(expr));
+        case ExprKind::Member:
+            return check_member(static_cast<const MemberExpr&>(expr));
+        case ExprKind::MethodCall:
+            return check_method_call(static_cast<const MethodCallExpr&>(expr));
     }
     return std::make_unique<HirErrorExpr>(expr.span);
 }
@@ -732,6 +1153,120 @@ HirExprPtr TypeChecker::check_index(const IndexExpr& index) {
     }
     Type result = target_is_list ? target_type.element_type() : Type::error();
     return std::make_unique<HirIndex>(index.span, result, std::move(target), std::move(idx));
+}
+
+HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
+    HirExprPtr receiver = check_expr(*member.receiver);
+    const Type receiver_type = receiver->type;
+    if (!receiver_type.is_valid() || receiver_type.is_error()) {
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             member.name);
+    }
+    if (!receiver_type.is_class()) {
+        diagnostics_.error("T023", member.name_span,
+                           "cannot access field '" + member.name + "' on type " +
+                               receiver_type.name());
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             member.name);
+    }
+    const ClassInfo* cls = find_class(receiver_type.class_name);
+    if (cls == nullptr) {
+        diagnostics_.error("T023", member.name_span,
+                           "type '" + receiver_type.name() + "' has no field '" + member.name + "'");
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             member.name);
+    }
+    const auto found = cls->field_index.find(member.name);
+    if (found == cls->field_index.end()) {
+        diagnostics_.error("T023", member.name_span,
+                           "type '" + cls->name + "' has no field '" + member.name + "'");
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             member.name);
+    }
+    const FieldInfo& field = cls->fields[static_cast<std::size_t>(found->second)];
+    return std::make_unique<HirFieldGet>(member.span, field.type, std::move(receiver),
+                                         found->second, field.name);
+}
+
+HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
+    HirExprPtr receiver = check_expr(*call.receiver);
+    const Type receiver_type = receiver->type;
+
+    const auto check_plain_args = [&]() {
+        std::vector<HirExprPtr> checked;
+        checked.reserve(call.args.size());
+        for (const ExprPtr& arg : call.args) {
+            checked.push_back(check_expr(*arg));
+        }
+        return checked;
+    };
+    const auto make_error_call = [&](std::vector<HirExprPtr> args) {
+        auto hir_call = std::make_unique<HirCall>(call.span, Type::error(), call.name);
+        hir_call->is_builtin = false;
+        hir_call->function_index = -1;
+        hir_call->args.reserve(args.size() + 1);
+        hir_call->args.push_back(std::move(receiver));
+        for (HirExprPtr& arg : args) {
+            hir_call->args.push_back(std::move(arg));
+        }
+        return hir_call;
+    };
+
+    if (!receiver_type.is_valid() || receiver_type.is_error()) {
+        return make_error_call(check_plain_args());
+    }
+    if (!receiver_type.is_class()) {
+        diagnostics_.error("T024", call.name_span,
+                           "cannot call method '" + call.name + "' on type " +
+                               receiver_type.name());
+        return make_error_call(check_plain_args());
+    }
+    const ClassInfo* cls = find_class(receiver_type.class_name);
+    if (cls == nullptr) {
+        diagnostics_.error("T024", call.name_span,
+                           "type '" + receiver_type.name() + "' has no method '" + call.name + "'");
+        return make_error_call(check_plain_args());
+    }
+    const auto found = cls->method_index.find(call.name);
+    if (found == cls->method_index.end()) {
+        diagnostics_.error("T024", call.name_span,
+                           "type '" + cls->name + "' has no method '" + call.name + "'");
+        return make_error_call(check_plain_args());
+    }
+    const MethodInfo& method = cls->methods[static_cast<std::size_t>(found->second)];
+
+    std::vector<HirExprPtr> args;
+    args.reserve(call.args.size() + 1);
+    args.push_back(std::move(receiver));
+    for (std::size_t i = 0; i < call.args.size(); ++i) {
+        const Type expected = i < method.param_types.size() ? method.param_types[i] : Type::error();
+        args.push_back(check_expr(*call.args[i], expected));
+    }
+
+    const std::string qualified = cls->name + "." + method.name;
+    if (call.args.size() != method.param_types.size()) {
+        diagnostics_.error("T004", call.span,
+                           "method '" + qualified + "' expects " +
+                               plural_arguments(method.param_types.size()) + ", found " +
+                               std::to_string(call.args.size()));
+    } else {
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const Type& expected = method.param_types[i];
+            const Type& actual = args[i + 1]->type;
+            if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                !actual.is_error() && expected != actual) {
+                diagnostics_.error("T001", args[i + 1]->span,
+                                   "argument " + std::to_string(i + 1) + " to '" + qualified +
+                                       "' expects " + expected.name() + ", found " + actual.name());
+            }
+        }
+    }
+
+    auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.name);
+    hir_call->is_builtin = false;
+    hir_call->function_index = method.function_index;
+    hir_call->args = std::move(args);
+    return hir_call;
 }
 
 HirExprPtr TypeChecker::check_unary(const UnaryExpr& unary) {
@@ -837,8 +1372,85 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
     auto args = std::vector<HirExprPtr>{};
     args.reserve(call.args.size());
 
+    // Inside a method, an unqualified call prefers a method of the current
+    // class over a top-level function (the receiver is implicit `this`).
+    if (current_class_ >= 0 && !current_is_initializer_) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
+        const auto method_found = cls.method_index.find(call.callee);
+        if (method_found != cls.method_index.end()) {
+            const MethodInfo& method =
+                cls.methods[static_cast<std::size_t>(method_found->second)];
+            std::vector<HirExprPtr> method_args;
+            method_args.reserve(call.args.size() + 1);
+            method_args.push_back(std::make_unique<HirLocal>(
+                call.callee_span, Type::class_type(cls.name), 0, "this"));
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const Type expected =
+                    i < method.param_types.size() ? method.param_types[i] : Type::error();
+                method_args.push_back(check_expr(*call.args[i], expected));
+            }
+            const std::string qualified = cls.name + "." + method.name;
+            if (call.args.size() != method.param_types.size()) {
+                diagnostics_.error("T004", call.span,
+                                   "method '" + qualified + "' expects " +
+                                       plural_arguments(method.param_types.size()) + ", found " +
+                                       std::to_string(call.args.size()));
+            } else {
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    const Type& expected = method.param_types[i];
+                    const Type& actual = method_args[i + 1]->type;
+                    if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                        !actual.is_error() && expected != actual) {
+                        diagnostics_.error("T001", method_args[i + 1]->span,
+                                           "argument " + std::to_string(i + 1) + " to '" +
+                                               qualified + "' expects " + expected.name() +
+                                               ", found " + actual.name());
+                    }
+                }
+            }
+            auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.callee);
+            hir_call->is_builtin = false;
+            hir_call->function_index = method.function_index;
+            hir_call->args = std::move(method_args);
+            return hir_call;
+        }
+    }
+
     const auto found = function_index_.find(call.callee);
     if (found == function_index_.end()) {
+        const auto class_it = class_index_.find(call.callee);
+        if (class_it != class_index_.end()) {
+            const ClassInfo& cls = classes_[static_cast<std::size_t>(class_it->second)];
+            auto constructor_args = std::vector<HirExprPtr>{};
+            constructor_args.reserve(call.args.size());
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const Type expected =
+                    i < cls.ctor_param_types.size() ? cls.ctor_param_types[i] : Type::error();
+                constructor_args.push_back(check_expr(*call.args[i], expected));
+            }
+            if (constructor_args.size() != cls.ctor_param_types.size()) {
+                diagnostics_.error("T004", call.span,
+                                   "class '" + cls.name + "' constructor expects " +
+                                       plural_arguments(cls.ctor_param_types.size()) + ", found " +
+                                       std::to_string(constructor_args.size()));
+            } else {
+                for (std::size_t i = 0; i < constructor_args.size(); ++i) {
+                    const Type& expected = cls.ctor_param_types[i];
+                    const Type& actual = constructor_args[i]->type;
+                    if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                        !actual.is_error() && expected != actual) {
+                        diagnostics_.error("T001", constructor_args[i]->span,
+                                           "constructor argument " + std::to_string(i + 1) +
+                                               " of '" + cls.name + "' expects " + expected.name() +
+                                               ", found " + actual.name());
+                    }
+                }
+            }
+            return std::make_unique<HirNewObject>(call.span, Type::class_type(cls.name),
+                                                  static_cast<int>(class_it->second),
+                                                  std::move(constructor_args));
+        }
+
         for (const ExprPtr& arg : call.args) {
             args.push_back(check_expr(*arg));
         }
@@ -848,6 +1460,9 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
         candidates.push_back("toString");
         candidates.push_back("len");
         candidates.push_back("push");
+        for (const std::string& class_name : class_names()) {
+            candidates.push_back(class_name);
+        }
         std::string message = "undefined function '" + call.callee + "'";
         const std::string candidate = suggest(call.callee, candidates);
         if (!candidate.empty()) {

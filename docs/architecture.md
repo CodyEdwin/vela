@@ -175,11 +175,15 @@ vertical slice small and correct, and defers these without changing the pipeline
   The VM collects at instruction boundaries, with the value stack and all
   materialised constant pools as roots. No collection happens inside an instruction,
   so raw pointers held across an allocation within one instruction are safe.
-  M2 extends this heap with lists (`ListObj`, `MakeList`/`ListGet`/`ListSet`/
-  `ListLen` bytecodes) and later class instances. List iteration and ranges are
-  lowered to jumps plus hidden frame slots in sema/HIR, so the VM has no special
-  loop opcodes. M5/M6 may tune the GC (generational/compaction) if benchmarks
-  justify it.
+  M2/M3 extend this heap with lists (`ListObj`, `MakeList`/`ListGet`/`ListSet`/
+  `ListLen` bytecodes) and class instances (`InstanceObj` holding a class id and
+  field slots; `NewObject`/`Dup`/`GetField`/`SetField` bytecodes). Each class gets a
+  synthetic `<init>` function that runs body-field initializers after `NewObject`
+  has stored constructor arguments into the primary fields; calls then use the
+  regular `Call` instruction with the receiver as the first argument (methods and
+  initializers have `this` in slot 0). List iteration and ranges are lowered to
+  jumps plus hidden frame slots in sema/HIR, so the VM has no special loop opcodes.
+  M5/M6 may tune the GC (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.
@@ -209,15 +213,21 @@ vertical slice small and correct, and defers these without changing the pipeline
   lexer/parser and VM are planned (the lexer/parser accept arbitrary byte strings
   by design).
 
+## Class type system notes
+
+Class types are nominal by name (unique top-level names until modules arrive).
+Methods are ordinary functions with the receiver as a hidden slot-0 parameter;
+calls are statically resolved and direct in M3-core (single classes, no virtual
+dispatch). Interfaces/inheritance will introduce method selectors or vtables when
+added. Field slots are indices in the instance's `fields` vector.
+
 ## Roadmap hooks
 
-- M2 (GC, collections, string interpolation, `Result`) changes `ir/value.hpp`, the
-  VM frame layout slightly (GC roots), and adds new HIR/opcodes; the compiler
-  pipeline stays the same.
-- M3 (OOP) adds class descriptors, field layouts, vtables and interface tables to
-  the runtime; `Type` grows nominal references. `TypeKind`/`Type` are deliberately
-  small value objects today so they can become richer without touching front-end
-  control flow.
+- Remaining M2 (closures, `Result`/`?`/`panic`) extends `ir/value.hpp` with callable
+  objects and HIR/opcodes for closures; the compiler pipeline stays the same.
+- Remaining M3 (interfaces, inheritance, records/enums, pattern matching, null
+  safety) adds virtual dispatch/interface tables, nominal subtyping, and nullable
+  reference types to `Type` and the runtime class descriptors.
 - M4 (generics/modules) adds runtime type descriptors and a module loader around
   `compile_program`; HIR already separates resolution from lowering.
 - M5/M6 tooling will build on HIR and the deterministic diagnostic/suggestion

@@ -41,7 +41,11 @@ enum class OpCode : std::uint8_t {
     MakeList,    // a = element count; pops values into a new List
     ListGet,     // pops index then list; pushes element
     ListSet,     // pops value, index, list; mutates in place
-    ListLen      // pops list; pushes length as Int
+    ListLen,     // pops list; pushes length as Int
+    Dup,         // duplicate the top of the stack
+    NewObject,   // a = class index, b = constructor argument count; pushes new instance
+    GetField,    // a = field index; pops receiver, pushes field value
+    SetField     // a = field index; pops value then receiver
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -100,6 +104,14 @@ inline const char* opcode_name(OpCode op) {
             return "ListSet";
         case OpCode::ListLen:
             return "ListLen";
+        case OpCode::Dup:
+            return "Dup";
+        case OpCode::NewObject:
+            return "NewObject";
+        case OpCode::GetField:
+            return "GetField";
+        case OpCode::SetField:
+            return "SetField";
     }
     return "?";
 }
@@ -121,8 +133,16 @@ struct FunctionBytecode {
     Type return_type = Type::unit();
 };
 
+struct ClassBytecode {
+    std::string name;
+    int field_count = 0;
+    int ctor_arity = 0;
+    int init_function_index = -1;
+};
+
 struct BytecodeProgram {
     std::vector<FunctionBytecode> functions;
+    std::vector<ClassBytecode> classes;
     int main_index = -1;
 };
 

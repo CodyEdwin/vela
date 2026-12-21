@@ -11,7 +11,7 @@
 
 namespace vela {
 
-enum class GcKind : std::uint8_t { String, List };
+enum class GcKind : std::uint8_t { String, List, Instance };
 
 // Base class for every heap object. Objects are owned by Heap and addressed by
 // non-owning pointers inside Values; the collector frees unreachable objects.
@@ -45,6 +45,17 @@ public:
     ListObj() : GcObject(GcKind::List) {}
 };
 
+// A class instance: `class_id` indexes BytecodeProgram::classes, and `fields`
+// holds one Value per field in declaration order.
+class InstanceObj final : public GcObject {
+public:
+    int class_id = -1;
+    std::vector<Value> fields;
+
+    InstanceObj(int class_id, std::size_t field_count)
+        : GcObject(GcKind::Instance), class_id(class_id), fields(field_count, Value{Unit{}}) {}
+};
+
 // A precise, non-moving mark-and-sweep heap.
 //
 // Collection is driven by the VM at instruction boundaries: the VM calls
@@ -62,6 +73,7 @@ public:
 
     StringObj* allocate_string(std::string data);
     ListObj* allocate_list();
+    InstanceObj* allocate_instance(int class_id, std::size_t field_count);
 
     // Marks everything reachable from the roots visited by `visit_roots`, then
     // frees unmarked objects. `visit_roots` must call `mark()` for every root.
@@ -107,6 +119,15 @@ inline bool is_string(const Value& value) {
 
 inline bool is_list(const Value& value) {
     return as_list(value) != nullptr;
+}
+
+inline InstanceObj* as_instance(const Value& value) {
+    auto* slot = std::get_if<InstanceObj*>(&value);
+    return slot == nullptr ? nullptr : *slot;
+}
+
+inline bool is_instance(const Value& value) {
+    return as_instance(value) != nullptr;
 }
 
 // Value formatting for print/println and string interpolation.

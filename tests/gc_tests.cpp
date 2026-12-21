@@ -171,6 +171,60 @@ TEST_CASE(vm_gc_keeps_lists_and_nested_items_alive_under_pressure) {
     CHECK(vm.heap().object_count() >= 101U); // outer list + 100 inner lists
 }
 
+TEST_CASE(vm_gc_keeps_instances_and_their_fields_alive) {
+    SourceManager sources;
+    const FileId file = sources.add("gc_instances.vela",
+        "class Box(val label: String, var count: Int) {\n"
+        "    val tags: List<String> = []\n"
+        "    fun add_tag(tag: String) {\n"
+        "        push(tags, tag)\n"
+        "    }\n"
+        "    fun describe() -> String {\n"
+        "        return \"{label}:{count}:{tags}\"\n"
+        "    }\n"
+        "}\n"
+        "fun build(count: Int) -> List<Box> {\n"
+        "    val boxes: List<Box> = []\n"
+        "    var i = 0\n"
+        "    while (i < count) {\n"
+        "        val box = Box(\"box-{i}\", i)\n"
+        "        box.add_tag(\"tag-{i}\")\n"
+        "        push(boxes, box)\n"
+        "        i = i + 1\n"
+        "    }\n"
+        "    return boxes\n"
+        "}\n"
+        "fun main() {\n"
+        "    val boxes = build(100)\n"
+        "    for (box in boxes) {\n"
+        "        box.count = box.count + 1\n"
+        "    }\n"
+        "    println(len(boxes))\n"
+        "    println(boxes[0].describe())\n"
+        "    println(boxes[99].describe())\n"
+        "}\n");
+    DiagnosticBag bag;
+    CompiledProgram compiled = compile_program(sources, file, bag, true);
+    if (!compiled.ok()) {
+        for (const Diagnostic& diagnostic : bag.all()) {
+            std::cerr << "      " << diagnostic.code << ": " << diagnostic.message << "\n";
+        }
+    }
+    CHECK(compiled.ok());
+    if (!compiled.ok()) {
+        return;
+    }
+
+    std::ostringstream out;
+    VmOptions options;
+    options.gc_threshold = 64;
+    Vm vm(*compiled.bytecode, out, options);
+    auto result = vm.run();
+    CHECK(result.has_value());
+    CHECK_EQ(out.str(), std::string("100\nbox-0:1:[tag-0]\nbox-99:100:[tag-99]\n"));
+    CHECK(vm.heap().collections() > 0U);
+}
+
 TEST_CASE(vm_can_run_twice_with_fresh_heap_state) {
     SourceManager sources;
     const FileId file = sources.add("rerun.vela",

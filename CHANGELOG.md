@@ -4,7 +4,7 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
-## [Unreleased] — M2 (in progress)
+## [Unreleased] — M2 + M3 core (in progress)
 
 ### Added
 
@@ -36,6 +36,17 @@ semantic versioning for the toolchain.
   to explicit loop and hidden slots. Bounds/iterables are evaluated once; list
   length is checked each iteration; loop variables are immutable. Lexer additions:
   `[`, `]`, `..`.
+- **Classes (core OOP):** top-level `class` declarations with primary constructor
+  parameters (`class Point(val x: Int, var y: Int)`), typed body fields with
+  initializers, methods, `this`, member field access/assignment, method calls
+  (including chaining), implicit `this` for bare fields/methods, and constructor
+  calls (`Point(1, 2)`). Defined initialization order with checks for reading fields
+  before initialization (`T022`), rejecting `this` in field initializers (`T021`),
+  immutable field assignment (`T025`), and unknown members/methods (`T023`, `T024`).
+  Instances are GC-managed `InstanceObj`s; new bytecodes `Dup`, `NewObject`,
+  `GetField`, `SetField`; class metadata in bytecode; generated initializer functions
+  for body fields; class names share the top-level namespace with functions and
+  built-in type names. `examples/classes.vela` added.
 - **Loop control:** `break` and `continue` for `while`/`for` loops, with proper
   nested-loop handling; `continue` in `for` loops performs the advancement step.
   Using either outside a loop is `T020`.
@@ -51,7 +62,9 @@ semantic versioning for the toolchain.
 - `toString`, `print`, and `println` now accept `List` values (formatted as
   `[a, b]`); `len` and `push` are reserved builtin names. Builtin type-error messages
   list printable types as `Int, Bool, String, or List`.
-- Version reported by the CLI is now `0.2.0-dev` (`M2-dev`).
+- Version reported by the CLI is now `0.3.0-dev` (`M3-dev`).
+- Lexer accepts `.` (member access) and `this` as a keyword; function/method calls
+  accept trailing commas.
 
 ## [0.1.0] — 2026-12-20 — M1 vertical slice
 

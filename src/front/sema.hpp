@@ -21,13 +21,18 @@ public:
     std::optional<HirProgram> check(const Program& program, bool require_main = true);
 
 private:
+    enum class FunctionKind { TopLevel, Method, Initializer };
+
     struct FunctionInfo {
         std::string name;
         int index = -1;
         Type return_type = Type::unit();
-        std::vector<Type> param_types;
+        std::vector<Type> param_types; // user parameters (methods exclude `this`)
         Span name_span;
         Span span;
+        FunctionKind kind = FunctionKind::TopLevel;
+        int class_index = -1;
+        const FunctionDecl* decl = nullptr;
     };
 
     struct LocalVar {
@@ -38,9 +43,46 @@ private:
         Span span;
     };
 
+    struct FieldInfo {
+        std::string name;
+        Type type = Type::error();
+        bool is_mutable = false;
+        Span span;
+        bool is_primary = false;
+        const Expr* init_expr = nullptr; // body fields only
+    };
+
+    struct MethodInfo {
+        std::string name;
+        int function_index = -1;
+        Type return_type = Type::unit();
+        std::vector<Type> param_types;
+        Span name_span;
+        Span span;
+    };
+
+    struct ClassInfo {
+        std::string name;
+        Span name_span;
+        Span span;
+        std::vector<FieldInfo> fields;
+        std::unordered_map<std::string, int> field_index;
+        std::vector<Type> ctor_param_types;
+        int ctor_arity = 0;
+        std::vector<MethodInfo> methods;
+        std::unordered_map<std::string, int> method_index;
+        int init_function_index = -1;
+    };
+
+    void register_class_shell(const ClassDecl& decl);
     void register_function(const FunctionDecl& decl);
+    void register_class_members(const ClassDecl& decl, int class_index);
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
+    HirFunction check_method_function(const FunctionInfo& info);
+    HirFunction check_initializer_function(const FunctionInfo& info);
+    void reset_function_state();
+    const ClassInfo* find_class(const std::string& name) const;
 
     std::optional<Type> resolve_type(const TypeRef& ref, bool allow_void);
     int declare_local(const std::string& name, Type type, bool is_mutable, Span span);
@@ -60,15 +102,20 @@ private:
     HirExprPtr check_unary(const UnaryExpr& unary);
     HirExprPtr check_list_literal(const ListLitExpr& list, const Type& expected);
     HirExprPtr check_index(const IndexExpr& index);
+    HirExprPtr check_member(const MemberExpr& member);
+    HirExprPtr check_method_call(const MethodCallExpr& call);
 
     std::vector<std::string> visible_local_names() const;
     std::vector<std::string> function_names() const;
+    std::vector<std::string> class_names() const;
 
     const SourceManager& sources_;
     DiagnosticBag& diagnostics_;
 
     std::vector<FunctionInfo> functions_;
     std::unordered_map<std::string, int> function_index_;
+    std::vector<ClassInfo> classes_;
+    std::unordered_map<std::string, int> class_index_;
     int main_index_ = -1;
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;
@@ -76,6 +123,9 @@ private:
     int next_slot_ = 0;
     int loop_depth_ = 0;
     Type current_return_type_ = Type::unit();
+    int current_class_ = -1;
+    bool current_is_initializer_ = false;
+    int allowed_fields_ = 0;
 };
 
 } // namespace vela

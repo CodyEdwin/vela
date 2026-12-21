@@ -1,12 +1,13 @@
-# Vela Language Specification — Draft 0.1 (M1 subset)
+# Vela Language Specification — Draft 0.3 (M2/M3 in progress)
 
-This document specifies the subset of Vela implemented by milestone M1. It is the
-normative reference for what `vela` accepts today. Features described in the roadmap
-are not part of this draft unless stated otherwise.
+This document specifies Vela as implemented by the current development milestone
+(M2 plus the core of M3). It is the normative reference for what `vela` accepts
+today. Features described in the roadmap are not part of this draft unless stated
+otherwise.
 
-Status: **implemented and tested** for the M1 subset. Anything not listed under
-"Out of scope" is normative. Diagnostics referenced by code are listed in
-[`diagnostics.md`](diagnostics.md).
+Status: **implemented and tested** for the features described below. Anything not
+listed under "Out of scope" is normative. Diagnostics referenced by code are listed
+in [`diagnostics.md`](diagnostics.md).
 
 ## 1. Source text
 
@@ -28,11 +29,11 @@ Status: **implemented and tested** for the M1 subset. Anything not listed under
   `private`, `public`, `record`, `return`, `sealed`, `true`, `type`, `val`, `var`,
   `while`.
 
-  Keywords other than `break`, `continue`, `else`, `false`, `for`, `fun`, `if`,
-  `in` (only valid in a `for` header), `return`, `true`, `val`, `var`, and `while`
-  are reserved for future milestones. They produce `P007` when used where a
-  statement or top-level declaration is expected; in expression position they
-  produce `P002`.
+  Keywords other than `break`, `class`, `continue`, `else`, `false`, `for`, `fun`,
+  `if`, `in` (only valid in a `for` header), `return`, `this`, `true`, `val`, `var`,
+  and `while` are reserved for future milestones. They produce `P007` when used
+  where a statement or top-level declaration is expected; in expression position
+  they produce `P002`.
 
 ### 1.1 Integer literals
 
@@ -100,6 +101,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf). The rules that matter mo
 | `Bool` | `true` or `false`. |
 | `String` | Immutable UTF-8 byte sequence. |
 | `List<T>` | Mutable, growable sequence of `T` values. See §5.5. |
+| class type | A nominal type named by a `class` declaration (e.g. `Point`). Values are references to GC-managed instances. See §4.3 and §5.6. |
 | `Void` | Result type of expressions with no value. Only allowed as a function return type. |
 
 Rules:
@@ -114,8 +116,12 @@ Rules:
   (`List<Int>`); other built-in types take none. An unknown name is `T003`.
 - Printable types are `Int`, `Bool`, `String`, and `List<T>` (lists print their
   elements recursively). `==` and `!=` are defined for `Int`, `Bool`, and `String`
-  only; lists currently reject equality with `T005`.
-- Type names can be nested, e.g. `List<List<Int>>`.
+  only; lists and class instances currently reject equality with `T005`.
+- Type names can be nested, e.g. `List<List<Int>>` or `List<Point>`.
+- A class name becomes a type name. Class names are top-level, must be unique, may
+  not collide with a built-in type name, builtin function name, or top-level
+  function name (`T009`), and may not take type arguments (`T003`). Classes can
+  refer to themselves and to classes declared later in the file.
 
 ## 4. Declarations
 
@@ -171,6 +177,79 @@ fun name(p1: Type1, p2: Type2) -> ReturnType {
   Return mismatches are `T008`.
 - Unreachable statements after a guaranteed return are currently allowed and not
   diagnosed.
+
+### 4.3 Classes
+
+```
+class Point(var x: Int, var y: Int) {
+    var label: String = "point"
+    val origin_distance_squared: Int = x * x + y * y // may read primary fields
+
+    fun translate(dx: Int, dy: Int) {
+        x = x + dx         // mutable primary field
+        this.y = y + dy    // explicit `this`
+        label = "moved"    // mutable body field
+    }
+
+    fun describe() -> String {
+        return "{label}({x}, {y})" // implicit fields inside interpolation
+    }
+}
+```
+
+Declaration syntax:
+
+```
+class Name [ ( ("val" | "var") param: Type, ... ) ] {
+    ("val" | "var") field: Type = expression
+    fun method(params) [ -> ReturnType ] { ... }
+}
+```
+
+- **Primary constructor parameters** are declared in the class header with `val`
+  or `var` and an explicit type. They become fields, in order, at the front of the
+  field layout. `val` fields are immutable; `var` fields are mutable.
+- **Body fields** are declared with `val`/`var`, an explicit type, and an
+  initializer expression. They follow the primary fields in declaration order.
+- **Methods** are declared like top-level functions. Inside a method, slot 0 is the
+  implicit receiver `this`. Method names must be unique within a class (`T009`);
+  overloading is not supported. A method may call another method of the same class
+  (or itself, recursively) without qualification.
+- A class with no primary constructor parameters is constructed with `Name()`.
+  Classes have exactly one constructor: the primary parameter list (empty if
+  omitted). There are no secondary constructors, static members, nested classes,
+  inheritance, interfaces, abstract classes, or visibility modifiers yet.
+- Field initializers run in a defined order after the constructor arguments have
+  been stored into the primary fields:
+  1. constructor arguments are evaluated left to right and assigned to the primary
+     fields;
+  2. body-field initializers are evaluated in declaration order and assigned to
+     their fields.
+  While initializing body field `k`, only primary fields and body fields declared
+  before `k` may be read. Referring to a later field is `T022`; using `this`
+  explicitly in a field initializer is `T021`. These rules guarantee that no field
+  is observed before it is initialized.
+- Field initializer expressions are type-checked against the field's declared type
+  (`T001` on mismatch). `Void` is not a valid field type (`T013`).
+- Methods and body-field initializers are checked after all class signatures have
+  been registered, so methods may reference classes and methods declared later.
+- Class instances are GC-managed heap objects; fields are traced by the collector.
+
+`this`:
+
+- Inside a method, `this` has the enclosing class type and refers to the receiver.
+  Outside a method (`T021`), or inside a field initializer (`T021`), `this` is an
+  error.
+- An unqualified name inside a method is resolved as: local variables and
+  parameters, then fields of the enclosing class via implicit `this`, then
+  undefined (`T002`). A parameter or local with the same name as a field shadows
+  the field; use `this.name` to access the field explicitly.
+- An unqualified call inside a method is resolved as: builtins, then methods of the
+  enclosing class (with implicit `this`), then top-level functions, then class
+  constructors. A method therefore shadows a top-level function of the same name.
+- Bare assignment to a field (`value = 1`) follows the same resolution; if no local
+  or parameter with that name exists, it assigns the field and requires the field
+  to be `var` (`T025` otherwise).
 
 ## 5. Expressions
 
@@ -234,6 +313,12 @@ Integer semantics (64-bit two's complement, wrapping):
   no first-class functions, function values, or method calls in M1.
 - Expected parameter types are used to type list literals passed as arguments, so
   `sum([])` is valid when `sum` takes a `List<Int>`.
+- Calling a class name invokes its constructor: `Point(3, 4)`. Constructor argument
+  counts are checked (`T004`) and arguments must match the primary constructor
+  parameter types (`T001`). The result has the class type and is a fresh instance.
+- A call whose name is not a builtin, method, function, or class is `T002`, with a
+  deterministic "did you mean" suggestion over functions, builtins, and classes.
+- A `MethodCallExpr` (`receiver.method(args)`) is described in §5.6.
 
 ### 5.5 Lists
 
@@ -284,12 +369,41 @@ Lists are compared neither structurally nor by identity with `==`/`!=` in M2
 (`T005`). A `Map` type, slices, sorting, and higher-order list operations are not
 implemented yet.
 
+### 5.6 Members and method calls
+
+- `receiver.field` reads a field. The receiver expression must have a class type
+  (`T023` otherwise: "cannot access field ... on type ..."). The class must declare
+  the field (`T023` otherwise). The expression's type is the field's declared type.
+- `receiver.field = value` assigns a field. The target is evaluated first, then the
+  value. The field must be mutable (`T025` otherwise: "cannot assign to immutable
+  field ...") and the value must have the field's type (`T001`). Field assignment
+  is a statement and has `Void` result.
+- `receiver.method(args)` calls a method of the receiver's class (single static
+  dispatch; no virtual overriding yet). The receiver must have a class type and the
+  class must define the method (`T024` otherwise). The argument count must match
+  (`T004`) and argument types must match parameter types (`T001`). Evaluation order
+  is receiver, then arguments left to right. The call's type is the method's return
+  type; a `Void` method call can be used as an expression statement or wherever a
+  `Void` expression is allowed.
+- Postfix operations chain left to right: `points[0].move(1)`, `p.with_label("P").
+  describe()`, `a.b.c`, `make_point().x`. Indexing, member access, and method calls
+  share the postfix precedence level (§5.1).
+- `this.field` and `this.method(...)` are member accesses with `this` as receiver.
+- Class instances are not printable in M2 (`print`/`println`/`toString` reject them
+  with `T001`) and do not support `==`/`!=` (`T005`). Printing a list containing
+  instances renders each instance as `<instance>` at runtime; use a method to
+  produce display text.
+
 ## 6. Statements
 
 - **Variable declaration:** see §4.1.
 - **Assignment:** `name = expression`. The name must be a mutable variable in scope
   (`T002` if undefined, `T006` if immutable) and the value's type must match the
-  variable's type (`T001`).
+  variable's type (`T001`). Inside a method, a bare name that is not a local or
+  parameter may refer to a field (§4.3, §5.6).
+- **Index assignment:** `target[index] = expression` (§5.5).
+- **Field assignment:** `receiver.field = expression` (§5.6).
+- Any other assignment target is rejected with `P009`.
 - **Expression statement:** evaluate an expression and discard its result. Calls to
   `Void` functions are valid expression statements. A literal or variable used as a
   statement is accepted and its value discarded.
@@ -379,12 +493,13 @@ memory. Sandbox limits arrive in M6.
 
 ## 10. Out of scope for M1
 
-The following are planned and intentionally not accepted yet: classes, interfaces,
-inheritance, `record`, `enum`, `sealed`, pattern matching, generics beyond the
-built-in `List<T>`, modules and imports, visibility modifiers, `Map` and other
-collections, string indexing/slicing, closures, nullable types, `Result`/`?`/
-`panic`, exceptions, concurrency, reflection, test blocks, and any form of
-metaprogramming.
+The following are planned and intentionally not accepted yet: interfaces,
+inheritance, `record`, `enum`, `sealed`, pattern matching, user-defined generics
+beyond the built-in `List<T>`, modules and imports, visibility modifiers, static
+members, secondary constructors, method overloading/overriding, `this` escaping in
+field initializers, `Map` and other collections, string indexing/slicing, closures,
+nullable types, `Result`/`?`/`panic`, exceptions, concurrency, reflection, test
+blocks, and any form of metaprogramming.
 
 ## 11. Change control
 

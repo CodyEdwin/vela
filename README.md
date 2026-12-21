@@ -8,38 +8,65 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with 
 runtime dependencies beyond the C++ standard library. The language itself is also
 called Vela; the compiler binary is `vela`.
 
-> **Status: M1 complete, M2 in progress.** The full pipeline works end to end:
-> lexer → parser → type checker → HIR → bytecode → GC-managed VM. The runtime has
-> a precise mark-and-sweep heap for strings, plus string interpolation and
-> `toString`; lists, closures, `for` loops, `Result`/`panic`, OOP, generics, modules,
-> and the AI/agent tooling are planned next — see [Roadmap](#roadmap).
+> **Status: M1 complete, M2 in progress, M3 core (classes) in progress.** The full
+> pipeline works end to end: lexer → parser → type checker → HIR → bytecode →
+> GC-managed VM. The runtime has precise mark-and-sweep collection for strings,
+> lists, and class instances, plus string interpolation, `List<T>`, `for` loops,
+> `break`/`continue`, and classes with fields, methods, constructors, and `this`.
+> Interfaces, inheritance, records/enums/pattern matching, user-defined generics,
+> modules, the standard library, and the AI/agent tooling are next — see
+> [Roadmap](#roadmap).
 
-### New in M2 (in progress)
+### New in M2/M3 (in progress)
 
 ```vela
+class Counter {
+    var value: Int = 0
+
+    fun increment() {
+        value = value + 1
+    }
+}
+
+class Point(val x: Int, val y: Int) {
+    var label: String = "point"
+    val magnitude_squared: Int = x * x + y * y
+
+    fun describe() -> String {
+        return "{label}({x}, {y})"
+    }
+}
+
 fun main() {
-    val name = "Vela"
+    val counter = Counter()
+    for (i in 0..3) {
+        counter.increment()
+    }
+    println("counter = {counter.value}")
+
     val squares: List<Int> = []
     for (i in 1..6) {
         push(squares, i * i)
     }
-    println("{name} squares: {squares}")
-    println("first={squares[0]} last={squares[len(squares) - 1]}")
-    println("nested: {"inner {1 + 2}"} and {{literal braces}}")
+    println("squares: {squares}")
+
+    val p = Point(3, 4)
+    println("{p.describe()} magnitude={p.magnitude_squared}")
 }
 ```
 
 Outputs:
 
 ```
-Vela squares: [1, 4, 9, 16, 25]
-first=1 last=25
-nested: inner 3 and {literal braces}
+counter = 3
+squares: [1, 4, 9, 16, 25]
+point(3, 4) magnitude=25
 ```
 
-M2 also adds a precise mark-and-sweep garbage collector for heap strings and
-lists, `toString`, `len`, `push`, list indexing/assignment, and `for` loops over
-lists and half-open ranges (`for (i in start..end)`). See the [Roadmap](#roadmap).
+M2/M3 also add a precise mark-and-sweep garbage collector for heap strings, lists,
+and instances; `toString`, `len`, `push`; list indexing/assignment; `for` loops over
+lists and half-open ranges (`for (i in start..end)`); `break`/`continue`; and core
+class-based OOP. See the [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -124,7 +151,8 @@ fun main() {
 ```
 
 More examples live in [`examples/`](examples): `hello.vela`, `factorial.vela`,
-`fibonacci.vela`, `tour.vela`, `lists.vela`, `loops.vela`, and `fizzbuzz.vela`.
+`fibonacci.vela`, `tour.vela`, `lists.vela`, `loops.vela`, `fizzbuzz.vela`, and
+`classes.vela`.
 
 ### Diagnostics
 
@@ -170,12 +198,13 @@ error[R001]: division by zero
 
 ### Not implemented yet
 
-Classes, interfaces, inheritance, `record`, `enum`, `sealed`, pattern matching,
-user-defined generics, modules/imports, `Map` and other collections, closures,
-`Result`/`?`/`panic`, null safety, standard library modules, formatter, package
-manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords
-such as `class`, `match`, and `import` are tokenized now but report a clear
-"reserved for a future version" error.
+Classes support fields, primary constructors, methods, and `this`; still missing are
+interfaces, inheritance, `record`, `enum`, `sealed`, pattern matching, user-defined
+generics, modules/imports, `Map` and other collections, closures, `Result`/`?`/
+`panic`, null safety, visibility modifiers, standard library modules, formatter,
+package manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved
+keywords such as `interface`, `match`, and `import` are tokenized now but report a
+clear "reserved for a future version" error.
 
 GUI applications are a planned first-class use case; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md) for how native modules, a declarative
@@ -200,10 +229,13 @@ UI toolkit, and headless testing fit into the milestones.
 - **M0 — Foundations (done):** repo, build, CI-ready test setup, diagnostic engine, spec.
 - **M1 — Hello world end-to-end (done):** lexer, parser, sema, HIR, bytecode, VM,
   primitives, functions, control flow, diagnostics, CLI.
-- **M2 — Real programs:** GC-managed heap objects, lists/maps/arrays, `for`, closures,
-  string interpolation, `Result`/`?`/`panic`.
-- **M3 — OOP and safety:** classes, interfaces, records/enums/sealed types, exhaustive
-  `match`, null safety, visibility, constructors.
+- **M2 — Real programs (in progress):** GC-managed heap objects (strings, lists,
+  class instances), `List<T>`, indexing/push/len, `for` loops and ranges,
+  `break`/`continue`, string interpolation, `toString`; closures and
+  `Result`/`?`/`panic` still to come.
+- **M3 — OOP and safety (in progress):** classes with primary constructors, fields,
+  methods, `this`, member access; still to come: interfaces/inheritance,
+  records/enums/sealed types, exhaustive `match`, null safety, visibility.
 - **M4 — Scale:** reified generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON AST/docs, REPL.
 - **M6 — Agent layer:** capability manifests, sandbox limits, bytecode verifier, `vela mcp`.

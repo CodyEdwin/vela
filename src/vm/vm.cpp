@@ -30,7 +30,8 @@ std::string type_of_value(const Value& value) {
     if (std::holds_alternative<std::int64_t>(value)) return "Int";
     if (std::holds_alternative<bool>(value)) return "Bool";
     if (std::holds_alternative<StringObj*>(value)) return "String";
-    return "List";
+    if (std::holds_alternative<ListObj*>(value)) return "List";
+    return "Instance";
 }
 
 Value materialise_constant(Heap& heap, const ConstantValue& constant) {
@@ -455,6 +456,69 @@ std::expected<void, RuntimeError> Vm::run() {
                 }
                 const auto size = static_cast<std::int64_t>(list->items.size());
                 stack_.push_back(Value{size});
+                break;
+            }
+            case OpCode::Dup: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in Dup");
+                }
+                stack_.push_back(stack_.back());
+                break;
+            }
+            case OpCode::NewObject: {
+                const int class_index = instruction.a;
+                const int argc = instruction.b;
+                if (class_index < 0 ||
+                    static_cast<std::size_t>(class_index) >= program_.classes.size()) {
+                    return invalid("class index out of range in NewObject");
+                }
+                const ClassBytecode& klass = program_.classes[static_cast<std::size_t>(class_index)];
+                if (argc < 0 || argc != klass.ctor_arity || klass.field_count < argc ||
+                    stack_.size() < static_cast<std::size_t>(argc)) {
+                    return invalid("constructor arity mismatch for class '" + klass.name + "'");
+                }
+                InstanceObj* instance = heap_.allocate_instance(class_index, static_cast<std::size_t>(klass.field_count));
+                for (std::size_t i = static_cast<std::size_t>(argc); i > 0; --i) {
+                    instance->fields[i - 1] = std::move(stack_.back());
+                    stack_.pop_back();
+                }
+                stack_.push_back(Value{instance});
+                break;
+            }
+            case OpCode::GetField: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in GetField");
+                }
+                Value receiver = std::move(stack_.back());
+                stack_.pop_back();
+                InstanceObj* instance = as_instance(receiver);
+                if (instance == nullptr) {
+                    return invalid("GetField on a non-instance value");
+                }
+                if (instruction.a < 0 ||
+                    static_cast<std::size_t>(instruction.a) >= instance->fields.size()) {
+                    return invalid("field index out of range in GetField");
+                }
+                stack_.push_back(instance->fields[static_cast<std::size_t>(instruction.a)]);
+                break;
+            }
+            case OpCode::SetField: {
+                if (stack_.size() < 2) {
+                    return invalid("stack underflow in SetField");
+                }
+                Value new_value = std::move(stack_.back());
+                stack_.pop_back();
+                Value receiver = std::move(stack_.back());
+                stack_.pop_back();
+                InstanceObj* instance = as_instance(receiver);
+                if (instance == nullptr) {
+                    return invalid("SetField on a non-instance value");
+                }
+                if (instruction.a < 0 ||
+                    static_cast<std::size_t>(instruction.a) >= instance->fields.size()) {
+                    return invalid("field index out of range in SetField");
+                }
+                instance->fields[static_cast<std::size_t>(instruction.a)] = std::move(new_value);
                 break;
             }
             case OpCode::CallBuiltin: {

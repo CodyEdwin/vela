@@ -53,14 +53,25 @@ void BytecodeCompiler::push_default_value(FunctionBytecode& out, Type type, std:
 }
 
 std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& program) {
+    hir_ = &program;
     BytecodeProgram bytecode;
     bytecode.main_index = program.main_index;
+    bytecode.classes.reserve(program.classes.size());
+    for (const HirClassInfo& info : program.classes) {
+        ClassBytecode klass;
+        klass.name = info.name;
+        klass.field_count = info.field_count;
+        klass.ctor_arity = info.ctor_arity;
+        klass.init_function_index = info.init_function_index;
+        bytecode.classes.push_back(std::move(klass));
+    }
     bytecode.functions.reserve(program.functions.size());
     for (const HirFunction& function : program.functions) {
         FunctionBytecode out;
         compile_function(function, out);
         bytecode.functions.push_back(std::move(out));
     }
+    hir_ = nullptr;
     return bytecode;
 }
 
@@ -177,6 +188,13 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
                     patch_jump(out, jump, continue_target);
                 }
             }
+            break;
+        }
+        case HirStmtKind::FieldSet: {
+            const auto& set = static_cast<const HirFieldSet&>(stmt);
+            compile_expr(*set.receiver, out);
+            compile_expr(*set.value, out);
+            emit(out, OpCode::SetField, set.field_index, 0, offset);
             break;
         }
         case HirStmtKind::If: {
@@ -300,6 +318,30 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
             compile_expr(*index.target, out);
             compile_expr(*index.index, out);
             emit(out, OpCode::ListGet, 0, 0, offset);
+            break;
+        }
+        case HirExprKind::NewObject: {
+            const auto& object = static_cast<const HirNewObject&>(expr);
+            for (const HirExprPtr& arg : object.args) {
+                compile_expr(*arg, out);
+            }
+            emit(out, OpCode::NewObject, object.class_index, static_cast<std::int32_t>(object.args.size()),
+                 offset);
+            if (hir_ != nullptr && object.class_index >= 0 &&
+                static_cast<std::size_t>(object.class_index) < hir_->classes.size()) {
+                const int init_index = hir_->classes[static_cast<std::size_t>(object.class_index)].init_function_index;
+                if (init_index >= 0) {
+                    emit(out, OpCode::Dup, 0, 0, offset);
+                    emit(out, OpCode::Call, init_index, 1, offset);
+                    emit(out, OpCode::Pop, 0, 0, offset);
+                }
+            }
+            break;
+        }
+        case HirExprKind::FieldGet: {
+            const auto& field = static_cast<const HirFieldGet&>(expr);
+            compile_expr(*field.receiver, out);
+            emit(out, OpCode::GetField, field.field_index, 0, offset);
             break;
         }
     }
