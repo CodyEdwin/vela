@@ -435,6 +435,17 @@ Void main() {
     maybe = Ok(9);
     println(maybe!);
 
+    String aliasOne = match (a) {
+        Ok(v) => "alias:{v}",
+        Err(e) => "alias-err",
+    };
+    String aliasTwo = match (a) {
+        Ok(v) => "again:{v}",
+        Err(e) => "again-err",
+    };
+    println(aliasOne);
+    println(aliasTwo);
+
     Result<List<Int>, String> listResult = Ok([1, 2, 3]);
     println(listResult);
 
@@ -466,6 +477,8 @@ Result<Result<Int, String>, String> nestedValue() {
                                      "fallback\n"
                                      "true\n"
                                      "Ok(9)\n"
+                                     "alias:5\n"
+                                     "again:5\n"
                                      "Ok([1, 2, 3])\n"
                                      "Ok(Err(inner))\n"));
 }
