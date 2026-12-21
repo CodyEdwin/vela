@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.10.0 LANGUAGES CXX)
+project(vela VERSION 0.11.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -93,6 +93,7 @@ add_executable(vela_tests
     tests/packages_tests.cpp
     tests/format_tests.cpp
     tests/packaging_tests.cpp
+    tests/sealed_pattern_tests.cpp
 )
 vela_configure_target(vela_tests)
 target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)

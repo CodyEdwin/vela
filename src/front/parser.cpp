@@ -16,7 +16,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwIn:
         case TokenKind::KwExtends:
         case TokenKind::KwImplements:
-        case TokenKind::KwSealed:
         case TokenKind::KwModule:
         case TokenKind::KwType:
         case TokenKind::KwAs:
@@ -163,8 +162,8 @@ void Parser::synchronize_top_level() {
     while (!at(TokenKind::EndOfFile)) {
         if (brace_depth == 0) {
             if (at(TokenKind::KwClass) || at(TokenKind::KwInterface) || at(TokenKind::KwEnum) ||
-                at(TokenKind::KwRecord) || is_future_reserved(peek().kind) ||
-                looks_like_function_start(pos_)) {
+                at(TokenKind::KwRecord) || at(TokenKind::KwSealed) ||
+                is_future_reserved(peek().kind) || looks_like_function_start(pos_)) {
                 return;
             }
         }
@@ -265,6 +264,32 @@ Program Parser::parse_program() {
         } else if (at(TokenKind::KwImport)) {
             error_at(peek(), "P001",
                      "import declarations must appear before other declarations");
+            advance();
+            synchronize_top_level();
+        } else if (at(TokenKind::KwSealed) && peek(1).kind == TokenKind::KwClass) {
+            const std::size_t before = pos_;
+            std::optional<ClassDecl> klass = parse_class();
+            if (klass) {
+                program.classes.push_back(std::move(*klass));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
+        } else if (at(TokenKind::KwSealed) && peek(1).kind == TokenKind::KwInterface) {
+            const std::size_t before = pos_;
+            std::optional<InterfaceDecl> iface = parse_interface();
+            if (iface) {
+                program.interfaces.push_back(std::move(*iface));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
+        } else if (at(TokenKind::KwSealed)) {
+            error_at(peek(), "P001", "'sealed' must be followed by 'class' or 'interface'");
             advance();
             synchronize_top_level();
         } else if (at(TokenKind::KwClass)) {
@@ -473,7 +498,16 @@ std::optional<FunctionDecl> Parser::parse_function() {
 }
 
 std::optional<ClassDecl> Parser::parse_class() {
-    const Token& kw = advance(); // 'class'
+    bool is_sealed = false;
+    Span start_span = peek().span;
+    if (match(TokenKind::KwSealed)) {
+        is_sealed = true;
+        if (!expect_token(TokenKind::KwClass, "P001", "expected 'class' after 'sealed'")) {
+            return std::nullopt;
+        }
+    } else {
+        start_span = advance().span; // 'class'
+    }
     const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a class name after 'class'");
     if (name == nullptr) {
         return std::nullopt;
@@ -481,7 +515,8 @@ std::optional<ClassDecl> Parser::parse_class() {
     ClassDecl klass;
     klass.name = name->text;
     klass.name_span = name->span;
-    klass.span = kw.span;
+    klass.is_sealed = is_sealed;
+    klass.span = start_span;
 
     if (match(TokenKind::LParen)) {
         if (!at(TokenKind::RParen)) {
@@ -559,6 +594,22 @@ std::optional<ClassDecl> Parser::parse_class() {
                 return std::nullopt;
             }
             klass.interfaces.push_back(InterfaceRef{std::move(interface_name), interface_span});
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+    }
+
+    if (at(TokenKind::Identifier) && peek().text == "permits") {
+        advance(); // contextual 'permits'
+        while (true) {
+            std::string permit_name;
+            Span permit_span;
+            if (!parse_qualified_name(permit_name, permit_span,
+                                      "expected a permitted type name after 'permits'")) {
+                return std::nullopt;
+            }
+            klass.permits.push_back(InterfaceRef{std::move(permit_name), permit_span});
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -691,17 +742,26 @@ std::optional<ClassDecl> Parser::parse_class() {
 
     if (at(TokenKind::RBrace)) {
         const Token& rbrace = advance();
-        klass.span = merge_spans(kw.span, rbrace.span);
+        klass.span = merge_spans(start_span, rbrace.span);
     } else {
         error_at(peek(), "P003", "expected '}' to close class '" + klass.name + "'");
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
-        klass.span = merge_spans(kw.span, last.span);
+        klass.span = merge_spans(start_span, last.span);
     }
     return klass;
 }
 
 std::optional<InterfaceDecl> Parser::parse_interface() {
-    const Token& kw = advance(); // 'interface'
+    bool is_sealed = false;
+    Span start_span = peek().span;
+    if (match(TokenKind::KwSealed)) {
+        is_sealed = true;
+        if (!expect_token(TokenKind::KwInterface, "P001", "expected 'interface' after 'sealed'")) {
+            return std::nullopt;
+        }
+    } else {
+        start_span = advance().span; // 'interface'
+    }
     const Token* name =
         expect_token(TokenKind::Identifier, "P001", "expected an interface name after 'interface'");
     if (name == nullptr) {
@@ -710,7 +770,8 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
     InterfaceDecl decl;
     decl.name = name->text;
     decl.name_span = name->span;
-    decl.span = kw.span;
+    decl.is_sealed = is_sealed;
+    decl.span = start_span;
 
     if (match(TokenKind::KwExtends)) {
         while (true) {
@@ -721,6 +782,22 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
                 return std::nullopt;
             }
             decl.parents.push_back(InterfaceRef{std::move(parent_name), parent_span});
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+        }
+    }
+
+    if (at(TokenKind::Identifier) && peek().text == "permits") {
+        advance(); // contextual 'permits'
+        while (true) {
+            std::string permit_name;
+            Span permit_span;
+            if (!parse_qualified_name(permit_name, permit_span,
+                                      "expected a permitted type name after 'permits'")) {
+                return std::nullopt;
+            }
+            decl.permits.push_back(InterfaceRef{std::move(permit_name), permit_span});
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -801,11 +878,11 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
 
     if (at(TokenKind::RBrace)) {
         const Token& rbrace = advance();
-        decl.span = merge_spans(kw.span, rbrace.span);
+        decl.span = merge_spans(start_span, rbrace.span);
     } else {
         error_at(peek(), "P003", "expected '}' to close interface '" + decl.name + "'");
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
-        decl.span = merge_spans(kw.span, last.span);
+        decl.span = merge_spans(start_span, last.span);
     }
     return decl;
 }
@@ -1513,24 +1590,68 @@ std::optional<Pattern> Parser::parse_pattern() {
             pattern.span = token.span;
             return pattern;
         }
-        if (peek(1).kind == TokenKind::Dot) {
-            advance(); // enum name
-            advance(); // '.'
-            const Token* value =
-                expect_token(TokenKind::Identifier, "P001", "expected an enum value name after '.'");
-            if (value == nullptr) {
-                return std::nullopt;
+        // Scan a dotted qualified name: IDENT { "." IDENT }.
+        std::size_t scan = 1;
+        while (peek(scan).kind == TokenKind::Dot && peek(scan + 1).kind == TokenKind::Identifier) {
+            scan += 2;
+        }
+        const Token& after = peek(scan);
+        if (after.kind == TokenKind::FatArrow) {
+            if (scan == 1) {
+                advance();
+                Pattern pattern;
+                pattern.kind = PatternKind::Binding;
+                pattern.span = token.span;
+                pattern.binding_name = token.text;
+                return pattern;
             }
+            // Enum value pattern: qualified enum name followed by value name.
+            std::string enum_name = token.text;
+            Span end_span = token.span;
+            const std::size_t segments = (scan + 1) / 2;
+            for (std::size_t segment = 1; segment < segments; ++segment) {
+                const Token& part = peek(segment * 2);
+                if (segment + 1 < segments) {
+                    enum_name += ".";
+                }
+                if (segment + 1 == segments) {
+                    end_span = part.span; // value token span
+                }
+                if (segment + 1 < segments) {
+                    enum_name += part.text;
+                } else {
+                    Pattern pattern;
+                    pattern.kind = PatternKind::EnumValue;
+                    pattern.span = merge_spans(token.span, part.span);
+                    pattern.enum_name = std::move(enum_name);
+                    pattern.value_name = part.text;
+                    for (std::size_t i = 0; i < scan; ++i) {
+                        advance();
+                    }
+                    return pattern;
+                }
+            }
+            (void)end_span;
+        }
+        if (after.kind == TokenKind::Identifier) {
+            std::string type_name = token.text;
+            for (std::size_t part = 1; part <= scan / 2; ++part) {
+                type_name += ".";
+                type_name += peek(part * 2).text;
+            }
+            const Token& binding = peek(scan);
             Pattern pattern;
-            pattern.kind = PatternKind::EnumValue;
-            pattern.span = merge_spans(token.span, value->span);
-            pattern.enum_name = token.text;
-            pattern.value_name = value->text;
+            pattern.kind = PatternKind::Type;
+            pattern.type_name = std::move(type_name);
+            pattern.binding_name = binding.text;
+            pattern.span = merge_spans(token.span, binding.span);
+            for (std::size_t i = 0; i < scan + 1; ++i) {
+                advance();
+            }
             return pattern;
         }
         error_at(token, "P002",
-                 "expected a pattern (literal, Enum.Value, or '_'); variable binding patterns are "
-                 "not supported yet");
+                 "expected a pattern (literal, Enum.Value, Type name, binding, or '_')");
         return std::nullopt;
     }
     if (token.kind == TokenKind::IntLiteral) {

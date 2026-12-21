@@ -298,6 +298,13 @@ private:
                         ref.name = symbol->qualified;
                     }
                 }
+                for (InterfaceRef& permit : decl.permits) {
+                    const std::optional<Symbol> symbol =
+                        resolve_symbol(i, permit.name, permit.span);
+                    if (symbol && symbol->kind == SymbolKind::Type) {
+                        permit.name = symbol->qualified;
+                    }
+                }
             }
             for (InterfaceDecl& decl : program.interfaces) {
                 for (InterfaceRef& parent : decl.parents) {
@@ -305,6 +312,13 @@ private:
                         resolve_symbol(i, parent.name, parent.span);
                     if (symbol && symbol->kind == SymbolKind::Type) {
                         parent.name = symbol->qualified;
+                    }
+                }
+                for (InterfaceRef& permit : decl.permits) {
+                    const std::optional<Symbol> symbol =
+                        resolve_symbol(i, permit.name, permit.span);
+                    if (symbol && symbol->kind == SymbolKind::Type) {
+                        permit.name = symbol->qualified;
                     }
                 }
             }
@@ -568,6 +582,12 @@ private:
                                 kind->second == TypeSymbolKind::Enum) {
                                 arm.pattern.enum_name = symbol->qualified;
                             }
+                        }
+                    } else if (arm.pattern.kind == PatternKind::Type) {
+                        const std::optional<Symbol> symbol =
+                            resolve_symbol(ctx.unit, arm.pattern.type_name, arm.pattern.span);
+                        if (symbol && symbol->kind == SymbolKind::Type) {
+                            arm.pattern.type_name = symbol->qualified;
                         }
                     }
                     if (arm.value) {

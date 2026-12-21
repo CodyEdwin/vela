@@ -169,7 +169,7 @@ struct HirEnumValue final : HirExpr {
 };
 
 struct HirPattern {
-    enum class Kind { Wildcard, IntLit, BoolLit, StringLit, EnumValue };
+    enum class Kind { Wildcard, IntLit, BoolLit, StringLit, EnumValue, Type, Binding };
 
     Kind kind = Kind::Wildcard;
     Span span;
@@ -178,6 +178,9 @@ struct HirPattern {
     std::string string_value;
     int enum_index = -1;
     int value_index = -1;
+    bool is_interface = false; // Type pattern: target_index is an interface id
+    int target_index = -1;     // Type pattern: class id or interface id
+    int binding_slot = -1;     // Type/Binding pattern: local slot receiving the value
 };
 
 struct HirMatchArm {
@@ -368,6 +371,7 @@ struct HirClassInfo {
     int field_count = 0; // total fields including inherited ones
     int ctor_arity = 0;  // own constructor parameters
     int ctor_function_index = -1;
+    std::vector<int> interface_ids; // all interfaces implemented transitively (ids into interfaces_)
     // Own methods: (name, function index). Used to build virtual dispatch tables.
     std::vector<std::pair<std::string, int>> methods;
 };
@@ -382,6 +386,7 @@ struct HirProgram {
     std::vector<HirClassInfo> classes;
     std::vector<HirEnumInfo> enums;
     std::vector<std::string> interface_methods;
+    int interface_count = 0;
     int main_index = -1;
 };
 

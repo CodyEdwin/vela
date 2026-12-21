@@ -317,6 +317,57 @@ TEST_CASE(sema_fully_qualified_extends_and_implements) {
     CHECK(bag.empty());
 }
 
+TEST_CASE(sema_sealed_types_across_packages) {
+    {
+        const RunResult result = run_units({
+            {"base.vela",
+             "package p.base;\n"
+             "sealed interface Shape permits p.impl.Circle {\n"
+             "}\n"},
+            {"impl.vela",
+             "package p.impl;\n"
+             "import p.base.Shape;\n"
+             "class Circle(final Int radius) implements Shape {\n"
+             "}\n"},
+            {"main.vela",
+             "package p.main;\n"
+             "import p.base.Shape;\n"
+             "import p.impl.Circle;\n"
+             "String describe(Shape shape) {\n"
+             "    return match (shape) {\n"
+             "        Circle c => \"circle {c.radius}\"\n"
+             "    };\n"
+             "}\n"
+             "Void main() {\n"
+             "    println(describe(Circle(4)));\n"
+             "}\n"},
+        }, 2);
+        CHECK(result.compiled);
+        CHECK(!result.runtime_error);
+        CHECK_EQ(result.output, std::string("circle 4\n"));
+    }
+    {
+        const DiagnosticBag bag = analyze_units({
+            {"base.vela",
+             "package p.base;\n"
+             "sealed class Base {\n"
+             "}\n"},
+            {"sub.vela",
+             "package p.sub;\n"
+             "import p.base.Base;\n"
+             "class Sub extends Base {\n"
+             "}\n"},
+            {"main.vela",
+             "package p.main;\n"
+             "Void main() {\n"
+             "}\n"},
+        }, 2);
+        CHECK_EQ(count_code(bag, "T038"), 1U);
+        CHECK(any_message_contains(bag,
+                                   "class 'p.sub.Sub' extends sealed class 'p.base.Base' from another package; list it in 'permits'"));
+    }
+}
+
 TEST_CASE(vm_packages_imports_inheritance_and_entry_selection) {
     const RunResult result = run_units({
         {"util.vela",

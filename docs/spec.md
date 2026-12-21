@@ -1,11 +1,12 @@
-# Vela Language Specification — Draft 0.10 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.11 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
 `fun` keyword, Java-style packages and imports, classes with inheritance,
-interfaces with multiple interface inheritance, enums, records, `match`
-expressions, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
-the built-in error primitives. It is the normative reference for what `vela` accepts
+interfaces with multiple interface inheritance, enums, records, sealed types,
+`match` expressions with class/interface type patterns and binding patterns,
+flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and the built-in
+error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -28,10 +29,14 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 
   Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
   `final`, `for`, `if`, `implements`, `import`, `in`, `interface`, `match`,
-  `null`, `package`, `private`, `public`, `record`, `return`, `this`, `true`,
-  `while`.
+  `null`, `package`, `private`, `public`, `record`, `return`, `sealed`, `this`,
+  `true`, `while`.
 
-  Reserved for future milestones: `as`, `is`, `module`, `sealed`, `type`.
+  Reserved for future milestones: `as`, `is`, `module`, `type`.
+
+  `sealed` is a declaration modifier allowed before `class` or `interface`.
+  `permits` is a contextual identifier in class/interface headers (not a
+  reserved keyword).
 
   `public` and `private` are member visibility modifiers (allowed on class
   fields, class methods, primary constructor parameters, and interface methods);
@@ -518,6 +523,46 @@ println(p == Point(1, 2)); // true
 - Record values are GC-managed `InstanceObj`s flagged as records; they cannot
   extend classes, implement interfaces, or declare methods in this milestone.
 
+### 4.7 Sealed types
+
+```
+sealed class Expr permits Num, Add {
+}
+class Num(final Int value) extends Expr { }
+class Add(final Expr left, final Expr right) extends Expr { }
+
+sealed interface Shape permits Circle, Rect {
+}
+class Circle(final Int radius) implements Shape { }
+class Rect(final Int width, final Int height) implements Shape { }
+```
+
+- `sealed class` and `sealed interface` declare closed nominal hierarchies.
+  After the `extends`/`implements` clauses and before `{`, an optional
+  contextual `permits Type, Type, ...` clause lists the permitted direct
+  subtypes (type names may be package-qualified).
+- **Direct subtypes:** every direct subclass of a sealed class and every direct
+  implementing class or extending interface of a sealed interface must be
+  permitted. A permitted class of a sealed class must directly extend it; a
+  permitted class of a sealed interface must directly implement it; a permitted
+  interface of a sealed interface must directly extend it **and must itself be
+  sealed**. Indirect descendants are allowed through a permitted subtype and are
+  still instances of that permitted subtype.
+- If `permits` is omitted, all direct subtypes declared in the same package as
+  the sealed type are implicitly permitted. A direct subtype declared in another
+  package without being listed in `permits` is `T038`.
+- Invalid permits (unknown type, wrong kind such as an enum or interface for a
+  sealed class, non-direct subtype, duplicate, unsealed permitted interface) and
+  unpermitted direct subtypes are `T038`.
+- **Sealed classes cannot be instantiated directly** (`Expr()` is `T038`);
+  they act as non-instantiable sum-type roots. Subclass constructors may still
+  call the sealed parent constructor via `extends`. Sealed interfaces cannot be
+  instantiated (like all interfaces).
+- Sealed hierarchies enable exhaustive `match` over class/interface patterns
+  (§5.7). Permitted non-sealed classes may still be extended further, but their
+  descendants remain values of the permitted subtype and are covered by a
+  pattern for that subtype.
+
 ## 5. Expressions
 
 ### 5.1 Precedence
@@ -645,7 +690,14 @@ String classify(Int n) {
     return match (n) {
         0 => "zero",
         -1 => "minus one",
-        _ => "many",
+        other => "other {other}",
+    };
+}
+
+Int eval(Expr expr) {
+    return match (expr) {
+        Add a => eval(a.left) + eval(a.right),
+        Num n => n.value,
     };
 }
 ```
@@ -653,23 +705,42 @@ String classify(Int n) {
 - `match (expr) { pattern => expression, ... }` is an expression. Arms are
   comma-separated with an optional trailing comma; the whole match follows the
   normal expression grammar (for example `Int x = match (...) { ... };`).
-- Patterns in this draft:
-  - literals: integer (including negative, e.g. `-1`), string, `true`, `false`;
-  - enum constants: `EnumName.Value`;
-  - wildcard `_`.
-  Variable-binding patterns and class/type patterns are not implemented yet.
-  A bare identifier pattern is a syntax error (`P002`).
-- The scrutinee type must be `Int`, `Bool`, `String`, or an enum type (`T031`
-  otherwise; class/interface/Void values cannot be matched).
-- Each pattern must be compatible with the scrutinee type: an Int pattern
-  requires an `Int` scrutinee, a Bool pattern a `Bool`, a String pattern a
-  `String`, and an enum pattern the same enum type (`T032` otherwise; unknown
-  enum or value names are also `T032`). Duplicate literal patterns, duplicate
-  enum constants, and any arm after a wildcard (or after exhaustive coverage) are
-  unreachable (`T032`).
+- Patterns:
+  - **literals:** integer (including negative, e.g. `-1`), string, `true`,
+    `false`;
+  - **enum constants:** `EnumName.Value` (a qualified enum name such as
+    `com.example.Color.Red` is also accepted);
+  - **class/interface type patterns:** `Type name` (e.g. `Circle c`,
+    `com.example.Circle c`) matches when the runtime value is an instance of
+    `Type` (including subclasses/implementors and further descendants) and binds
+    `name` to that value with static type `Type`. `Type _` is a typed wildcard:
+    it matches the same values without binding a local.
+  - **binding pattern:** a bare identifier `name` matches any value and binds the
+    scrutinee to immutable local `name` (type = scrutinee type). It is a
+    catch-all like `_` but keeps the value.
+  - **wildcard** `_`.
+  Pattern bindings are immutable locals scoped to their arm expression;
+  duplicate binding names in one arm are not an issue because an arm has one
+  pattern, and bindings shadow outer locals/fields inside the arm.
+- The scrutinee type must be `Int`, `Bool`, `String`, an enum type, or a
+  non-nullable class/interface (including record) type (`T031` otherwise;
+  nullable values, lists, and `Void` cannot be matched directly).
+- Pattern compatibility (`T032`):
+  - literal patterns require the corresponding primitive scrutinee; enum
+    patterns require that enum type (unknown enum/value names are `T032`);
+  - type patterns require a known class/interface/record type (`Int x`, enum
+    type patterns, and unknown names are `T032`) that is assignable to the
+    scrutinee type (a subtype or the same type); a pattern type that is not
+    compatible is `T032`;
+  - duplicate literal/enum patterns are unreachable (`T032`); a type pattern is
+    unreachable if its type is covered by an earlier type pattern or catch-all
+    (e.g. `Circle c` twice, or `Child c` after `Base b`); any arm after a
+    catch-all (`_` or a binding pattern) or after exhaustive coverage is
+    unreachable (`T032`).
 - The scrutinee is evaluated once. Arms are tested top to bottom; the first
   matching arm's expression is evaluated and becomes the result. Evaluation is
-  otherwise lazy: unmatched arm expressions are not evaluated.
+  otherwise lazy: unmatched arm expressions are not evaluated. Type patterns
+  test the runtime class/interface identity and subtype relations.
 - Result typing: all arm expressions must be assignable to a common result type.
   If the surrounding context supplies an expected type, arms are checked against
   it; otherwise the first non-`Never` arm's type becomes the result type. A
@@ -677,13 +748,26 @@ String classify(Int n) {
   result type and do not determine the common type. If every arm is `Never`, the
   match has type `Never` (or the expected type when one is known).
 - Exhaustiveness is required (`T033`):
-  - `Bool`: must cover `true` and `false`, or include `_`.
-  - enum: must cover every enum value, or include `_`.
-  - `Int` and `String`: must include `_`.
+  - `Bool`: must cover `true` and `false`, or include a catch-all;
+  - enum: must cover every enum value, or include a catch-all;
+  - `Int` and `String`: must include a catch-all (`_`/binding);
+  - unsealed class/interface: must include a catch-all unless a type pattern
+    matches the entire scrutinee type (a pattern of the same type covers all
+    values);
+  - **sealed class/interface:** a catch-all is not required when every direct
+    permitted subtype is covered recursively. A subtype `D` is covered if some
+    type pattern's type is a supertype-or-equal of `D` (e.g. a pattern for a
+    superclass covers its subclasses), or if `D` is itself sealed and all of
+    its permitted subtypes are covered. Missing coverage is reported as
+    `non-exhaustive match on sealed type 'Shape': missing Circle` (nested
+    sealed subinterfaces report their missing subtypes).
 - A match whose arms all have type `Void` is a `Void` expression and may be used
   as an expression statement (e.g. arms that call `println`).
-- The scrutinee is stored in a hidden local slot; arms compile to equality tests
-  and jumps, and the final arm value is the expression result.
+- The scrutinee is stored in a hidden local slot. Literal/enum arms compile to
+  equality tests and jumps; type patterns compile to `IsInstance` class or
+  interface checks (walking the runtime class hierarchy and flattened interface
+  ids); catch-all/binding arms bind the scrutinee slot and jump to the result.
+  The final arm value is the expression result.
 
 ### 5.8 Null safety
 
@@ -846,14 +930,14 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: `sealed`, interface default methods, class/type patterns
-and variable-binding patterns in `match`, type tests/casts, user-defined
-generics, a named `module` system beyond packages, top-level/package-private
-visibility, static members, secondary constructors, method overloading, `super`
-expressions, `this` escaping in field initializers, `Map` and other collections,
-string indexing/slicing, closures/first-class functions, field-level
-flow-narrowing, smart casts, `Result`/`?`, exceptions, concurrency, reflection,
-test blocks, dependency resolution, formatter, and metaprogramming.
+Not implemented yet: interface default methods, type tests/casts (`is`/`as`),
+user-defined generics, a named `module` system beyond packages,
+top-level/package-private visibility, static members, secondary constructors,
+method overloading, `super` expressions, `this` escaping in field initializers,
+`Map` and other collections, string indexing/slicing, closures/first-class
+functions, field-level flow-narrowing, pattern guards, smart casts, `Result`/`?`,
+exceptions, concurrency, reflection, test blocks, dependency resolution,
+formatter, and metaprogramming.
 
 ## 11. Change control
 

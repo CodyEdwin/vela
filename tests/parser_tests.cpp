@@ -359,16 +359,16 @@ TEST_CASE(parser_top_level_error_recovery) {
 
 TEST_CASE(parser_reserved_keyword_diagnostics) {
     {
-        const Parsed parsed = parse_source("Void main() {\n    sealed;\n}\n");
+        const Parsed parsed = parse_source("Void main() {\n    module;\n}\n");
         CHECK_EQ(parsed.diagnostics.error_count(), 1U);
         CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-        CHECK(any_message_contains(parsed.diagnostics, "'sealed' is reserved for a future version of Vela"));
+        CHECK(any_message_contains(parsed.diagnostics, "'module' is reserved for a future version of Vela"));
         CHECK(parsed.program.functions[0].body->statements.empty());
     }
     {
-        const Parsed parsed = parse_source("sealed Thing;\nVoid main() {\n}\n");
+        const Parsed parsed = parse_source("module Thing;\nVoid main() {\n}\n");
         CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-        CHECK(any_message_contains(parsed.diagnostics, "'sealed' is reserved"));
+        CHECK(any_message_contains(parsed.diagnostics, "'module' is reserved"));
         CHECK_EQ(parsed.program.functions.size(), 1U);
         CHECK_EQ(parsed.program.functions[0].name, std::string("main"));
     }

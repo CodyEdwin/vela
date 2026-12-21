@@ -210,7 +210,12 @@ vertical slice small and correct, and defers these without changing the pipeline
   `NullValue` as a GC-inert constant. Interface inheritance is resolved during
   sema (`finalize_interfaces` validates parents/cycles and flattens inherited
   method signatures into each interface); virtual dispatch still uses method
-  names/selectors, so no new opcodes are needed. M5/M6 may tune the GC
+  names/selectors, so no new opcodes are needed. Sealed hierarchies are validated
+  in `finalize_sealed_types` (permit closure and non-instantiability). HIR/bytecode
+  classes carry transitive interface ids (`interface_ids`, `interface_count`,
+  encoded in `VELC` v2); class/interface type patterns lower to `IsInstance`
+  opcodes (class id or interface id) that walk the runtime class chain, and
+  binding/type patterns store into per-arm local slots. M5/M6 may tune the GC
   (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox

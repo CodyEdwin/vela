@@ -90,8 +90,8 @@ TEST_CASE(sema_enums_and_match_errors) {
         "        _ => 2,\n"
         "    };\n"
         "}\n"
-        "Int badScrutinee(P p) {\n"
-        "    return match (p) {\n"
+        "Int badScrutinee(List<Int> xs) {\n"
+        "    return match (xs) {\n"
         "        _ => 1,\n"
         "    };\n"
         "}\n"
@@ -125,7 +125,7 @@ TEST_CASE(sema_enums_and_match_errors) {
     CHECK(any_message_contains(bag, "non-exhaustive match on Int: add a wildcard '_' arm"));
     CHECK(any_message_contains(bag, "match pattern of type Int does not match scrutinee type Color"));
     CHECK(any_message_contains(bag, "match arm type mismatch: expected String, found Int"));
-    CHECK(any_message_contains(bag, "cannot match on a value of type P"));
+    CHECK(any_message_contains(bag, "cannot match on a value of type List<Int>"));
     CHECK(any_message_contains(bag, "enum 'Color' has no value 'Purple'"));
     CHECK(any_message_contains(bag, "unreachable match arm"));
     CHECK(any_message_contains(bag, "unknown enum 'Nope' in match pattern"));

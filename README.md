@@ -9,17 +9,18 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.10.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.11.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
 > dispatch, enums with exhaustive `match` expressions, records with structural
 > equality, `private`/`public` member
-> visibility, flow-sensitive null safety (`T?`, `null`, `!`), Java-style
-> packages and imports, `.vpk` packaging and classpath libraries, `List<T>`,
-> `for` loops, string interpolation, and `panic`/`assert`. Sealed types,
-> closures, `Result`, the standard library, and the AI/agent tooling are next —
-> see [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
+> visibility, flow-sensitive null safety (`T?`, `null`, `!`), sealed type
+> hierarchies with class/interface type patterns and binding patterns in
+> `match`, Java-style packages and imports, `.vpk` packaging and classpath
+> libraries, `List<T>`, `for` loops, string interpolation, and
+> `panic`/`assert`. Interface default methods, closures, `Result`, the standard
+> library, and the AI/agent tooling are next — see [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
 ## A taste of Vela
@@ -130,6 +131,11 @@ Void main() {
   `import com.example.util.Helper;`, wildcard imports `import com.example.util.*;`,
   multiple files per package, source roots/classpath (`-cp`), and package-aware
   `extends`/`implements`/type names.
+- **Sealed types and patterns:** `sealed class Expr permits Num, Add`, `sealed
+  interface Shape permits Circle, Rect, Group`; sealed classes are
+  non-instantiable sum roots; `match` supports `Circle c => ...` type patterns,
+  `Type _` typed wildcards, and `other => ...` binding patterns; exhaustive
+  checking for sealed hierarchies, including nested sealed interfaces.
 - **Packaging:** `vela build` compiles a source tree or `vela.toml` project into
   a deterministic ZIP-based `.vpk` (manifest + bytecode artifact + embedded
   sources); `vela run app.vpk` executes packaged bytecode; `vela list app.vpk`
@@ -194,7 +200,8 @@ Void main() {
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
-`interface_inheritance`, and the `package_demo` multi-file project. See
+`interface_inheritance`, `sealed_match`, and the `package_demo` multi-file
+project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -270,6 +277,13 @@ error[R001]: division by zero
   non-null assertion (`R006`), nullable list elements/record components, and
   nullable-misuse diagnostics (`T036`/`T037`).
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
+- **Sealed types and patterns:** `sealed class`/`sealed interface` with optional
+  contextual `permits` lists, direct-subtype validation and same-package implicit
+  permits (`T038`), non-instantiable sealed classes, class/interface/record type
+  patterns (`Type name`, `Type _`), bare binding patterns, immutable per-arm
+  binding locals, runtime `IsInstance` class/interface tests, sealed hierarchy
+  exhaustiveness (including nested sealed interfaces), and pattern diagnostics
+  (`T031`/`T032`/`T033`).
 - **Packages/imports:** optional `package` declaration, single and wildcard
   `import`s, multi-file packages with same-package visibility, Java-like
   resolution precedence, package-qualified internal names, source roots and
@@ -290,15 +304,14 @@ error[R001]: division by zero
 
 ### Not implemented yet
 
-Sealed types, class/type/variable-binding patterns in `match`, interface
-default methods, type tests/casts, user-defined generics, a named `module`
-system beyond packages, top-level/package-private visibility, static members,
-secondary constructors, `super`, closures/first-class functions, `Map` and other
-collections, field-level flow narrowing/smart casts, `Result`/`?`, standard
-library modules, dependency resolution/repositories, formatter, test blocks,
-capability sandbox, LSP, and `vela mcp`. Reserved keywords such as `sealed`,
-`module`, `as`, `is`, and `type` produce a clear "reserved for a future version"
-error.
+Interface default methods, type tests/casts (`is`/`as`), user-defined
+generics, a named `module` system beyond packages, top-level/package-private
+visibility, static members, secondary constructors, `super`, closures/first-class
+functions, `Map` and other collections, field-level flow narrowing/smart casts,
+pattern guards, `Result`/`?`, standard library modules, dependency
+resolution/repositories, formatter, test blocks, capability sandbox, LSP, and
+`vela mcp`. Reserved keywords such as `module`, `as`, `is`, and `type` produce a
+clear "reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
@@ -325,9 +338,9 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces
   (including interface inheritance), virtual dispatch, field hiding,
-  constructors, enums, `match`, records, member visibility, and null safety
-  (done); sealed types, interface default methods, and richer patterns still to
-  come.
+  constructors, enums, `match` (including sealed types, class/interface type
+  patterns, and binding patterns), records, member visibility, and null safety
+  (done); interface default methods and pattern guards still to come.
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
   compilation, and classpath `.vpk` libraries (done); closures/first-class
   functions, `Result`/`?`, user-defined generics, standard library, and

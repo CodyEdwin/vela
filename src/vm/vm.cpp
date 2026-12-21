@@ -527,6 +527,57 @@ std::expected<void, RuntimeError> Vm::run() {
                 }
                 break;
             }
+            case OpCode::IsInstance: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in IsInstance");
+                }
+                const int target = instruction.a;
+                const int kind = instruction.b;
+                if (kind != 0 && kind != 1) {
+                    return invalid("invalid IsInstance target kind");
+                }
+                if (kind == 0 &&
+                    (target < 0 || static_cast<std::size_t>(target) >= program_.classes.size())) {
+                    return invalid("class index out of range in IsInstance");
+                }
+                if (kind == 1 &&
+                    (target < 0 || target >= program_.interface_count)) {
+                    return invalid("interface index out of range in IsInstance");
+                }
+                Value value = std::move(stack_.back());
+                stack_.pop_back();
+                InstanceObj* instance = as_instance(value);
+                if (instance == nullptr) {
+                    return invalid("IsInstance on a non-instance value");
+                }
+                if (instance->class_id < 0 ||
+                    static_cast<std::size_t>(instance->class_id) >= program_.classes.size()) {
+                    return invalid("instance class id out of range in IsInstance");
+                }
+                bool matched = false;
+                int current = instance->class_id;
+                std::size_t depth = 0;
+                while (current >= 0 &&
+                       static_cast<std::size_t>(current) < program_.classes.size() &&
+                       depth <= program_.classes.size()) {
+                    const ClassBytecode& klass =
+                        program_.classes[static_cast<std::size_t>(current)];
+                    if (kind == 0 && current == target) {
+                        matched = true;
+                        break;
+                    }
+                    if (kind == 1 &&
+                        std::find(klass.interface_ids.begin(), klass.interface_ids.end(), target) !=
+                            klass.interface_ids.end()) {
+                        matched = true;
+                        break;
+                    }
+                    current = klass.parent_index;
+                    ++depth;
+                }
+                stack_.push_back(Value{matched});
+                break;
+            }
             case OpCode::SetField: {
                 if (stack_.size() < 2) {
                     return invalid("stack underflow in SetField");

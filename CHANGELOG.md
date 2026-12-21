@@ -4,6 +4,37 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.11.0-dev: sealed types and match patterns
+
+### Added
+
+- **Sealed types:** `sealed class Expr [permits Num, Add] { ... }` and
+  `sealed interface Shape [extends ...] [permits Circle, Rect, Group] { ... }`.
+  `permits` is contextual (not a keyword) and accepts qualified type names.
+  Direct subtypes must be permitted; omitted `permits` implicitly permits direct
+  subtypes in the same package and rejects cross-package subtypes (`T038`).
+  Permitted interfaces of sealed interfaces must themselves be sealed; invalid,
+  duplicate, wrong-kind, or non-direct permits are `T038`. Sealed classes are
+  non-instantiable sum roots (`T038` on direct construction) while subclass
+  constructors still chain to the parent.
+- **Richer `match` patterns:** class/interface/record type patterns
+  (`Circle c`, `com.example.Circle c`, `Type _`), bare binding patterns
+  (`other => ...`) that capture the scrutinee, immutable per-arm binding locals
+  typed as the pattern/scrutinee type, and fully qualified enum patterns.
+  `match` scrutinees now include non-null class/interface/record types (`T031`
+  message updated). Type compatibility/unknown-type/unreachability checks are
+  `T032`; unsealed classes/interfaces require a catch-all or full-type pattern,
+  while sealed types are exhaustively checked recursively (including nested
+  sealed subinterfaces) with `T033` missing-subtype reporting.
+- **Runtime/bytecode:** new `IsInstance` opcode for class-hierarchy and flattened
+  interface-id runtime tests; HIR/bytecode classes carry transitive interface
+  ids and `interface_count`; `VELC` artifact format bumped to version 2 with the
+  new fields and validation. Malformed `IsInstance` bytecode is rejected as
+  `R090`.
+- New `examples/sealed_match.vela`, `tests/sealed_pattern_tests.cpp`, plus
+  cross-package sealed tests in `tests/packages_tests.cpp`. CLI version is now
+  `0.11.0-dev`.
+
 ## [Unreleased] — 0.10.0-dev: Java-style packages, imports, and .vpk packaging
 
 ### Added

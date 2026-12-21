@@ -157,7 +157,7 @@ struct MethodCallExpr final : Expr {
           name_span(name_span) {}
 };
 
-enum class PatternKind { Wildcard, IntLit, BoolLit, StringLit, EnumValue };
+enum class PatternKind { Wildcard, IntLit, BoolLit, StringLit, EnumValue, Type, Binding };
 
 struct Pattern {
     PatternKind kind = PatternKind::Wildcard;
@@ -167,6 +167,8 @@ struct Pattern {
     std::string string_value;
     std::string enum_name;
     std::string value_name;
+    std::string type_name;    // Type pattern: class/interface type
+    std::string binding_name; // Type/Binding pattern: bound local (or "_")
 };
 
 struct MatchArm {
@@ -360,6 +362,8 @@ struct ClassDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_sealed = false;
+    std::vector<InterfaceRef> permits;
     std::vector<ClassCtorParam> ctor_params;
     bool has_parent = false;
     std::string parent_name;
@@ -383,7 +387,9 @@ struct InterfaceDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_sealed = false;
     std::vector<InterfaceRef> parents;
+    std::vector<InterfaceRef> permits;
     std::vector<InterfaceMethodDecl> methods;
 };
 

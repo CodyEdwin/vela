@@ -144,7 +144,7 @@ inputs. The archive contains:
 
 ```
 Manifest-Version: 1.0
-Vela-Version: 0.10.0-dev
+Vela-Version: 0.11.0-dev
 Package-Name: com.example.app
 Package-Version: 1.2.3
 Main-Function: com.example.app.main
@@ -158,13 +158,15 @@ versions.
 
 The artifact is a little-endian binary file:
 
-- Magic `VELC`, version `u32` (currently `1`).
+- Magic `VELC`, version `u32` (currently `2`; version 1 artifacts are rejected as incompatible).
 - Functions: name, arity, local count, source file id, return type, constant pool,
   instruction stream (`opcode:u8, a:i32, b:i32, offset:u32`).
 - Classes: name, record flag, parent index, field count, constructor arity/index,
-  virtual method table.
+  transitive interface id list (used by runtime type tests), and virtual method
+  table.
 - Enums: name and ordered value names.
-- Virtual dispatch selector names and `main_index` (`-1` for libraries).
+- Virtual dispatch selector names, `interface_count`, and `main_index` (`-1` for
+  libraries).
 - Source snapshots: name and text for every `FileId`; they let `vela run app.vpk`
   render compile-style runtime diagnostics and stack traces without the original
   source tree.

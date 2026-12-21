@@ -71,6 +71,10 @@ private:
         const ClassDecl* decl = nullptr;
         const RecordDecl* record_decl = nullptr;
         bool is_record = false;
+        bool is_sealed = false;
+        std::vector<InterfaceRef> permits;
+        std::vector<int> permitted_class_indices;
+        std::vector<int> permitted_interface_indices;
         bool has_parent = false;
         std::string parent_name;
         Span parent_span;
@@ -104,7 +108,11 @@ private:
         std::string name;
         Span name_span;
         Span span;
+        bool is_sealed = false;
         std::vector<InterfaceRef> parents;
+        std::vector<InterfaceRef> permits;
+        std::vector<int> permitted_class_indices;
+        std::vector<int> permitted_interface_indices;
         std::vector<int> parent_indices;
         std::vector<MethodInfo> methods; // own methods plus flattened inherited methods
         std::unordered_map<std::string, int> method_index;
@@ -129,6 +137,7 @@ private:
     void register_record_members(const RecordDecl& decl, int class_index);
     void finalize_interfaces();
     void finalize_class_hierarchy();
+    void finalize_sealed_types();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
     HirFunction check_method_function(const FunctionInfo& info);
@@ -164,6 +173,12 @@ private:
     bool class_implements_interface(const std::string& class_name,
                                     const std::string& interface_name) const;
     bool is_assignable(const Type& from, const Type& to) const;
+    bool is_sealed_type(const Type& type) const;
+    bool pattern_type_covers(const Type& candidate, const std::vector<Type>& patterns) const;
+    bool sealed_type_covered(const Type& type, const std::vector<Type>& patterns,
+                             int depth = 0) const;
+    void collect_missing_subtypes(const Type& type, const std::vector<Type>& patterns,
+                                  std::vector<std::string>& missing, int depth = 0) const;
 
     std::optional<Type> resolve_type(const TypeRef& ref, bool allow_void);
     int declare_local(const std::string& name, Type type, bool is_mutable, Span span);

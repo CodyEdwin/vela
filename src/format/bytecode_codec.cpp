@@ -10,7 +10,7 @@ namespace vela {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 1;
+constexpr std::uint32_t kVersion = 2;
 constexpr unsigned char kMagic[4] = {'V', 'E', 'L', 'C'};
 constexpr std::uint32_t kMaxItems = 10000000U;
 constexpr int kMaxTypeDepth = 64;
@@ -285,6 +285,10 @@ bool encode_artifact(const CompiledArtifact& artifact, std::string& out, std::st
         put_i32(out, klass.field_count);
         put_i32(out, klass.ctor_arity);
         put_i32(out, klass.ctor_function_index);
+        put_u32(out, static_cast<std::uint32_t>(klass.interface_ids.size()));
+        for (int interface_id : klass.interface_ids) {
+            put_i32(out, interface_id);
+        }
         put_u32(out, static_cast<std::uint32_t>(klass.method_table.size()));
         for (int entry : klass.method_table) {
             put_i32(out, entry);
@@ -304,6 +308,7 @@ bool encode_artifact(const CompiledArtifact& artifact, std::string& out, std::st
     for (const std::string& selector : program.selectors) {
         put_string(out, selector);
     }
+    put_i32(out, program.interface_count);
     put_i32(out, program.main_index);
 
     put_u32(out, static_cast<std::uint32_t>(artifact.sources.size()));
@@ -365,7 +370,7 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
             if (!body.ok()) {
                 break;
             }
-            if (op > static_cast<std::uint8_t>(OpCode::AssertNonNull)) {
+            if (op > static_cast<std::uint8_t>(OpCode::IsInstance)) {
                 body.fail("invalid opcode in bytecode");
                 break;
             }
@@ -388,6 +393,11 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
         klass.field_count = body.i32();
         klass.ctor_arity = body.i32();
         klass.ctor_function_index = body.i32();
+        const std::uint32_t interface_count = body.count(4);
+        klass.interface_ids.reserve(interface_count);
+        for (std::uint32_t j = 0; j < interface_count && body.ok(); ++j) {
+            klass.interface_ids.push_back(body.i32());
+        }
         const std::uint32_t table_size = body.count(4);
         klass.method_table.reserve(table_size);
         for (std::uint32_t m = 0; m < table_size && body.ok(); ++m) {
@@ -414,6 +424,11 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
     for (std::uint32_t i = 0; i < selector_count && body.ok(); ++i) {
         program.selectors.push_back(body.str());
     }
+    program.interface_count = body.i32();
+    if (program.interface_count < 0 ||
+        static_cast<std::uint32_t>(program.interface_count) > kMaxItems) {
+        body.fail("invalid interface count in bytecode");
+    }
     program.main_index = body.i32();
 
     const std::uint32_t source_count = body.count(1);
@@ -425,6 +440,19 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
         artifact.sources.push_back(std::move(source));
     }
 
+    if (body.ok()) {
+        for (const ClassBytecode& klass : program.classes) {
+            for (int interface_id : klass.interface_ids) {
+                if (interface_id < 0 || interface_id >= program.interface_count) {
+                    body.fail("class interface id out of range in bytecode");
+                    break;
+                }
+            }
+            if (!body.ok()) {
+                break;
+            }
+        }
+    }
     if (!body.ok()) {
         error = body.error();
         return std::nullopt;

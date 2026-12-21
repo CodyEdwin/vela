@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <string_view>
 #include <utility>
 
@@ -81,6 +82,11 @@ const char* printable_types() {
     return "Int, Bool, String, List, Enum, or Record";
 }
 
+std::string package_of(const std::string& qualified_name) {
+    const std::size_t dot = qualified_name.rfind('.');
+    return dot == std::string::npos ? std::string{} : qualified_name.substr(0, dot);
+}
+
 } // namespace
 
 TypeChecker::TypeChecker(const SourceManager& sources, DiagnosticBag& diagnostics)
@@ -134,6 +140,7 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     }
     finalize_interfaces();
     finalize_class_hierarchy();
+    finalize_sealed_types();
     check_program_main(require_main);
 
     HirProgram hir;
@@ -164,8 +171,14 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
         for (const MethodInfo& method : cls.methods) {
             class_info.methods.emplace_back(method.name, method.function_index);
         }
+        for (std::size_t j = 0; j < interfaces_.size(); ++j) {
+            if (class_implements_interface(cls.name, interfaces_[j].name)) {
+                class_info.interface_ids.push_back(static_cast<int>(j));
+            }
+        }
         hir.classes.push_back(std::move(class_info));
     }
+    hir.interface_count = static_cast<int>(interfaces_.size());
     for (const InterfaceInfo& iface : interfaces_) {
         for (const MethodInfo& method : iface.methods) {
             hir.interface_methods.push_back(method.name);
@@ -245,6 +258,8 @@ void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
     info.name = decl.name;
     info.name_span = decl.name_span;
     info.span = decl.span;
+    info.is_sealed = decl.is_sealed;
+    info.permits = decl.permits;
     info.parents = decl.parents;
 
     const int index = static_cast<int>(interfaces_.size());
@@ -333,6 +348,8 @@ void TypeChecker::register_class_shell(const ClassDecl& decl) {
     info.name_span = decl.name_span;
     info.span = decl.span;
     info.decl = &decl;
+    info.is_sealed = decl.is_sealed;
+    info.permits = decl.permits;
 
     const int index = static_cast<int>(classes_.size());
     bool conflict = false;
@@ -887,6 +904,347 @@ void TypeChecker::finalize_class_hierarchy() {
                             iface->name + "." + required.name + "'");
                 }
             }
+        }
+    }
+}
+
+void TypeChecker::finalize_sealed_types() {
+    const int class_count = static_cast<int>(classes_.size());
+    const int interface_count = static_cast<int>(interfaces_.size());
+
+    for (int i = 0; i < class_count; ++i) {
+        ClassInfo& cls = classes_[static_cast<std::size_t>(i)];
+        if (!cls.is_sealed) {
+            continue;
+        }
+        cls.permitted_class_indices.clear();
+        cls.permitted_interface_indices.clear();
+
+        std::vector<int> direct_classes;
+        for (int c = 0; c < class_count; ++c) {
+            if (classes_[static_cast<std::size_t>(c)].parent_index == i) {
+                direct_classes.push_back(c);
+            }
+        }
+
+        if (!cls.permits.empty()) {
+            std::unordered_set<std::string> seen_permits;
+            for (const InterfaceRef& permit : cls.permits) {
+                if (!seen_permits.insert(permit.name).second) {
+                    diagnostics_.error("T038", permit.span,
+                                       "duplicate permitted type '" + permit.name + "' in sealed class '" +
+                                           cls.name + "'");
+                    continue;
+                }
+                const auto class_found = class_index_.find(permit.name);
+                if (class_found == class_index_.end()) {
+                    if (interface_index_.find(permit.name) != interface_index_.end()) {
+                        diagnostics_.error("T038", permit.span,
+                                           "sealed class '" + cls.name + "' cannot permit interface '" +
+                                               permit.name + "'");
+                    } else if (enum_index_.find(permit.name) != enum_index_.end()) {
+                        diagnostics_.error("T038", permit.span,
+                                           "sealed class '" + cls.name + "' cannot permit enum '" +
+                                               permit.name + "'");
+                    } else {
+                        diagnostics_.error("T038", permit.span,
+                                           "unknown permitted type '" + permit.name +
+                                               "' in sealed class '" + cls.name + "'");
+                    }
+                    continue;
+                }
+                const int sub = class_found->second;
+                if (classes_[static_cast<std::size_t>(sub)].parent_index != i) {
+                    diagnostics_.error("T038", permit.span,
+                                       "'" + permit.name + "' does not directly extend sealed class '" +
+                                           cls.name + "'");
+                    continue;
+                }
+                cls.permitted_class_indices.push_back(sub);
+            }
+            for (int sub : direct_classes) {
+                if (std::find(cls.permitted_class_indices.begin(), cls.permitted_class_indices.end(),
+                              sub) == cls.permitted_class_indices.end()) {
+                    diagnostics_.error(
+                        "T038", classes_[static_cast<std::size_t>(sub)].name_span,
+                        "class '" + classes_[static_cast<std::size_t>(sub)].name +
+                            "' extends sealed class '" + cls.name +
+                            "' but is not permitted; add it to 'permits'");
+                }
+            }
+        } else {
+            const std::string sealed_package = package_of(cls.name);
+            for (int sub : direct_classes) {
+                const ClassInfo& sub_info = classes_[static_cast<std::size_t>(sub)];
+                if (package_of(sub_info.name) == sealed_package) {
+                    cls.permitted_class_indices.push_back(sub);
+                } else {
+                    diagnostics_.error(
+                        "T038", sub_info.name_span,
+                        "class '" + sub_info.name + "' extends sealed class '" + cls.name +
+                            "' from another package; list it in 'permits'");
+                }
+            }
+        }
+    }
+
+    for (int i = 0; i < interface_count; ++i) {
+        InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(i)];
+        if (!iface.is_sealed) {
+            continue;
+        }
+        iface.permitted_class_indices.clear();
+        iface.permitted_interface_indices.clear();
+
+        std::vector<int> direct_classes;
+        for (int c = 0; c < class_count; ++c) {
+            const ClassInfo& candidate = classes_[static_cast<std::size_t>(c)];
+            if (std::find(candidate.implements.begin(), candidate.implements.end(), iface.name) !=
+                candidate.implements.end()) {
+                direct_classes.push_back(c);
+            }
+        }
+        std::vector<int> direct_interfaces;
+        for (int j = 0; j < interface_count; ++j) {
+            const InterfaceInfo& candidate = interfaces_[static_cast<std::size_t>(j)];
+            if (std::find(candidate.parent_indices.begin(), candidate.parent_indices.end(), i) !=
+                candidate.parent_indices.end()) {
+                direct_interfaces.push_back(j);
+            }
+        }
+
+        if (!iface.permits.empty()) {
+            std::unordered_set<std::string> seen_permits;
+            for (const InterfaceRef& permit : iface.permits) {
+                if (!seen_permits.insert(permit.name).second) {
+                    diagnostics_.error("T038", permit.span,
+                                       "duplicate permitted type '" + permit.name +
+                                           "' in sealed interface '" + iface.name + "'");
+                    continue;
+                }
+                const auto class_found = class_index_.find(permit.name);
+                if (class_found != class_index_.end()) {
+                    const int sub = class_found->second;
+                    const ClassInfo& sub_info = classes_[static_cast<std::size_t>(sub)];
+                    const bool direct =
+                        !sub_info.is_record &&
+                        std::find(sub_info.implements.begin(), sub_info.implements.end(),
+                                  iface.name) != sub_info.implements.end();
+                    if (!direct) {
+                        diagnostics_.error(
+                            "T038", permit.span,
+                            "'" + permit.name + "' does not directly implement sealed interface '" +
+                                iface.name + "'");
+                    } else {
+                        iface.permitted_class_indices.push_back(sub);
+                    }
+                    continue;
+                }
+                const auto interface_found = interface_index_.find(permit.name);
+                if (interface_found != interface_index_.end()) {
+                    const int sub = interface_found->second;
+                    const InterfaceInfo& sub_info = interfaces_[static_cast<std::size_t>(sub)];
+                    if (std::find(sub_info.parent_indices.begin(), sub_info.parent_indices.end(), i) ==
+                        sub_info.parent_indices.end()) {
+                        diagnostics_.error(
+                            "T038", permit.span,
+                            "'" + permit.name + "' does not directly extend sealed interface '" +
+                                iface.name + "'");
+                    } else {
+                        if (!sub_info.is_sealed) {
+                            diagnostics_.error(
+                                "T038", permit.span,
+                                "permitted interface '" + permit.name + "' of sealed interface '" +
+                                    iface.name + "' must also be sealed");
+                        }
+                        iface.permitted_interface_indices.push_back(sub);
+                    }
+                    continue;
+                }
+                if (enum_index_.find(permit.name) != enum_index_.end()) {
+                    diagnostics_.error("T038", permit.span,
+                                       "sealed interface '" + iface.name + "' cannot permit enum '" +
+                                           permit.name + "'");
+                } else {
+                    diagnostics_.error("T038", permit.span,
+                                       "unknown permitted type '" + permit.name +
+                                           "' in sealed interface '" + iface.name + "'");
+                }
+            }
+            for (int sub : direct_classes) {
+                if (std::find(iface.permitted_class_indices.begin(),
+                              iface.permitted_class_indices.end(), sub) ==
+                    iface.permitted_class_indices.end()) {
+                    diagnostics_.error(
+                        "T038", classes_[static_cast<std::size_t>(sub)].name_span,
+                        "class '" + classes_[static_cast<std::size_t>(sub)].name +
+                            "' implements sealed interface '" + iface.name +
+                            "' but is not permitted; add it to 'permits'");
+                }
+            }
+            for (int sub : direct_interfaces) {
+                if (std::find(iface.permitted_interface_indices.begin(),
+                              iface.permitted_interface_indices.end(), sub) ==
+                    iface.permitted_interface_indices.end()) {
+                    diagnostics_.error(
+                        "T038", interfaces_[static_cast<std::size_t>(sub)].name_span,
+                        "interface '" + interfaces_[static_cast<std::size_t>(sub)].name +
+                            "' extends sealed interface '" + iface.name +
+                            "' but is not permitted; add it to 'permits'");
+                }
+            }
+        } else {
+            const std::string sealed_package = package_of(iface.name);
+            for (int sub : direct_classes) {
+                const ClassInfo& sub_info = classes_[static_cast<std::size_t>(sub)];
+                if (package_of(sub_info.name) == sealed_package) {
+                    iface.permitted_class_indices.push_back(sub);
+                } else {
+                    diagnostics_.error(
+                        "T038", sub_info.name_span,
+                        "class '" + sub_info.name + "' implements sealed interface '" + iface.name +
+                            "' from another package; list it in 'permits'");
+                }
+            }
+            for (int sub : direct_interfaces) {
+                const InterfaceInfo& sub_info = interfaces_[static_cast<std::size_t>(sub)];
+                if (package_of(sub_info.name) == sealed_package) {
+                    if (!sub_info.is_sealed) {
+                        diagnostics_.error(
+                            "T038", sub_info.name_span,
+                            "permitted interface '" + sub_info.name + "' of sealed interface '" +
+                                iface.name + "' must also be sealed");
+                    } else {
+                        iface.permitted_interface_indices.push_back(sub);
+                    }
+                } else {
+                    diagnostics_.error(
+                        "T038", sub_info.name_span,
+                        "interface '" + sub_info.name + "' extends sealed interface '" + iface.name +
+                            "' from another package; list it in 'permits'");
+                }
+            }
+        }
+    }
+}
+
+bool TypeChecker::is_sealed_type(const Type& type) const {
+    if (type.is_class()) {
+        const auto found = class_index_.find(type.class_name);
+        if (found == class_index_.end()) {
+            return false;
+        }
+        return classes_[static_cast<std::size_t>(found->second)].is_sealed;
+    }
+    if (type.is_interface()) {
+        const auto found = interface_index_.find(type.class_name);
+        if (found == interface_index_.end()) {
+            return false;
+        }
+        return interfaces_[static_cast<std::size_t>(found->second)].is_sealed;
+    }
+    return false;
+}
+
+bool TypeChecker::pattern_type_covers(const Type& candidate,
+                                      const std::vector<Type>& patterns) const {
+    for (const Type& pattern : patterns) {
+        if (is_assignable(candidate, pattern)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TypeChecker::sealed_type_covered(const Type& type, const std::vector<Type>& patterns,
+                                      int depth) const {
+    if (depth > 64) {
+        return false;
+    }
+    if (pattern_type_covers(type, patterns)) {
+        return true;
+    }
+    if (type.is_class()) {
+        const auto found = class_index_.find(type.class_name);
+        if (found == class_index_.end()) {
+            return false;
+        }
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(found->second)];
+        if (!cls.is_sealed) {
+            return false;
+        }
+        for (int sub : cls.permitted_class_indices) {
+            if (!sealed_type_covered(class_type_of(classes_[static_cast<std::size_t>(sub)]),
+                                     patterns, depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (type.is_interface()) {
+        const auto found = interface_index_.find(type.class_name);
+        if (found == interface_index_.end()) {
+            return false;
+        }
+        const InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(found->second)];
+        if (!iface.is_sealed) {
+            return false;
+        }
+        for (int sub : iface.permitted_class_indices) {
+            if (!sealed_type_covered(class_type_of(classes_[static_cast<std::size_t>(sub)]),
+                                     patterns, depth + 1)) {
+                return false;
+            }
+        }
+        for (int sub : iface.permitted_interface_indices) {
+            if (!sealed_type_covered(
+                    Type::interface_type(interfaces_[static_cast<std::size_t>(sub)].name), patterns,
+                    depth + 1)) {
+                return false;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+void TypeChecker::collect_missing_subtypes(const Type& type, const std::vector<Type>& patterns,
+                                           std::vector<std::string>& missing, int depth) const {
+    if (depth > 64) {
+        return;
+    }
+    const auto add_missing = [&](const Type& subtype) {
+        if (pattern_type_covers(subtype, patterns)) {
+            return;
+        }
+        if (is_sealed_type(subtype)) {
+            std::vector<std::string> nested;
+            collect_missing_subtypes(subtype, patterns, nested, depth + 1);
+            missing.insert(missing.end(), nested.begin(), nested.end());
+        } else {
+            missing.push_back(subtype.name());
+        }
+    };
+    if (type.is_class()) {
+        const auto found = class_index_.find(type.class_name);
+        if (found == class_index_.end()) {
+            return;
+        }
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(found->second)];
+        for (int sub : cls.permitted_class_indices) {
+            add_missing(class_type_of(classes_[static_cast<std::size_t>(sub)]));
+        }
+    } else if (type.is_interface()) {
+        const auto found = interface_index_.find(type.class_name);
+        if (found == interface_index_.end()) {
+            return;
+        }
+        const InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(found->second)];
+        for (int sub : iface.permitted_class_indices) {
+            add_missing(class_type_of(classes_[static_cast<std::size_t>(sub)]));
+        }
+        for (int sub : iface.permitted_interface_indices) {
+            add_missing(Type::interface_type(interfaces_[static_cast<std::size_t>(sub)].name));
         }
     }
 }
@@ -2489,10 +2847,12 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
         } else if (scrutinee_type.is_enum()) {
             enum_info = find_enum(scrutinee_type.class_name);
             matchable = enum_info != nullptr;
+        } else if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
+            matchable = true;
         } else {
             diagnostics_.error("T031", match.scrutinee->span,
                                "cannot match on a value of type " + scrutinee_type.name() +
-                                   " (matchable: Int, Bool, String, enum)");
+                                   " (matchable: Int, Bool, String, enum, class, interface)");
         }
     }
 
@@ -2502,6 +2862,8 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
     bool covered_true = false;
     bool covered_false = false;
     bool wildcard_seen = false;
+    bool coverage_complete = false;
+    std::vector<Type> seen_type_patterns;
 
     const bool expected_known = expected.is_valid() && !expected.is_error();
     bool result_known = false;
@@ -2512,10 +2874,11 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
     arms.reserve(match.arms.size());
 
     for (const MatchArm& arm : match.arms) {
+        push_scope();
         const Pattern& pattern = arm.pattern;
         HirPattern hir_pattern;
         hir_pattern.span = pattern.span;
-        bool unreachable = false;
+        bool unreachable = wildcard_seen || coverage_complete;
 
         switch (pattern.kind) {
             case PatternKind::Wildcard:
@@ -2532,7 +2895,21 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     unreachable = true;
                 }
                 wildcard_seen = true;
+                coverage_complete = true;
                 break;
+            case PatternKind::Binding: {
+                hir_pattern.kind = HirPattern::Kind::Binding;
+                if (!pattern.binding_name.empty() && pattern.binding_name != "_") {
+                    const Type binding_type =
+                        matchable ? scrutinee_type : Type::error();
+                    const int slot = declare_local(pattern.binding_name, binding_type, false,
+                                                   pattern.span);
+                    hir_pattern.binding_slot = slot;
+                }
+                wildcard_seen = true;
+                coverage_complete = true;
+                break;
+            }
             case PatternKind::IntLit:
                 hir_pattern.kind = HirPattern::Kind::IntLit;
                 hir_pattern.int_value = pattern.int_value;
@@ -2611,6 +2988,69 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                 }
                 break;
             }
+            case PatternKind::Type: {
+                hir_pattern.kind = HirPattern::Kind::Type;
+                const ClassInfo* target_class = find_class(pattern.type_name);
+                const InterfaceInfo* target_iface = find_interface(pattern.type_name);
+                Type pattern_type = Type::error();
+                bool resolved = false;
+                bool compatible = false;
+                if (target_class != nullptr) {
+                    pattern_type = class_type_of(*target_class);
+                    const auto found = class_index_.find(pattern.type_name);
+                    hir_pattern.target_index =
+                        found != class_index_.end() ? found->second : -1;
+                    hir_pattern.is_interface = false;
+                    resolved = true;
+                } else if (target_iface != nullptr) {
+                    pattern_type = Type::interface_type(target_iface->name);
+                    const auto found = interface_index_.find(pattern.type_name);
+                    hir_pattern.target_index =
+                        found != interface_index_.end() ? found->second : -1;
+                    hir_pattern.is_interface = true;
+                    resolved = true;
+                } else if (is_builtin_type_name(pattern.type_name) ||
+                           enum_index_.find(pattern.type_name) != enum_index_.end()) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "match pattern type '" + pattern.type_name +
+                                           "' must be a class or interface type");
+                } else {
+                    diagnostics_.error("T032", pattern.span,
+                                       "unknown type '" + pattern.type_name + "' in match pattern");
+                }
+                if (resolved) {
+                    if (matchable) {
+                        if (!is_assignable(pattern_type, scrutinee_type)) {
+                            diagnostics_.error("T032", pattern.span,
+                                               "match pattern of type " + pattern_type.name() +
+                                                   " does not match scrutinee type " +
+                                                   scrutinee_type.name());
+                        } else {
+                            for (const Type& previous : seen_type_patterns) {
+                                if (is_assignable(pattern_type, previous)) {
+                                    unreachable = true;
+                                    break;
+                                }
+                            }
+                            seen_type_patterns.push_back(pattern_type);
+                            if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
+                                if (sealed_type_covered(scrutinee_type, seen_type_patterns)) {
+                                    coverage_complete = true;
+                                }
+                            }
+                            compatible = true;
+                        }
+                    }
+                }
+                if (!pattern.binding_name.empty() && pattern.binding_name != "_") {
+                    const Type binding_type =
+                        resolved && compatible ? pattern_type : (resolved ? pattern_type : Type::error());
+                    const int slot = declare_local(pattern.binding_name, binding_type, false,
+                                                   pattern.span);
+                    hir_pattern.binding_slot = slot;
+                }
+                break;
+            }
         }
 
         if (unreachable) {
@@ -2642,6 +3082,7 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                                "match arm type mismatch: expected " + result_type.name() +
                                    ", found " + value->type.name());
         }
+        pop_scope();
 
         HirMatchArm hir_arm;
         hir_arm.pattern = std::move(hir_pattern);
@@ -2679,6 +3120,29 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     diagnostics_.error("T033", match.span,
                                        "non-exhaustive match on '" + enum_info->name + "': missing " +
                                            missing);
+                }
+            }
+        } else if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
+            if (!wildcard_seen && !coverage_complete) {
+                if (is_sealed_type(scrutinee_type)) {
+                    std::vector<std::string> missing_list;
+                    collect_missing_subtypes(scrutinee_type, seen_type_patterns, missing_list);
+                    if (!missing_list.empty()) {
+                        std::string missing;
+                        for (const std::string& name : missing_list) {
+                            if (!missing.empty()) {
+                                missing += ", ";
+                            }
+                            missing += name;
+                        }
+                        diagnostics_.error("T033", match.span,
+                                           "non-exhaustive match on sealed type '" +
+                                               scrutinee_type.name() + "': missing " + missing);
+                    }
+                } else {
+                    diagnostics_.error("T033", match.span,
+                                       "non-exhaustive match on " + scrutinee_type.name() +
+                                           ": add a wildcard '_' arm");
                 }
             }
         } else if (!wildcard_seen) {
@@ -2886,6 +3350,13 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
         const auto class_it = class_index_.find(call.callee);
         if (class_it != class_index_.end()) {
             const ClassInfo& cls = classes_[static_cast<std::size_t>(class_it->second)];
+            if (cls.is_sealed) {
+                diagnostics_.error("T038", call.span,
+                                   "sealed class '" + cls.name +
+                                       "' cannot be instantiated directly; extend it or construct a "
+                                       "permitted subclass");
+                return std::make_unique<HirErrorExpr>(call.span);
+            }
             auto constructor_args = std::vector<HirExprPtr>{};
             constructor_args.reserve(call.args.size());
             for (std::size_t i = 0; i < call.args.size(); ++i) {

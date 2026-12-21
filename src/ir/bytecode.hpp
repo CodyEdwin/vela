@@ -47,7 +47,8 @@ enum class OpCode : std::uint8_t {
     NewObject,   // a = class index, b = constructor argument count; pushes new instance
     GetField,    // a = field index; pops receiver, pushes field value
     SetField,    // a = field index; pops value then receiver
-    AssertNonNull // peeks top of stack; R006 if it is null
+    AssertNonNull, // peeks top of stack; R006 if it is null
+    IsInstance   // pops value, pushes Bool; a = class/interface id, b = 0 class / 1 interface
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -118,6 +119,8 @@ inline const char* opcode_name(OpCode op) {
             return "SetField";
         case OpCode::AssertNonNull:
             return "AssertNonNull";
+        case OpCode::IsInstance:
+            return "IsInstance";
     }
     return "?";
 }
@@ -146,6 +149,7 @@ struct ClassBytecode {
     int field_count = 0;
     int ctor_arity = 0;
     int ctor_function_index = -1;
+    std::vector<int> interface_ids; // all interfaces implemented transitively
     // Indexed by selector id; -1 when this class does not define that method.
     // Inherited methods are found by walking parent_index in the VM.
     std::vector<int> method_table;
@@ -161,6 +165,7 @@ struct BytecodeProgram {
     std::vector<ClassBytecode> classes;
     std::vector<EnumBytecode> enums;
     std::vector<std::string> selectors; // virtual method names, indexed by selector id
+    int interface_count = 0;
     int main_index = -1;
 };
 

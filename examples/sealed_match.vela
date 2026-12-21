@@ -1,0 +1,58 @@
+sealed class Expr permits Num, Add {
+}
+
+class Num(final Int value) extends Expr {
+}
+
+class Add(final Expr left, final Expr right) extends Expr {
+}
+
+Int eval(Expr expr) {
+    return match (expr) {
+        Add a => eval(a.left) + eval(a.right),
+        Num n => n.value,
+    };
+}
+
+sealed interface Shape permits Circle, Rect, Group {
+    String label();
+}
+
+sealed interface Group extends Shape permits PairGroup {
+}
+
+class Circle(final Int radius) implements Shape {
+    String label() { return "circle"; }
+}
+
+class Rect(final Int width, final Int height) implements Shape {
+    String label() { return "rect"; }
+}
+
+class PairGroup(final Shape left, final Shape right) implements Group {
+    String label() { return "group"; }
+}
+
+String describe(Shape shape) {
+    return match (shape) {
+        Circle c => "circle({c.radius})",
+        Rect r => "rect({r.width}x{r.height})",
+        PairGroup p => "pair({describe(p.left)},{describe(p.right)})",
+    };
+}
+
+String classify(Int n) {
+    return match (n) {
+        0 => "zero",
+        other => "other({other})",
+    };
+}
+
+Void main() {
+    Expr expr = Add(Num(2), Add(Num(3), Num(4)));
+    println(eval(expr));
+
+    Shape shape = PairGroup(Circle(5), Rect(2, 3));
+    println(describe(shape));
+    println("{shape.label()} {classify(0)} {classify(9)}");
+}

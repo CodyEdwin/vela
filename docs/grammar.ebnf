@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.10 (M3/M4 in progress)
+(* Vela grammar — Draft 0.11 (M3/M4 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -15,9 +15,10 @@ function_decl    = type IDENT "(" [ param_list ] ")" block ;
 param_list       = param { "," param } ;
 param            = type IDENT ;
 
-class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ]
+class_decl       = [ "sealed" ] "class" IDENT [ "(" [ ctor_param_list ] ")" ]
                    [ "extends" qualified_name [ "(" [ arg_list ] ")" ] ]
                    [ "implements" qualified_name { "," qualified_name } ]
+                   [ "permits" qualified_name { "," qualified_name } ]
                    "{" { NEWLINE | ";" | field_decl | method_decl } "}" ;
 ctor_param_list  = ctor_param { "," ctor_param } ;
 visibility       = "public" | "private" ;
@@ -25,7 +26,9 @@ ctor_param       = [ visibility ] [ "final" ] type IDENT ;
 field_decl       = [ visibility ] [ "final" ] type IDENT "=" expression ";" ;
 method_decl      = [ visibility ] type IDENT "(" [ param_list ] ")" block ;
 
-interface_decl   = "interface" IDENT [ "extends" qualified_name { "," qualified_name } ]
+interface_decl   = [ "sealed" ] "interface" IDENT
+                   [ "extends" qualified_name { "," qualified_name } ]
+                   [ "permits" qualified_name { "," qualified_name } ]
                    "{" { NEWLINE | ";" | interface_method } "}" ;
 interface_method = [ visibility ] type IDENT "(" [ param_list ] ")" ";" ;   (* private rejected by sema *)
 
@@ -107,7 +110,9 @@ pattern          = "_"
                  | STRING
                  | "true"
                  | "false"
-                 | IDENT "." IDENT ;   (* enum type . value *)
+                 | qualified_name [ IDENT | "_" ]   (* enum value if no binding and dotted;
+                                                      type pattern if followed by binding *)
+                 | IDENT ;                          (* binding pattern *)
 
 list_elements    = expression { "," expression } [ "," ] ;
 arg_list         = expression { "," expression } [ "," ] ;
@@ -127,8 +132,10 @@ NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normal
 
 (* Keywords — implemented in this draft:
      break class continue else enum extends false final for if implements import
-     in interface match null package private public record return this true while
-   (`public`/`private` are member visibility modifiers; at top level they are P001.)
+     in interface match null package private public record return sealed this
+     true while
+   (`public`/`private` are member visibility modifiers; at top level they are P001.
+    `sealed` modifies class/interface declarations; `permits` is contextual.)
    Reserved for future milestones (P007 in declaration/statement position):
-     as is module sealed type
+     as is module type
    `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)

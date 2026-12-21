@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.10.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.11.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §10. Do not
@@ -134,10 +134,15 @@ members can be `private` or `public` (default public; private methods bind
 directly and are not inherited). Null safety: `T?`, `null`, `x == null`/
 `x != null` flow-narrow locals through `if`/guard returns/`&&`/`||`/`while`,
 and `x!` unwraps with runtime `R006` on null. Interfaces can extend multiple
-interfaces. Packages/imports follow Java-style rules; `vela build` packages a
-project into a `.vpk` archive and `.vpk` files can be used as classpath
-libraries. No interface default methods yet. Diagnostics are documented in
-`docs/diagnostics.md`; packaging is documented in `docs/packaging.md`.
+interfaces. Sealed classes/interfaces (`sealed class Expr permits Num, Add`)
+form closed hierarchies; sealed classes cannot be instantiated directly, direct
+subtypes must be permitted (`T038`), and `match` supports class/interface/record
+type patterns (`Circle c`), typed wildcards (`Circle _`), and binding patterns
+(`other`), with exhaustive checking over sealed hierarchies. Packages/imports
+follow Java-style rules; `vela build` packages a project into a `.vpk` archive
+and `.vpk` files can be used as classpath libraries. No interface default
+methods yet. Diagnostics are documented in `docs/diagnostics.md`; packaging is
+documented in `docs/packaging.md`.
 
 ## History
 
@@ -151,3 +156,4 @@ libraries. No interface default methods yet. Diagnostics are documented in
 - **0.8.0-dev** — Nullable reference types (`T?`), `null`, `!`, local flow narrowing, `R006`/`T036`/`T037`.
 - **0.9.0-dev** — Interface inheritance (`interface I extends A, B`) with flattened method sets.
 - **0.10.0-dev** — Java-style `package`/`import`, multi-file packages, `-cp` source roots/vpk libraries, `vela.toml`, `.vpk` ZIP packaging, `VELC` bytecode codec, `vela build`/`list`, vpk run/check.
+- **0.11.0-dev** — Sealed classes/interfaces with `permits`, non-instantiable sum roots, class/interface/record type patterns, typed wildcards, binding patterns, nested sealed exhaustiveness, runtime `IsInstance`, `T038`, `VELC` v2.

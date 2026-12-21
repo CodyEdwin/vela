@@ -287,6 +287,14 @@ set -e
 grep -q '"code":"R001"' "$TMP/divj.err" || fail "run --json missing R001 on stderr"
 echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr"
 
+sealed_expected=$(cat <<'EOF'
+9
+pair(circle(5),rect(2x3))
+group zero other(9)
+EOF
+)
+check_output "$ROOT/examples/sealed_match.vela" "$sealed_expected"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -364,7 +372,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.10\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.11\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

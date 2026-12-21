@@ -149,13 +149,14 @@ if any `P` error occurred.
 | `T028` | Class does not implement an interface method (including inherited interface methods) with the required signature | `class 'Missing' does not implement method 'name' required by interface 'Shape'` |
 | `T029` | Invalid `extends` clause (unknown parent, class/interface mismatch, self-extension, duplicate parent, cycle) | `unknown parent class 'Nope'` / `unknown parent interface 'Nope'` / `interface 'Self' cannot extend itself` / `cyclic interface inheritance involving 'A'` |
 | `T030` | Method override or interface method redeclaration/merge has an incompatible signature | `method 'B.f' overrides 'A.f' with an incompatible signature` / `interface method 'C.same' conflicts with inherited method from 'B' with an incompatible signature` |
-| `T031` | `match` scrutinee is not matchable (only `Int`, `Bool`, `String`, enum) | `cannot match on a value of type P (matchable: Int, Bool, String, enum)` |
-| `T032` | Invalid, mismatched, unknown, or unreachable `match` pattern | `unreachable match arm` / `unknown enum 'Nope' in match pattern` / `match pattern of type Int does not match scrutinee type Color` |
-| `T033` | Non-exhaustive `match` | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Int: add a wildcard '_' arm` |
+| `T031` | `match` scrutinee is not matchable (only `Int`, `Bool`, `String`, enum, non-null class/interface) | `cannot match on a value of type List<Int> (matchable: Int, Bool, String, enum, class, interface)` |
+| `T032` | Invalid, mismatched, unknown, or unreachable `match` pattern (literals, enum constants, class/interface type patterns, bindings) | `unreachable match arm` / `unknown type 'Nope' in match pattern` / `match pattern of type Int does not match scrutinee type Color` / `match pattern type 'Int' must be a class or interface type` |
+| `T033` | Non-exhaustive `match` (literals, enums, unsealed classes, sealed hierarchies) | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Base: add a wildcard '_' arm` / `non-exhaustive match on sealed type 'S': missing B` |
 | `T034` | Access to a `private` field or method from outside its declaring class | `field 'balance' of class 'Account' is private` / `method 'Account.log' is private` |
 | `T035` | Invalid visibility declaration or override | `interface method 'Named.hidden' cannot be private` / `method 'Bad.name' cannot reduce visibility of inherited method 'Account.name'` |
 | `T036` | `?` applied to a type that cannot be nullable | `type 'Int?' is invalid: only String, List, class, interface, enum, and record types can be nullable` |
 | `T037` | Nullable value used without a null check, or invalid non-null assertion | `cannot access field 'name' on nullable type User?; check for null or use '!'` / `cannot index a nullable value of type List<Int>?; check for null or use '!'` / `cannot apply '!' to null` |
+| `T038` | Invalid sealed type declaration, unpermitted subtype, or direct instantiation of a sealed class | `unknown permitted type 'Nope' in sealed class 'S'` / `class 'B' extends sealed class 'S' but is not permitted; add it to 'permits'` / `sealed class 'Expr' cannot be instantiated directly` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are

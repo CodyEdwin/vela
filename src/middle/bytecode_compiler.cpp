@@ -75,6 +75,7 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
         }
     }
 
+    bytecode.interface_count = program.interface_count;
     bytecode.enums.reserve(program.enums.size());
     for (const HirEnumInfo& info : program.enums) {
         EnumBytecode enum_code;
@@ -92,6 +93,7 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
         klass.field_count = info.field_count;
         klass.ctor_arity = info.ctor_arity;
         klass.ctor_function_index = info.ctor_function_index;
+        klass.interface_ids = info.interface_ids;
         klass.method_table.assign(bytecode.selectors.size(), -1);
         for (const auto& method : info.methods) {
             const auto found = selectors_.find(method.first);
@@ -414,14 +416,38 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
     emit(out, OpCode::SetLocal, match.scrutinee_slot, 0, offset);
 
     std::vector<std::size_t> end_jumps;
-    bool wildcard_compiled = false;
+    bool catch_all_compiled = false;
 
     for (const HirMatchArm& arm : match.arms) {
         if (arm.pattern.kind == HirPattern::Kind::Wildcard) {
             compile_expr(*arm.value, out);
             end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
-            wildcard_compiled = true;
+            catch_all_compiled = true;
             break; // arms after a wildcard are unreachable (sema rejects them)
+        }
+        if (arm.pattern.kind == HirPattern::Kind::Binding) {
+            if (arm.pattern.binding_slot >= 0) {
+                emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+                emit(out, OpCode::SetLocal, arm.pattern.binding_slot, 0, offset);
+            }
+            compile_expr(*arm.value, out);
+            end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+            catch_all_compiled = true;
+            break;
+        }
+        if (arm.pattern.kind == HirPattern::Kind::Type) {
+            emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+            emit(out, OpCode::IsInstance, arm.pattern.target_index,
+                 arm.pattern.is_interface ? 1 : 0, offset);
+            const std::size_t jump_next = emit_jump(out, OpCode::JumpIfFalse, offset);
+            if (arm.pattern.binding_slot >= 0) {
+                emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+                emit(out, OpCode::SetLocal, arm.pattern.binding_slot, 0, offset);
+            }
+            compile_expr(*arm.value, out);
+            end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+            patch_jump(out, jump_next, out.code.size());
+            continue;
         }
 
         emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
@@ -441,6 +467,8 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
                     EnumConstant{arm.pattern.enum_index, arm.pattern.value_index};
                 break;
             case HirPattern::Kind::Wildcard:
+            case HirPattern::Kind::Binding:
+            case HirPattern::Kind::Type:
                 break;
         }
         const int constant_index = add_constant(out, pattern_value);
@@ -452,7 +480,7 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
         patch_jump(out, jump_next, out.code.size());
     }
 
-    if (!wildcard_compiled) {
+    if (!catch_all_compiled) {
         // Unreachable for exhaustive matches; keeps the stack well-formed for
         // an empty match or as defence in depth.
         push_default_value(out, match.type, offset);
