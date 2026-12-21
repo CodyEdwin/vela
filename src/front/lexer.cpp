@@ -44,6 +44,7 @@ TokenKind keyword_kind(std::string_view word) {
     if (word == "sealed") return TokenKind::KwSealed;
     if (word == "match") return TokenKind::KwMatch;
     if (word == "import") return TokenKind::KwImport;
+    if (word == "package") return TokenKind::KwPackage;
     if (word == "module") return TokenKind::KwModule;
     if (word == "public") return TokenKind::KwPublic;
     if (word == "private") return TokenKind::KwPrivate;

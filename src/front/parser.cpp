@@ -17,7 +17,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwExtends:
         case TokenKind::KwImplements:
         case TokenKind::KwSealed:
-        case TokenKind::KwImport:
         case TokenKind::KwModule:
         case TokenKind::KwType:
         case TokenKind::KwAs:
@@ -105,6 +104,10 @@ std::size_t Parser::skip_type_speculation(std::size_t position) const {
         return kNoPosition;
     }
     std::size_t p = position + 1;
+    while (p + 1 < tokens_.size() && tokens_[p].kind == TokenKind::Dot &&
+           tokens_[p + 1].kind == TokenKind::Identifier) {
+        p += 2;
+    }
     if (p < tokens_.size() && tokens_[p].kind == TokenKind::Less) {
         int depth = 0;
         bool closed = false;
@@ -121,7 +124,7 @@ std::size_t Parser::skip_type_speculation(std::size_t position) const {
                     break;
                 }
             } else if (kind == TokenKind::Identifier || kind == TokenKind::Comma ||
-                       kind == TokenKind::Question) {
+                       kind == TokenKind::Question || kind == TokenKind::Dot) {
                 ++p;
             } else {
                 return kNoPosition;
@@ -176,11 +179,95 @@ void Parser::synchronize_top_level() {
 
 Program Parser::parse_program() {
     Program program;
+
+    if (at(TokenKind::KwPackage)) {
+        const Token& kw = advance();
+        PackageDecl pkg;
+        pkg.span = kw.span;
+        const Token* first =
+            expect_token(TokenKind::Identifier, "P001", "expected a package name after 'package'");
+        if (first == nullptr) {
+            synchronize_top_level();
+        } else {
+            pkg.parts.push_back(first->text);
+            pkg.name = first->text;
+            pkg.span = merge_spans(kw.span, first->span);
+            while (match(TokenKind::Dot)) {
+                const Token* part = expect_token(TokenKind::Identifier, "P001",
+                                                 "expected a package name segment after '.'");
+                if (part == nullptr) {
+                    break;
+                }
+                pkg.parts.push_back(part->text);
+                pkg.name += ".";
+                pkg.name += part->text;
+                pkg.span = merge_spans(pkg.span, part->span);
+            }
+            if (expect_token(TokenKind::Semicolon, "P006",
+                             "expected ';' after package declaration") != nullptr) {
+                pkg.span = merge_spans(pkg.span, tokens_[pos_ - 1].span);
+            }
+            program.package = std::move(pkg);
+        }
+    }
+
+    while (at(TokenKind::KwImport)) {
+        const Token& kw = advance();
+        ImportDecl import;
+        import.span = kw.span;
+        bool ok = true;
+        const Token* first =
+            expect_token(TokenKind::Identifier, "P001", "expected a package name after 'import'");
+        if (first == nullptr) {
+            ok = false;
+        } else {
+            import.segments.push_back(first->text);
+            import.span = merge_spans(kw.span, first->span);
+            while (match(TokenKind::Dot)) {
+                if (match(TokenKind::Star)) {
+                    import.wildcard = true;
+                    import.span = merge_spans(import.span, tokens_[pos_ - 1].span);
+                    break;
+                }
+                const Token* part = expect_token(TokenKind::Identifier, "P001",
+                                                 "expected an imported name or '*' after '.'");
+                if (part == nullptr) {
+                    ok = false;
+                    break;
+                }
+                import.segments.push_back(part->text);
+                import.span = merge_spans(import.span, part->span);
+            }
+            if (ok && match(TokenKind::Semicolon)) {
+                import.span = merge_spans(import.span, tokens_[pos_ - 1].span);
+            } else if (ok) {
+                error_at(peek(), "P006", "expected ';' after import declaration, found " +
+                                             describe_token(peek()));
+                ok = false;
+            }
+        }
+        if (!ok) {
+            synchronize_top_level();
+        } else {
+            program.imports.push_back(std::move(import));
+        }
+    }
+
     while (!at(TokenKind::EndOfFile)) {
         if (match(TokenKind::Semicolon)) {
             continue; // tolerate empty declarations
         }
-        if (at(TokenKind::KwClass)) {
+        if (at(TokenKind::KwPackage)) {
+            error_at(peek(), "P001",
+                     "package declaration must be the first declaration in the file");
+            advance();
+            synchronize_top_level();
+        } else if (at(TokenKind::KwImport)) {
+            error_at(peek(), "P001",
+                     "import declarations must appear before other declarations");
+            advance();
+            synchronize_top_level();
+        } else if (at(TokenKind::KwClass)) {
             const std::size_t before = pos_;
             std::optional<ClassDecl> klass = parse_class();
             if (klass) {
@@ -258,6 +345,26 @@ Program Parser::parse_program() {
     return program;
 }
 
+bool Parser::parse_qualified_name(std::string& out, Span& span, std::string message) {
+    const Token* first = expect_token(TokenKind::Identifier, "P001", std::move(message));
+    if (first == nullptr) {
+        return false;
+    }
+    out = first->text;
+    span = first->span;
+    while (match(TokenKind::Dot)) {
+        const Token* part =
+            expect_token(TokenKind::Identifier, "P001", "expected a name after '.'");
+        if (part == nullptr) {
+            return false;
+        }
+        out += ".";
+        out += part->text;
+        span = merge_spans(span, part->span);
+    }
+    return true;
+}
+
 std::optional<TypeRef> Parser::parse_type_ref() {
     const Token* token = expect_token(TokenKind::Identifier, "P004",
                                       "expected a type name (Int, Bool, String, Void, List<T>, or a class/interface)");
@@ -267,6 +374,16 @@ std::optional<TypeRef> Parser::parse_type_ref() {
     TypeRef ref;
     ref.span = token->span;
     ref.name = token->text;
+    while (match(TokenKind::Dot)) {
+        const Token* part =
+            expect_token(TokenKind::Identifier, "P004", "expected a type name after '.'");
+        if (part == nullptr) {
+            return std::nullopt;
+        }
+        ref.name += ".";
+        ref.name += part->text;
+        ref.span = merge_spans(ref.span, part->span);
+    }
     if (match(TokenKind::Less)) {
         while (true) {
             std::optional<TypeRef> argument = parse_type_ref();
@@ -420,14 +537,11 @@ std::optional<ClassDecl> Parser::parse_class() {
     }
 
     if (match(TokenKind::KwExtends)) {
-        const Token* parent =
-            expect_token(TokenKind::Identifier, "P001", "expected a parent class name after 'extends'");
-        if (parent == nullptr) {
+        klass.has_parent = true;
+        if (!parse_qualified_name(klass.parent_name, klass.parent_span,
+                                  "expected a parent class name after 'extends'")) {
             return std::nullopt;
         }
-        klass.has_parent = true;
-        klass.parent_name = parent->text;
-        klass.parent_span = parent->span;
         if (at(TokenKind::LParen)) {
             Span close_span;
             if (!parse_call_arguments(klass.parent_args, close_span)) {
@@ -438,12 +552,13 @@ std::optional<ClassDecl> Parser::parse_class() {
 
     if (match(TokenKind::KwImplements)) {
         while (true) {
-            const Token* interface_name =
-                expect_token(TokenKind::Identifier, "P001", "expected an interface name after 'implements'");
-            if (interface_name == nullptr) {
+            std::string interface_name;
+            Span interface_span;
+            if (!parse_qualified_name(interface_name, interface_span,
+                                      "expected an interface name after 'implements'")) {
                 return std::nullopt;
             }
-            klass.interfaces.push_back(InterfaceRef{interface_name->text, interface_name->span});
+            klass.interfaces.push_back(InterfaceRef{std::move(interface_name), interface_span});
             if (!match(TokenKind::Comma)) {
                 break;
             }
@@ -599,12 +714,13 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
 
     if (match(TokenKind::KwExtends)) {
         while (true) {
-            const Token* parent = expect_token(
-                TokenKind::Identifier, "P001", "expected a parent interface name after 'extends'");
-            if (parent == nullptr) {
+            std::string parent_name;
+            Span parent_span;
+            if (!parse_qualified_name(parent_name, parent_span,
+                                      "expected a parent interface name after 'extends'")) {
                 return std::nullopt;
             }
-            decl.parents.push_back(InterfaceRef{parent->text, parent->span});
+            decl.parents.push_back(InterfaceRef{std::move(parent_name), parent_span});
             if (!match(TokenKind::Comma)) {
                 break;
             }

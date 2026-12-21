@@ -86,7 +86,9 @@ const char* printable_types() {
 TypeChecker::TypeChecker(const SourceManager& sources, DiagnosticBag& diagnostics)
     : sources_(sources), diagnostics_(diagnostics) {}
 
-std::optional<HirProgram> TypeChecker::check(const Program& program, bool require_main) {
+std::optional<HirProgram> TypeChecker::check(const Program& program, bool require_main,
+                                             const std::string& main_name) {
+    main_name_ = main_name;
     functions_.clear();
     function_index_.clear();
     classes_.clear();
@@ -481,9 +483,6 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
                                        std::to_string(where.line));
         } else {
             function_index_.emplace(decl.name, info.index);
-            if (decl.name == "main") {
-                main_index_ = info.index;
-            }
         }
     }
 
@@ -1102,6 +1101,8 @@ void TypeChecker::check_program_main(bool require_main) {
     if (!require_main) {
         return;
     }
+    const auto found = function_index_.find(main_name_);
+    main_index_ = found == function_index_.end() ? -1 : found->second;
     if (main_index_ < 0) {
         diagnostics_.error("T010", Span{}, "program must define 'Void main()'");
         return;

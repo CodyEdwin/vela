@@ -12,9 +12,9 @@ differs from the long-term design.
 - Libraries follow the dependency direction of the pipeline:
 
 ```
-vela_common  ←  vela_front  ←  vela_middle  ←  vela (CLI)
-     ↑                               │
-     └──────────  vela_vm  ←────────┘   (vela_vm includes ir/bytecode.hpp only)
+vela_common  ←  vela_format  ←  vela_middle  ←  vela (CLI)
+vela_common  ←  vela_front   ←  vela_middle
+vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
 ```
 
 - `src/common`: source files (`SourceFile`, `SourceManager`, `Span`), diagnostics
@@ -25,10 +25,16 @@ vela_common  ←  vela_front  ←  vela_middle  ←  vela (CLI)
   (runtime `Value`).
 - `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
   lowering).
-- `src/middle`: `bytecode_compiler` (HIR → bytecode) and `pipeline`
-  (`compile_program`: lex → parse → check → lower).
+- `src/format`: `archive` (stored ZIP `.vpk` reader/writer), `bytecode_codec`
+  (`VELC` v1 artifact encode/decode plus source snapshots), `manifest`
+  (`META-INF/MANIFEST.MF` and `vela.toml` parsers).
+- `src/middle`: `packages` (package/import resolution and qualified-name
+  rewriting), `project` (source/classpath/.vpk loader with package validation),
+  `bytecode_compiler` (HIR → bytecode), and `pipeline` (`compile_program`,
+  `compile_units`).
 - `src/vm`: stack VM, runtime errors and stack traces.
-- `src/cli`: the `vela` executable (`run`, `check`, `version`, `help`, `--json`).
+- `src/cli`: the `vela` executable (`run`, `check`, `build`, `list`, `version`,
+  `help`, `--json`, `-cp`, `-o`, `--library`).
 - `tests/`: unit tests using the small header-only harness in
   `tests/test_framework.hpp`; `tests/test_helpers.hpp` compiles/runs snippets
   in-process and inspects diagnostics and runtime errors.
@@ -42,10 +48,10 @@ source text
 SourceFile ──► Lexer ──► vector<Token>        lexical errors: L001–L005
    │
    ▼
-Parser ──► ast::Program                       syntax errors: P001–P008
-   │
+Parser ──► CompilationUnits ──► PackageResolver ──► merged Program
+   │                             syntax errors: P001–P008; package/import errors: M001–M003
    ▼
-TypeChecker (sema) ──► HirProgram             type/name errors: T001–T013
+TypeChecker (sema) ──► HirProgram             type/name errors: T001–T037
    │
    ▼
 BytecodeCompiler ──► BytecodeProgram
@@ -237,7 +243,9 @@ vertical slice small and correct, and defers these without changing the pipeline
 
 ## Class type system notes
 
-Class types are nominal by name (unique top-level names until modules arrive).
+Class types are nominal by their package-qualified internal name (the package
+resolver rewrites imported/same-package names before sema; unique per package,
+not globally).
 Methods are ordinary functions with the receiver as a hidden slot-0 parameter.
 All method calls use `CallVirtual` with a selector id looked up in a per-class
 `method_table`, walking parent classes for inherited implementations. The bytecode

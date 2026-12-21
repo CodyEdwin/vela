@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.9.0 LANGUAGES CXX)
+project(vela VERSION 0.10.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,14 @@ add_library(vela_common STATIC
 )
 vela_configure_target(vela_common)
 
+add_library(vela_format STATIC
+    src/format/archive.cpp
+    src/format/bytecode_codec.cpp
+    src/format/manifest.cpp
+)
+vela_configure_target(vela_format)
+target_link_libraries(vela_format PUBLIC vela_common)
+
 add_library(vela_front STATIC
     src/front/token.cpp
     src/front/lexer.cpp
@@ -45,10 +53,12 @@ target_link_libraries(vela_front PUBLIC vela_common)
 
 add_library(vela_middle STATIC
     src/middle/bytecode_compiler.cpp
+    src/middle/packages.cpp
     src/middle/pipeline.cpp
+    src/middle/project.cpp
 )
 vela_configure_target(vela_middle)
-target_link_libraries(vela_middle PUBLIC vela_front)
+target_link_libraries(vela_middle PUBLIC vela_front vela_format)
 
 add_library(vela_vm STATIC
     src/vm/heap.cpp
@@ -80,6 +90,9 @@ add_executable(vela_tests
     tests/visibility_tests.cpp
     tests/null_safety_tests.cpp
     tests/interface_inheritance_tests.cpp
+    tests/packages_tests.cpp
+    tests/format_tests.cpp
+    tests/packaging_tests.cpp
 )
 vela_configure_target(vela_tests)
 target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)

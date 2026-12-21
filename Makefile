@@ -34,15 +34,22 @@ FRONT_SRCS := \
 	src/front/parser.cpp \
 	src/front/sema.cpp
 
+FORMAT_SRCS := \
+	src/format/archive.cpp \
+	src/format/bytecode_codec.cpp \
+	src/format/manifest.cpp
+
 MIDDLE_SRCS := \
 	src/middle/bytecode_compiler.cpp \
-	src/middle/pipeline.cpp
+	src/middle/packages.cpp \
+	src/middle/pipeline.cpp \
+	src/middle/project.cpp
 
 VM_SRCS := \
 	src/vm/heap.cpp \
 	src/vm/vm.cpp
 
-LIB_SRCS := $(COMMON_SRCS) $(FRONT_SRCS) $(MIDDLE_SRCS) $(VM_SRCS)
+LIB_SRCS := $(COMMON_SRCS) $(FORMAT_SRCS) $(FRONT_SRCS) $(MIDDLE_SRCS) $(VM_SRCS)
 LIB_OBJS := $(LIB_SRCS:%.cpp=$(BUILD_DIR)/obj/%.o)
 CLI_OBJ := $(BUILD_DIR)/obj/src/cli/main.o
 TEST_SRCS := $(wildcard tests/*.cpp)

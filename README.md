@@ -9,15 +9,16 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.9.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.10.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
 > dispatch, enums with exhaustive `match` expressions, records with structural
 > equality, `private`/`public` member
-> visibility, flow-sensitive null safety (`T?`, `null`, `!`), `List<T>`, `for`
-> loops, string interpolation, and `panic`/`assert`. Sealed types, closures,
-> `Result`, modules, the standard library, and the AI/agent tooling are next —
+> visibility, flow-sensitive null safety (`T?`, `null`, `!`), Java-style
+> packages and imports, `.vpk` packaging and classpath libraries, `List<T>`,
+> `for` loops, string interpolation, and `panic`/`assert`. Sealed types,
+> closures, `Result`, the standard library, and the AI/agent tooling are next —
 > see [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -89,6 +90,7 @@ Void main() {
   - `Void main() { ... }`
   - `class Point(final Int x, Int y) { ... }`
   - `record Point(Int x, Int y);`
+  - `package com.example.app;` / `import com.example.util.Helper;`
   - `for (Int i in 0..5) { ... }` / `for (Shape s in shapes) { ... }`
 - **Semicolons are required** after statements, fields, and interface method
   signatures. Newlines are ordinary whitespace.
@@ -124,6 +126,14 @@ Void main() {
   accessible only inside their declaring class; members are public by default
   (`public` optional). Private methods bind directly, are not inherited, and
   cannot implement interface methods.
+- **Packages and imports:** `package com.example.app;`, single imports
+  `import com.example.util.Helper;`, wildcard imports `import com.example.util.*;`,
+  multiple files per package, source roots/classpath (`-cp`), and package-aware
+  `extends`/`implements`/type names.
+- **Packaging:** `vela build` compiles a source tree or `vela.toml` project into
+  a deterministic ZIP-based `.vpk` (manifest + bytecode artifact + embedded
+  sources); `vela run app.vpk` executes packaged bytecode; `vela list app.vpk`
+  inspects entries; `.vpk` files work as classpath libraries.
 
 ## Quick start
 
@@ -157,13 +167,21 @@ builds/tests on Linux, macOS, and Windows and runs a sanitizer job.
 ```sh
 vela run examples/hello.vela      # compile and run
 vela check examples/tour.vela     # type-check only
+vela run -cp src:lib.vpk Main.vela  # resolve packages via source roots/.vpk archives
+vela build examples/package_demo   # project build using vela.toml -> app.vpk
+vela build Main.vela -o app.vpk   # single source tree build
+vela build --library lib.vela -o lib.vpk  # library package (no main required)
+vela run app.vpk                  # run packaged bytecode
+vela check app.vpk                # validate archive and bytecode
+vela list app.vpk                 # list archive entries
 vela check --json bad.vela        # machine-readable diagnostics (stdout)
 vela run --json broken.vela       # JSON diagnostics on stderr, program output on stdout
 vela version
 vela help
 ```
 
-Exit codes: `0` success, `1` compile or runtime error, `2` usage or I/O error.
+Exit codes: `0` success, `1` compile or runtime error, `2` usage/I/O/archive
+error.
 
 ### Hello, Vela
 
@@ -175,8 +193,10 @@ Void main() {
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
-`inheritance`, `enums`, `records`, `visibility`, `null_safety`, and
-`interface_inheritance`.
+`inheritance`, `enums`, `records`, `visibility`, `null_safety`,
+`interface_inheritance`, and the `package_demo` multi-file project. See
+[`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
+the `.vpk` format.
 
 ### Diagnostics
 
@@ -250,23 +270,35 @@ error[R001]: division by zero
   non-null assertion (`R006`), nullable list elements/record components, and
   nullable-misuse diagnostics (`T036`/`T037`).
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
+- **Packages/imports:** optional `package` declaration, single and wildcard
+  `import`s, multi-file packages with same-package visibility, Java-like
+  resolution precedence, package-qualified internal names, source roots and
+  `.vpk` archives on `-cp`, `M001`–`M004` diagnostics, fully qualified type
+  names/`extends`/`implements`.
+- **Packaging/toolchain:** `vela build` (source file or `vela.toml` project,
+  `--library`, `-o`), deterministic stored-only ZIP `.vpk` writer/reader,
+  `META-INF/MANIFEST.MF`, `VELC` v1 bytecode codec with validation and embedded
+  source snapshots, `vela run app.vpk`, `vela check app.vpk`, `vela list`, and
+  `.vpk` classpath libraries.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, class
   instances, records, and enum values; stack traces; malformed-bytecode checks
   (`R090`/`R091`).
-- **CLI:** `run`, `check`, `version`, `help`, `--json`.
+- **CLI:** `run`, `check`, `build`, `list`, `version`, `help`, `--json`,
+  `-cp`/`--classpath`, `-o`/`--output`, `--library`.
 - **Quality:** unit tests per subsystem, smoke tests through the real CLI,
   UBSan-clean test run, CMake + Make builds, warnings-as-errors, `-fno-rtti`.
 
 ### Not implemented yet
 
 Sealed types, class/type/variable-binding patterns in `match`, interface
-default methods, type tests/casts, user-defined generics, modules/imports,
-top-level/member visibility beyond `private` fields and methods, static
-members, secondary constructors, `super`, closures/first-class functions, `Map`
-and other collections, field-level flow narrowing/smart casts, `Result`/`?`,
-standard library modules, formatter, package manager, test blocks, capability
-sandbox, LSP, and `vela mcp`. Reserved keywords such as
-`sealed` and `import` produce a clear "reserved for a future version" error.
+default methods, type tests/casts, user-defined generics, a named `module`
+system beyond packages, top-level/package-private visibility, static members,
+secondary constructors, `super`, closures/first-class functions, `Map` and other
+collections, field-level flow narrowing/smart casts, `Result`/`?`, standard
+library modules, dependency resolution/repositories, formatter, test blocks,
+capability sandbox, LSP, and `vela mcp`. Reserved keywords such as `sealed`,
+`module`, `as`, `is`, and `type` produce a clear "reserved for a future version"
+error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
@@ -275,7 +307,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
 
 1. **C++23** implementation; no heavy dependencies; everything custom.
 2. **Java-like type-first syntax**, but not Java: no `val`/`var`/`fun`, no `new`,
-   no `->` return arrow, no classpath. `final` marks immutable bindings.
+   no `->` return arrow, no JVM bytecode. Java-style packages/imports and a
+   classpath are supported. `final` marks immutable bindings.
 3. **Semicolons required**; newlines are ordinary whitespace.
 4. **No implicit numeric conversions or truthiness**; conditions must be `Bool`.
 5. **Errors are values, panics are bugs:** `panic`/`assert` today; `Result<T, E>`
@@ -295,10 +328,14 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   constructors, enums, `match`, records, member visibility, and null safety
   (done); sealed types, interface default methods, and richer patterns still to
   come.
-- **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
-  generics, modules/imports, standard library, built-in test blocks.
-- **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON
-  AST/docs, REPL.
+- **M4 — Scale (in progress):** Java-style packages/imports, multi-file
+  compilation, and classpath `.vpk` libraries (done); closures/first-class
+  functions, `Result`/`?`, user-defined generics, standard library, and
+  built-in test blocks still to come.
+- **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
+  `vela.toml` project manifest, `vela build`/`list`, and archive validation
+  (done); dependency resolution, formatter, JSON AST/docs, and REPL still to
+  come.
 - **M6 — Agent layer + native modules:** capability manifests, sandbox limits,
   bytecode verifier, C-ABI native modules, `vela mcp`; GUI and TUI groundwork
   per `docs/gui-roadmap.md`.
@@ -311,12 +348,13 @@ src/
   common/   source files, spans, diagnostics, text/JSON rendering
   ir/       types, operators, typed HIR, bytecode, runtime values, builtins
   front/    tokens, lexer, AST, parser, type checker (sema)
-  middle/   bytecode compiler, compile pipeline
+  format/   stored ZIP (.vpk) archive, bytecode codec, manifest/project files
+  middle/   bytecode compiler, package resolver, project loader, pipeline
   vm/       GC heap (strings/lists/instances), stack VM, stack traces
   cli/      vela executable
 stdlib/     planned core modules (partly written in Vela itself)
 tests/      unit, conformance, diagnostic goldens, fuzz targets
-docs/       specification, grammar, diagnostics, architecture, GUI/TUI roadmap
+docs/       specification, grammar, diagnostics, architecture, packaging, GUI/TUI roadmap
 examples/   sample programs
 scripts/    smoke test runner
 ```
@@ -329,6 +367,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design
+- [`docs/packaging.md`](docs/packaging.md) — packages, imports, `vela.toml`, `.vpk`
 - [`docs/gui-roadmap.md`](docs/gui-roadmap.md) — GUI and TUI plan
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 

@@ -4,6 +4,38 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.10.0-dev: Java-style packages, imports, and .vpk packaging
+
+### Added
+
+- **Packages and imports:** `package a.b.c;` (optional, first declaration per
+  file), single imports `import a.b.Name;`, wildcard imports `import a.b.*;`,
+  semicolon requirements (`P006`), ordering diagnostics (`P001`), and
+  fully qualified type names in type positions, `extends`, and `implements`.
+  `package` and `import` are implemented keywords (`import` is no longer
+  reserved).
+- **Multi-file compilation:** a project loader discovers same-package siblings,
+  follows imports through source roots and `.vpk` archives on `-cp`/
+  `--classpath`, validates directory/package agreement (`M003`), detects
+  unknown imports (`M001`), conflicting/ambiguous imports (`M002`), and archive
+  errors (`M004`). New `middle/packages.*` package resolver qualifies top-level
+  declarations and rewrites references before sema; entry `main` is selected
+  from the entry file's package even when other packages define `main`.
+- **Packaging (.vpk):** deterministic stored-only ZIP writer/reader
+  (`format/archive.*`), `META-INF/MANIFEST.MF` (`format/manifest.*`),
+  `META-INF/vela/program.velc` (`VELC` v1 binary codec with validation and
+  source snapshots for runtime diagnostics), and embedded
+  `sources/<package path>/*.vela` entries for classpath libraries.
+- **Project tooling:** `vela.toml` (`[package]`, `[build]`/`[project]` with
+  `main`, `source`, `output`, `library`, comments/strings/booleans),
+  `vela build` (source file or project directory, `-o`/`--output`, `--library`),
+  `vela list`, `vela run app.vpk`, `vela check app.vpk`, and `.vpk` classpath
+  libraries under `-cp`.
+- **Examples/tests:** `examples/package_demo/`, `tests/packages_tests.cpp`,
+  `tests/format_tests.cpp`, `tests/packaging_tests.cpp`, and smoke coverage for
+  project build/list/run and `.vpk` classpath libraries. CLI version is now
+  `0.10.0-dev`; docs add `docs/packaging.md`.
+
 ## [Unreleased] — 0.9.0-dev: interface inheritance
 
 ### Added

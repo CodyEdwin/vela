@@ -20,6 +20,18 @@ struct TypeRef {
     bool nullable = false;     // trailing '?' (e.g. String?)
 };
 
+struct PackageDecl {
+    std::string name; // dotted package name, e.g. "com.example.app"
+    std::vector<std::string> parts;
+    Span span;
+};
+
+struct ImportDecl {
+    std::vector<std::string> segments; // dotted path without trailing '*'
+    bool wildcard = false;             // true for "import a.b.*;"
+    Span span;
+};
+
 // ----------------------------------------------------------------- expressions
 
 struct Expr;
@@ -403,6 +415,8 @@ struct RecordDecl {
 };
 
 struct Program {
+    std::optional<PackageDecl> package;
+    std::vector<ImportDecl> imports;
     std::vector<FunctionDecl> functions;
     std::vector<ClassDecl> classes;
     std::vector<InterfaceDecl> interfaces;

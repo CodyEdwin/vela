@@ -161,6 +161,15 @@ Name suggestions use edit distance (threshold 1 for names up to four characters,
 otherwise) over the visible names; ties are broken lexicographically, so results are
 deterministic.
 
+## Module and package diagnostics (`M`)
+
+| Code | Meaning | Message |
+|---|---|---|
+| `M001` | Unknown package or declaration in an import, or malformed import | `unknown package 'missing.pkg' in import` / `cannot import 'missing.pkg.Thing': unknown package 'missing.pkg'` / `package 'p.a' has no declaration 'Nope'` |
+| `M002` | Conflicting imports, import/package conflict, or ambiguous wildcard reference | `import of 'Thing' from 'p.b' conflicts with import from 'p.a'` / `imported declaration 'Thing' conflicts with declaration in package 'p.own'` / `reference to 'Tool' is ambiguous between packages 'p.a' and 'p.b'` |
+| `M003` | Source file package declaration does not match its package directory | `package declaration 'wrong.pkg' does not match package directory 'com.example.util' for file '...'` |
+| `M004` | A `.vpk` classpath archive could not be read or validated | `cannot read archive 'broken.vpk': missing ZIP end-of-central-directory record` |
+
 ## Runtime diagnostics (`R`)
 
 Runtime errors abort execution. They are reported as `error` diagnostics; the
@@ -190,9 +199,9 @@ innermost frame supplies the source span and each caller frame becomes a note
 
 ## Reserved for future milestones
 
-Warnings and additional ranges (`M` for modules, `G` for generics, `C` for
-capabilities) will be documented here when implemented. The current development
-version emits no warnings.
+Warnings and additional ranges (`G` for generics, `C` for capabilities) will be
+documented here when implemented. The current development version emits no
+warnings.
 
 ## Syntax history
 

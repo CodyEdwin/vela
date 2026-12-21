@@ -1,0 +1,10 @@
+package com.example.app;
+
+import com.example.util.shout;
+import com.example.util.Mood;
+
+Void main() {
+    Info info = Info();
+    Mood mood = Mood.Excited;
+    println("{shout(info.name())} {mood}");
+}

@@ -39,6 +39,7 @@ enum class TokenKind {
     KwSealed,
     KwMatch,
     KwImport,
+    KwPackage,
     KwModule,
     KwPublic,
     KwPrivate,

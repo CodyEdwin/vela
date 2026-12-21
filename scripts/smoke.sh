@@ -287,9 +287,84 @@ set -e
 grep -q '"code":"R001"' "$TMP/divj.err" || fail "run --json missing R001 on stderr"
 echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr"
 
+# ------------------------------------------------- packages and .vpk archives
+mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
+cat > "$TMP/proj/vela.toml" <<'EOF'
+[package]
+name = "com.example.app"
+version = "1.2.3"
+
+[build]
+main = "src/com/example/app/Main.vela"
+source = "src"
+output = "app.vpk"
+EOF
+cat > "$TMP/proj/src/com/example/util/Tools.vela" <<'EOF'
+package com.example.util;
+
+Int triple(Int n) {
+    return n * 3;
+}
+
+enum Level {
+    Low,
+    High,
+}
+EOF
+cat > "$TMP/proj/src/com/example/app/Extra.vela" <<'EOF'
+package com.example.app;
+
+class Info {
+    String name() { return "app"; }
+}
+EOF
+cat > "$TMP/proj/src/com/example/app/Main.vela" <<'EOF'
+package com.example.app;
+
+import com.example.util.triple;
+import com.example.util.Level;
+
+Void main() {
+    Info info = Info();
+    println("{info.name()}: {triple(14)}");
+    println(Level.High);
+}
+EOF
+(cd "$TMP/proj" && "$VELA" build > "$TMP/build.out") || fail "vela build project failed"
+grep -q '^built app.vpk$' "$TMP/build.out" || fail "unexpected build output"
+pkg_expected=$(cat <<'EOF'
+app: 42
+com.example.util.Level.High
+EOF
+)
+actual=$("$VELA" run "$TMP/proj/app.vpk") || fail "run app.vpk failed"
+[ "$actual" = "$pkg_expected" ] || fail "unexpected .vpk program output"
+"$VELA" check "$TMP/proj/app.vpk" || fail "check app.vpk failed"
+"$VELA" list "$TMP/proj/app.vpk" > "$TMP/list.out" || fail "list app.vpk failed"
+grep -q '^META-INF/MANIFEST.MF$' "$TMP/list.out" || fail "list missing manifest entry"
+grep -q '^META-INF/vela/program.velc$' "$TMP/list.out" || fail "list missing bytecode entry"
+grep -q '^sources/com/example/app/Main.vela$' "$TMP/list.out" || fail "list missing source entry"
+echo "ok: package project builds, lists, checks, and runs from .vpk"
+
+"$VELA" build --library "$TMP/proj/src/com/example/util/Tools.vela" -o "$TMP/util.vpk" > /dev/null \
+    || fail "library build failed"
+cat > "$TMP/consumer.vela" <<'EOF'
+import com.example.util.triple;
+import com.example.util.Level;
+
+Void main() {
+    println(triple(7));
+    println(Level.Low);
+}
+EOF
+actual=$("$VELA" run -cp "$TMP/util.vpk" "$TMP/consumer.vela") || fail "classpath vpk run failed"
+expected=$(printf '21\ncom.example.util.Level.Low')
+[ "$actual" = "$expected" ] || fail "unexpected classpath .vpk output"
+echo "ok: .vpk archives work as classpath libraries"
+
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.9\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.10\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

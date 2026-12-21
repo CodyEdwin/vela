@@ -1,0 +1,7 @@
+package com.example.app;
+
+class Info {
+    String name() {
+        return "package demo";
+    }
+}

@@ -44,6 +44,7 @@ private:
     bool parse_params(std::vector<Param>& out); // caller consumed '('; consumes ')'
     bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();
+    bool parse_qualified_name(std::string& out, Span& span, std::string message);
     std::unique_ptr<BlockStmt> parse_block();
 
     StmtPtr parse_statement();

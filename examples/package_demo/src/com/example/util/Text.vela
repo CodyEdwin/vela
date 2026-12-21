@@ -1,0 +1,10 @@
+package com.example.util;
+
+String shout(String text) {
+    return text + "!";
+}
+
+enum Mood {
+    Calm,
+    Excited,
+}

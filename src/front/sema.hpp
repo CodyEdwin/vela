@@ -18,7 +18,8 @@ class TypeChecker {
 public:
     TypeChecker(const SourceManager& sources, DiagnosticBag& diagnostics);
 
-    std::optional<HirProgram> check(const Program& program, bool require_main = true);
+    std::optional<HirProgram> check(const Program& program, bool require_main = true,
+                                    const std::string& main_name = "main");
 
 private:
     enum class FunctionKind { TopLevel, Method, Initializer };
@@ -205,6 +206,7 @@ private:
     std::unordered_map<std::string, int> enum_index_;
     std::vector<int> record_class_indices_; // program.records[i] -> class/record index
     int main_index_ = -1;
+    std::string main_name_ = "main";
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;
     std::vector<LocalInfo> locals_;

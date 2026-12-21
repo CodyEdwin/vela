@@ -54,6 +54,8 @@ const char* token_kind_name(TokenKind kind) {
             return "KwMatch";
         case TokenKind::KwImport:
             return "KwImport";
+        case TokenKind::KwPackage:
+            return "KwPackage";
         case TokenKind::KwModule:
             return "KwModule";
         case TokenKind::KwPublic:

@@ -1,0 +1,8 @@
+[package]
+name = "com.example.app"
+version = "1.0.0"
+
+[build]
+main = "src/com/example/app/Main.vela"
+source = "src"
+output = "app.vpk"

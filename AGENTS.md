@@ -9,9 +9,10 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M3-dev** (v0.9.0-dev). The compiler supports the M1/M2
-subset plus classes, inheritance, interfaces, enums, `match`, and records end to
-end; planned features are listed in the README roadmap and spec §10. Do not
+Current milestone: **M4-dev** (v0.10.0-dev). The compiler supports the M1–M3
+language subset plus Java-style packages/imports, multi-file compilation, and
+`.vpk` packaging/classpath libraries end to end; planned features are listed in
+the README roadmap and spec §10. Do not
 pretend unimplemented syntax works; reserved keywords must produce clear errors.
 
 ## Rules
@@ -32,10 +33,10 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
   - Record notable changes in `CHANGELOG.md`.
 - **No silent behaviour changes.** If a change alters accepted syntax, semantics,
   output, or exit codes, call it out in `CHANGELOG.md`.
-- **Keep the layered architecture.** `common ← front ← middle ← cli` and
-  `common ← vm`; `ir/` holds shared headers only. `vm/` must not depend on
-  `front/`/`middle/`; `front/` must not depend on `vm/`. The CLI and pipeline wire
-  phases together.
+- **Keep the layered architecture.** `common ← format ← middle ← cli`,
+  `common ← front ← middle`, and `common ← vm`; `ir/` holds shared headers only.
+  `vm/` must not depend on `front/`/`middle/`/`format/`; `front/` must not depend
+  on `vm/`/`middle/`. The CLI and pipeline wire phases together.
 - **C++ rules (see `docs/architecture.md`):**
   - User errors are never C++ exceptions. Front end uses `DiagnosticBag` +
     `std::optional`; VM uses `std::expected`. Host exceptions only for fatal host
@@ -76,19 +77,28 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
   match arms, record flags, null/non-null nodes), `bytecode.hpp`, `value.hpp`
   (runtime `Value` pointers + `NullValue` + `ConstantValue` with `EnumConstant`).
 - `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
-- `src/middle/` — `bytecode_compiler.*`, `pipeline.*` (`compile_program`).
+- `src/format/` — `archive.*` (stored ZIP `.vpk`), `bytecode_codec.*` (`VELC` v1
+  encode/decode + source snapshots), `manifest.*` (`MANIFEST.MF`, `vela.toml`).
+- `src/middle/` — `bytecode_compiler.*`, `packages.*` (package/import resolution
+  and name qualification), `project.*` (source/classpath/.vpk loader),
+  `pipeline.*` (`compile_program`, `compile_units`).
 - `src/vm/` — `heap.*` (GC heap: `GcObject`, `StringObj`, `ListObj`,
   `InstanceObj` including records with structural equality/printing), `vm.*`
   (interpreter, runtime errors, stack traces).
-- `src/cli/` — `main.cpp` (`vela run|check|version|help`, `--json`).
+- `src/cli/` — `main.cpp` (`vela run|check|build|list|version|help`, `--json`,
+  `-cp`/`--classpath`, `-o`/`--output`, `--library`).
 - `tests/` — framework, helpers, and unit tests per subsystem.
-- `docs/` — spec, grammar, diagnostics, architecture, GUI/TUI roadmap.
+- `docs/` — spec, grammar, diagnostics, architecture, packaging, GUI/TUI roadmap.
 - `examples/` — runnable sample programs; `scripts/smoke.sh` exercises them.
 - `stdlib/` — reserved for M4 core modules (empty in M1).
 
-## Quick language reference (M1)
+## Quick language reference
 
 ```
+package com.example.app;
+
+import com.example.util.Helper;
+
 List<Int> squares(Int limit) {
     List<Int> result = [];
     for (Int i in 1..limit) {
@@ -124,8 +134,10 @@ members can be `private` or `public` (default public; private methods bind
 directly and are not inherited). Null safety: `T?`, `null`, `x == null`/
 `x != null` flow-narrow locals through `if`/guard returns/`&&`/`||`/`while`,
 and `x!` unwraps with runtime `R006` on null. Interfaces can extend multiple
-interfaces. No interface default methods yet. Diagnostics are documented in
-`docs/diagnostics.md`.
+interfaces. Packages/imports follow Java-style rules; `vela build` packages a
+project into a `.vpk` archive and `.vpk` files can be used as classpath
+libraries. No interface default methods yet. Diagnostics are documented in
+`docs/diagnostics.md`; packaging is documented in `docs/packaging.md`.
 
 ## History
 
@@ -138,3 +150,4 @@ interfaces. No interface default methods yet. Diagnostics are documented in
 - **0.7.0-dev** — `private`/`public` class member visibility (direct-bound private methods).
 - **0.8.0-dev** — Nullable reference types (`T?`), `null`, `!`, local flow narrowing, `R006`/`T036`/`T037`.
 - **0.9.0-dev** — Interface inheritance (`interface I extends A, B`) with flattened method sets.
+- **0.10.0-dev** — Java-style `package`/`import`, multi-file packages, `-cp` source roots/vpk libraries, `vela.toml`, `.vpk` ZIP packaging, `VELC` bytecode codec, `vela build`/`list`, vpk run/check.

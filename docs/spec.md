@@ -1,10 +1,11 @@
-# Vela Language Specification — Draft 0.9 (M3 in progress)
+# Vela Language Specification — Draft 0.10 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
-`fun` keyword, classes with inheritance, interfaces with multiple interface
-inheritance, enums, records, `match` expressions, flow-sensitive null safety
-(`T?`, `null`, `!`), lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
+`fun` keyword, Java-style packages and imports, classes with inheritance,
+interfaces with multiple interface inheritance, enums, records, `match`
+expressions, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -26,11 +27,11 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 - Keywords are reserved and cannot be used as identifiers:
 
   Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `null`,
-  `private`, `public`, `record`, `return`, `this`, `true`, `while`.
+  `final`, `for`, `if`, `implements`, `import`, `in`, `interface`, `match`,
+  `null`, `package`, `private`, `public`, `record`, `return`, `this`, `true`,
+  `while`.
 
-  Reserved for future milestones: `as`, `import`, `is`, `module`, `sealed`,
-  `type`.
+  Reserved for future milestones: `as`, `is`, `module`, `sealed`, `type`.
 
   `public` and `private` are member visibility modifiers (allowed on class
   fields, class methods, primary constructor parameters, and interface methods);
@@ -73,9 +74,9 @@ Strings are immutable UTF-8 byte sequences.
 ## 2. Grammar and statement termination
 
 - Statements end with `;`. A missing semicolon is `P006`.
-- Semicolons are required after variable/field declarations, assignments,
-  expression statements, `return`, `break`, `continue`, and interface method
-  signatures. They are **not** written after `if`, `while`, `for`, function
+- Semicolons are required after `package` and `import` declarations,
+  variable/field declarations, assignments, expression statements, `return`,
+  `break`, `continue`, and interface method signatures. They are **not** written after `if`, `while`, `for`, function
   bodies, class bodies, or interface bodies.
 - A stray `;` is accepted as an empty statement/declaration/member.
 - Braces are mandatory for function bodies, `if`, `else`, and `while`/`for`
@@ -83,6 +84,66 @@ Strings are immutable UTF-8 byte sequences.
 - `else` may appear on any line after the closing `}` of the `then` block.
 
 The complete EBNF is in [`grammar.ebnf`](grammar.ebnf).
+
+### 2.1 Packages and imports
+
+```
+package com.example.app;
+
+import com.example.util.Helper;
+import com.example.util.*;
+import com.example.util.add;
+
+Void main() {
+    Helper h = Helper();
+    println(h.label());
+    println(add(1, 2));
+}
+```
+
+- `package a.b.c;` names the package of the file. It is optional, must appear
+  before imports and declarations, may appear at most once per file, and ends
+  with `;` (`P006`). Package segments are identifiers separated by `.`.
+- `import a.b.Name;` imports one top-level declaration (class, interface, enum,
+  record, or function) from package `a.b`. `import a.b.*;` imports every
+  top-level declaration of package `a.b`. Imports must appear after the optional
+  package declaration and before any other declaration; a package or import in a
+  later position is `P001`. Import declarations end with `;` (`P006`).
+- Declarations in the same package are visible without imports, including
+  declarations from other files of that package. The unnamed/default package
+  cannot be imported by an import declaration (`M001`).
+- Name resolution for unqualified top-level names: current package first, then
+  single imports, then wildcard imports. An ambiguous wildcard reference is
+  `M002` at the point of use. A single import that conflicts with another single
+  import or with a declaration in the current package is `M002`. Unknown
+  packages/declarations and malformed imports are `M001`.
+- Fully qualified type names (`com.example.util.Helper`) are accepted anywhere a
+  type name is accepted, including `extends` and `implements` clauses.
+  Top-level functions, constructors, and enum constants are accessed through
+  imports.
+- Top-level declarations in a package share one namespace (types, functions,
+  builtins, and built-in type names): duplicates/collisions are `T009`. Different
+  packages may declare the same simple name; internally declarations are
+  qualified (`com.example.util.Helper`) and that name is used in diagnostics,
+  runtime record printing, and stack traces. Builtin/type-name conflicts are
+  checked against the declared simple name.
+- Same-package and imported declarations may refer to one another regardless of
+  file order within the loaded compilation units.
+
+### 2.2 Compilation units and source layout
+
+- A Vela program is compiled from an entry source file plus same-package sibling
+  files and transitively imported packages. Packages map to directories below a
+  source root (`com/example/util/Helper.vela` for package `com.example.util`).
+- Additional source roots and `.vpk` archives are supplied on the command line's
+  classpath (`-cp`/`--classpath`). A file loaded from a package directory/archive
+  must declare that package; a missing or mismatched package declaration is
+  `M003`. The default package is never scanned automatically for siblings.
+- The entry point is the top-level `Void main()` declared in the package of the
+  explicitly compiled entry file. Other packages may declare their own `main`
+  without affecting entry selection (§8).
+- Package/import compilation and `.vpk` packaging options are described in
+  [`packaging.md`](packaging.md).
 
 ## 3. Types
 
@@ -125,12 +186,15 @@ Rules:
   nullable reference types (§3.1).
 - Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`. `List` requires
   exactly one type argument (`List<Int>`); other built-in types take none; class,
-  interface, enum, and record types take none (`T003`). Type names can nest:
-  `List<List<Int>>`, `List<Shape>`, `List<Color>`, `List<Point>`.
-- A class, interface, enum, or record name becomes a type name. Top-level names
-  (classes, interfaces, enums, records, functions, builtins, built-in type names)
-  share one namespace: duplicates/collisions are `T009`. Classes/interfaces/enums/
-  records may refer to themselves and to types declared later in the file.
+  interface, enum, and record types take none (`T003`). Type names can nest and
+  may be package-qualified: `List<List<Int>>`, `List<Shape>`, `List<Color>`,
+  `com.example.util.Point`, `List<com.example.util.Point?>`.
+- A class, interface, enum, or record name becomes a type name, qualified by its
+  package when packaged (§2.1). Within a package, top-level names (types,
+  functions, builtins, built-in type names) share one namespace:
+  duplicates/collisions are `T009`. Classes/interfaces/enums/records may refer to
+  themselves and to types declared later in the same package or imported
+  packages.
 
 ### 3.1 Assignability
 
@@ -273,7 +337,8 @@ class Name [ "(" [ ctor_params ] ")" ]
   omitted). There are no secondary constructors or static members in this
   milestone.
 - Class names may not conflict with builtins, built-in type names, interfaces, or
-  functions (`T009`). Duplicate class names are `T009`.
+  functions in the same package (`T009`). Duplicate class names in a package are
+  `T009`.
 
 #### Inheritance
 
@@ -753,9 +818,12 @@ an expression; see §5.7).
 ## 8. Program entry point
 
 The compiler driver requires a top-level function named `main` declared as
-`Void main()` with no parameters and return type `Void`. Missing or malformed
-`main` is `T010`. Libraries compiled with `require_main = false` internally do
-not have this requirement.
+`Void main()` with no parameters and return type `Void`, in the package of the
+explicitly compiled entry file. Missing or malformed entry `main` is `T010`.
+Other packages may define `main`; those functions are ordinary package functions
+and are not selected as the entry point. Libraries compiled with
+`require_main = false` (for example `vela build --library`) do not have this
+requirement; running such a `.vpk` directly reports `R091`.
 
 ## 9. Runtime errors
 
@@ -780,11 +848,12 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 Not implemented yet: `sealed`, interface default methods, class/type patterns
 and variable-binding patterns in `match`, type tests/casts, user-defined
-generics, modules and imports, top-level visibility,
-static members, secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers, `Map`
-and other collections, string indexing/slicing, closures/first-class functions,
-nullable types, `Result`/`?`, exceptions, concurrency, reflection, test blocks,
-formatter/package manager, and metaprogramming.
+generics, a named `module` system beyond packages, top-level/package-private
+visibility, static members, secondary constructors, method overloading, `super`
+expressions, `this` escaping in field initializers, `Map` and other collections,
+string indexing/slicing, closures/first-class functions, field-level
+flow-narrowing, smart casts, `Result`/`?`, exceptions, concurrency, reflection,
+test blocks, dependency resolution, formatter, and metaprogramming.
 
 ## 11. Change control
 
