@@ -1209,7 +1209,7 @@ Void main() {
   function index and captured values (GC traces every capture). `MakeClosure`
   creates a closure from captured stack values; `CallValue` validates the
   closure, capture count, and arity (`R090` on malformed bytecode) and calls the
-  closure function. `VELC` artifact version 5 serializes `capture_count` and
+  closure function. `VELC` artifact version 5 (current format version 6) serializes `capture_count` and
   `Func` types (parameter types + return type).
 - **Diagnostics:** `T042` covers lambda/function-value misuse (missing target
   type, signature mismatch, non-callable values, lambdas in field initializers);
