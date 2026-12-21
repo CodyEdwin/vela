@@ -210,6 +210,7 @@ struct HirPattern {
 
 struct HirMatchArm {
     HirPattern pattern;
+    HirExprPtr guard; // optional Bool guard evaluated after pattern/binding match
     HirExprPtr value;
     Span span;
 };

@@ -132,6 +132,10 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
 - `&&` / `||` compile to jumps plus a constant result with short-circuit semantics.
   `if`/`while` use `JumpIfFalse`/`Jump` with absolute instruction indices patched
   after emission.
+- `match` compiles each arm as pattern test (equality or `IsInstance`) followed
+  by binding slots and an optional guard jump: a failing pattern or guard jumps to
+  the next arm, and only a passing arm evaluates its value. Guarded catch-alls do
+  not stop arm compilation; unguarded catch-alls do.
 - Every function ends with a default value of its return type and `Return`, so even
   paths sema proved unreachable leave the stack balanced.
 - Constants are deduplicated within a function via `values_equal`.

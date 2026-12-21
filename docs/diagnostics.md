@@ -127,7 +127,7 @@ if any `P` error occurred.
 | `T004` | Wrong constructor/method argument count | `class 'Point' constructor expects 2 arguments, found 3` / `method 'Point.distance' expects 1 argument, found 0` |
 | `T005` | Invalid operand type(s) for an operator | `operator '+' expects two Ints or two Strings, found Int and String` |
 | `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `final` and parameters; loop variables are immutable) |
-| `T007` | Condition is not `Bool` | `condition must be Bool, found Int` |
+| `T007` | Condition (including a `match` guard) is not `Bool` | `condition must be Bool, found Int` / `match guard must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
 | `T009` | Duplicate declaration (class, function, field, method, parameter, local), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `function 'Empty' conflicts with class 'Empty'` |
 | `T010` | Missing or invalid `main` | `program must define 'Void main()'` |
@@ -150,8 +150,8 @@ if any `P` error occurred.
 | `T029` | Invalid `extends` clause (unknown parent, class/interface mismatch, self-extension, duplicate parent, cycle) | `unknown parent class 'Nope'` / `unknown parent interface 'Nope'` / `interface 'Self' cannot extend itself` / `cyclic interface inheritance involving 'A'` |
 | `T030` | Method override or interface method redeclaration/merge has an incompatible signature | `method 'B.f' overrides 'A.f' with an incompatible signature` / `interface method 'C.same' conflicts with inherited method from 'B' with an incompatible signature` |
 | `T031` | `match` scrutinee is not matchable (only `Int`, `Bool`, `String`, enum, non-null class/interface) | `cannot match on a value of type List<Int> (matchable: Int, Bool, String, enum, class, interface)` |
-| `T032` | Invalid, mismatched, unknown, or unreachable `match` pattern (literals, enum constants, class/interface type patterns, bindings) | `unreachable match arm` / `unknown type 'Nope' in match pattern` / `match pattern of type Int does not match scrutinee type Color` / `match pattern type 'Int' must be a class or interface type` |
-| `T033` | Non-exhaustive `match` (literals, enums, unsealed classes, sealed hierarchies) | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Base: add a wildcard '_' arm` / `non-exhaustive match on sealed type 'S': missing B` |
+| `T032` | Invalid, mismatched, unknown, or unreachable `match` pattern (literals, enum constants, class/interface type patterns, bindings); guard-aware reachability | `unreachable match arm` / `unknown type 'Nope' in match pattern` / `match pattern of type Int does not match scrutinee type Color` / `match pattern type 'Int' must be a class or interface type` |
+| `T033` | Non-exhaustive `match` (literals, enums, unsealed classes, sealed hierarchies); guarded arms do not count toward coverage | `non-exhaustive match on 'Color': missing Green` / `non-exhaustive match on Base: add a wildcard '_' arm` / `non-exhaustive match on sealed type 'S': missing B` |
 | `T034` | Access to a `private` field or method from outside its declaring class | `field 'balance' of class 'Account' is private` / `method 'Account.log' is private` |
 | `T035` | Invalid visibility declaration or override | `interface method 'Named.hidden' cannot be private` / `method 'Bad.name' cannot reduce visibility of inherited method 'Account.name'` |
 | `T036` | `?` applied to a type that cannot be nullable | `type 'Int?' is invalid: only String, List, class, interface, enum, and record types can be nullable` |

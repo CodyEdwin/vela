@@ -189,6 +189,7 @@ struct Pattern {
 
 struct MatchArm {
     Pattern pattern;
+    ExprPtr guard; // optional `if expr` guard
     ExprPtr value;
     Span span;
 };

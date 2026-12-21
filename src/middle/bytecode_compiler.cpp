@@ -438,35 +438,48 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
     std::vector<std::size_t> end_jumps;
     bool catch_all_compiled = false;
 
-    for (const HirMatchArm& arm : match.arms) {
-        if (arm.pattern.kind == HirPattern::Kind::Wildcard) {
-            compile_expr(*arm.value, out);
-            end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
-            catch_all_compiled = true;
-            break; // arms after a wildcard are unreachable (sema rejects them)
+    const auto compile_guard_and_value = [&](const HirMatchArm& arm,
+                                             std::vector<std::size_t>& fail_jumps) {
+        if (arm.guard) {
+            compile_expr(*arm.guard, out);
+            fail_jumps.push_back(emit_jump(out, OpCode::JumpIfFalse, offset));
         }
-        if (arm.pattern.kind == HirPattern::Kind::Binding) {
-            if (arm.pattern.binding_slot >= 0) {
+        compile_expr(*arm.value, out);
+        end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+        for (const std::size_t fail_jump : fail_jumps) {
+            patch_jump(out, fail_jump, out.code.size());
+        }
+    };
+
+    for (const HirMatchArm& arm : match.arms) {
+        if (arm.pattern.kind == HirPattern::Kind::Wildcard ||
+            arm.pattern.kind == HirPattern::Kind::Binding) {
+            if (arm.pattern.kind == HirPattern::Kind::Binding &&
+                arm.pattern.binding_slot >= 0) {
                 emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
                 emit(out, OpCode::SetLocal, arm.pattern.binding_slot, 0, offset);
+            }
+            if (arm.guard) {
+                std::vector<std::size_t> fail_jumps;
+                compile_guard_and_value(arm, fail_jumps);
+                continue; // failed guard falls through to later arms
             }
             compile_expr(*arm.value, out);
             end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
             catch_all_compiled = true;
-            break;
+            break; // arms after an unguarded catch-all are unreachable
         }
         if (arm.pattern.kind == HirPattern::Kind::Type) {
             emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
             emit(out, OpCode::IsInstance, arm.pattern.target_index,
                  arm.pattern.is_interface ? 1 : 0, offset);
-            const std::size_t jump_next = emit_jump(out, OpCode::JumpIfFalse, offset);
+            std::vector<std::size_t> fail_jumps;
+            fail_jumps.push_back(emit_jump(out, OpCode::JumpIfFalse, offset));
             if (arm.pattern.binding_slot >= 0) {
                 emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
                 emit(out, OpCode::SetLocal, arm.pattern.binding_slot, 0, offset);
             }
-            compile_expr(*arm.value, out);
-            end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
-            patch_jump(out, jump_next, out.code.size());
+            compile_guard_and_value(arm, fail_jumps);
             continue;
         }
 
@@ -494,10 +507,9 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
         const int constant_index = add_constant(out, pattern_value);
         emit(out, OpCode::Constant, constant_index, 0, offset);
         emit(out, OpCode::Equal, 0, 0, offset);
-        const std::size_t jump_next = emit_jump(out, OpCode::JumpIfFalse, offset);
-        compile_expr(*arm.value, out);
-        end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
-        patch_jump(out, jump_next, out.code.size());
+        std::vector<std::size_t> fail_jumps;
+        fail_jumps.push_back(emit_jump(out, OpCode::JumpIfFalse, offset));
+        compile_guard_and_value(arm, fail_jumps);
     }
 
     if (!catch_all_compiled) {

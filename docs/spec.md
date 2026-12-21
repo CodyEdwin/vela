@@ -1,11 +1,11 @@
-# Vela Language Specification — Draft 0.14 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.15 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
 `fun` keyword, Java-style packages and imports, classes with inheritance,
 interfaces with multiple interface inheritance, enums, records, sealed types,
-`match` expressions with class/interface type patterns and binding patterns,
-interface default methods, top-level `public`/package-private visibility, type
+`match` expressions with class/interface type patterns, binding patterns, and
+pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), flow-sensitive null safety (`T?`, `null`, `!`),
 lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
@@ -733,11 +733,22 @@ Int eval(Expr expr) {
         Num n => n.value,
     };
 }
+
+String shapeName(Shape shape) {
+    return match (shape) {
+        Circle c if c.radius > 10 => "big circle:{c.radius}",
+        Circle c if c.radius == 0 => "point",
+        Circle c => "circle:{c.radius}",
+        Rect r if r.width == r.height => "square:{r.width}",
+        Rect r => "rect:{r.width}x{r.height}",
+    };
+}
 ```
 
-- `match (expr) { pattern => expression, ... }` is an expression. Arms are
-  comma-separated with an optional trailing comma; the whole match follows the
-  normal expression grammar (for example `Int x = match (...) { ... };`).
+- `match (expr) { pattern [if guard] => expression, ... }` is an expression.
+  Arms are comma-separated with an optional trailing comma; the whole match
+  follows the normal expression grammar (for example
+  `Int x = match (...) { ... };`).
 - Patterns:
   - **literals:** integer (including negative, e.g. `-1`), string, `true`,
     `false`;
@@ -752,9 +763,20 @@ Int eval(Expr expr) {
     scrutinee to immutable local `name` (type = scrutinee type). It is a
     catch-all like `_` but keeps the value.
   - **wildcard** `_`.
-  Pattern bindings are immutable locals scoped to their arm expression;
-  duplicate binding names in one arm are not an issue because an arm has one
-  pattern, and bindings shadow outer locals/fields inside the arm.
+  Pattern bindings are immutable locals scoped to their arm guard and
+  expression; duplicate binding names in one arm are not an issue because an
+  arm has one pattern, and bindings shadow outer locals/fields inside the arm
+  (including in the guard).
+- **Pattern guards:** any pattern may be followed by `if expression` before
+  `=>` (e.g. `Circle c if c.radius > 10 => ...`, `0 if ready => ...`,
+  `Color.Red if urgent => ...`, `_ if allowed() => ...`). The guard is an
+  ordinary expression checked as `Bool` (`T007` otherwise, message
+  `match guard must be Bool, found ...`), evaluated only after the pattern has
+  matched and its bindings are installed. A `false` guard falls through to the
+  next arm without evaluating the guarded arm's result expression; a `true`
+  guard evaluates the result and ends the match. Guards may use pattern
+  bindings (for example `c.radius` or a bound `value`), and may contain `match`,
+  calls, or type tests.
 - The scrutinee type must be `Int`, `Bool`, `String`, an enum type, or a
   non-nullable class/interface (including record) type (`T031` otherwise;
   nullable values, lists, and `Void` cannot be matched directly).
@@ -766,13 +788,19 @@ Int eval(Expr expr) {
     scrutinee type (a subtype or the same type); a pattern type that is not
     compatible is `T032`;
   - duplicate literal/enum patterns are unreachable (`T032`); a type pattern is
-    unreachable if its type is covered by an earlier type pattern or catch-all
-    (e.g. `Circle c` twice, or `Child c` after `Base b`); any arm after a
-    catch-all (`_` or a binding pattern) or after exhaustive coverage is
-    unreachable (`T032`).
+    unreachable if its type is covered by an earlier unguarded type pattern
+    (e.g. `Circle c` twice, or `Child c` after `Base b`), and any arm after an
+    unguarded catch-all (`_` or a binding pattern) or after exhaustive coverage
+    is unreachable (`T032`);
+  - guarded arms do not count as coverage: a guarded arm never makes a later
+    arm unreachable (guarded duplicates and subtypes after guarded supertypes
+    remain reachable), but an earlier unguarded arm that already covers the
+    pattern still makes a later guarded arm unreachable (`T032`).
 - The scrutinee is evaluated once. Arms are tested top to bottom; the first
-  matching arm's expression is evaluated and becomes the result. Evaluation is
-  otherwise lazy: unmatched arm expressions are not evaluated. Type patterns
+  arm whose pattern matches and whose guard (if any) evaluates to `true` has its
+  expression evaluated and becomes the result. Evaluation is lazy: guards are
+  evaluated only after their pattern matches, and unmatched arm expressions
+  (including arms whose guard returned `false`) are not evaluated. Type patterns
   test the runtime class/interface identity and subtype relations.
 - Result typing: all arm expressions must be assignable to a common result type.
   If the surrounding context supplies an expected type, arms are checked against
@@ -780,7 +808,9 @@ Int eval(Expr expr) {
   mismatch is `T001`. Arms whose type is `Never` (e.g. `panic(...)`) fit any
   result type and do not determine the common type. If every arm is `Never`, the
   match has type `Never` (or the expected type when one is known).
-- Exhaustiveness is required (`T033`):
+- Exhaustiveness is required (`T033`); guarded arms never contribute to
+  coverage (a guarded catch-all, literal, enum value, or subtype does not count
+  as covered — follow it with an unguarded arm or catch-all):
   - `Bool`: must cover `true` and `false`, or include a catch-all;
   - enum: must cover every enum value, or include a catch-all;
   - `Int` and `String`: must include a catch-all (`_`/binding);
@@ -800,7 +830,11 @@ Int eval(Expr expr) {
   equality tests and jumps; type patterns compile to `IsInstance` class or
   interface checks (walking the runtime class hierarchy and flattened interface
   ids); catch-all/binding arms bind the scrutinee slot and jump to the result.
-  The final arm value is the expression result.
+  A guard compiles after the pattern test/binding: a false jump targets the next
+  arm, so bindings are installed before the guard runs and the arm value is
+  skipped. A guarded catch-all does not terminate arm compilation; later arms
+  remain reachable, while an unguarded catch-all does. The final arm value is
+  the expression result.
 
 ### 5.8 Null safety
 
@@ -1019,7 +1053,7 @@ Not implemented yet: user-defined generics, a named `module` system beyond
 packages, static members,
 secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
 `Map` and other collections, string indexing/slicing, closures/first-class
-functions, field-level flow-narrowing, pattern guards, smart casts, `Result`/`?`,
+functions, field-level flow-narrowing, smart casts, `Result`/`?`,
 exceptions, concurrency, reflection, test blocks, dependency resolution,
 formatter, and metaprogramming.
 

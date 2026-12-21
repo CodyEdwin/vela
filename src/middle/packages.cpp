@@ -677,9 +677,19 @@ private:
                             arm.pattern.type_name = symbol->qualified;
                         }
                     }
+                    ctx.scopes.emplace_back();
+                    if ((arm.pattern.kind == PatternKind::Type ||
+                         arm.pattern.kind == PatternKind::Binding) &&
+                        !arm.pattern.binding_name.empty() && arm.pattern.binding_name != "_") {
+                        ctx.scopes.back().insert(arm.pattern.binding_name);
+                    }
+                    if (arm.guard) {
+                        rewrite_expr(ctx, *arm.guard);
+                    }
                     if (arm.value) {
                         rewrite_expr(ctx, *arm.value);
                     }
+                    ctx.scopes.pop_back();
                 }
                 break;
             }

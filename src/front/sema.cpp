@@ -3350,6 +3350,7 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
     for (const MatchArm& arm : match.arms) {
         push_scope();
         const Pattern& pattern = arm.pattern;
+        const bool has_guard = arm.guard != nullptr;
         HirPattern hir_pattern;
         hir_pattern.span = pattern.span;
         bool unreachable = wildcard_seen || coverage_complete;
@@ -3368,8 +3369,10 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     covered_enum.size() == enum_info->values.size()) {
                     unreachable = true;
                 }
-                wildcard_seen = true;
-                coverage_complete = true;
+                if (!has_guard) {
+                    wildcard_seen = true;
+                    coverage_complete = true;
+                }
                 break;
             case PatternKind::Binding: {
                 hir_pattern.kind = HirPattern::Kind::Binding;
@@ -3380,8 +3383,10 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                                                    pattern.span);
                     hir_pattern.binding_slot = slot;
                 }
-                wildcard_seen = true;
-                coverage_complete = true;
+                if (!has_guard) {
+                    wildcard_seen = true;
+                    coverage_complete = true;
+                }
                 break;
             }
             case PatternKind::IntLit:
@@ -3395,7 +3400,9 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     if (wildcard_seen || covered_ints.count(pattern.int_value) != 0) {
                         unreachable = true;
                     }
-                    covered_ints.insert(pattern.int_value);
+                    if (!has_guard) {
+                        covered_ints.insert(pattern.int_value);
+                    }
                 }
                 break;
             case PatternKind::BoolLit:
@@ -3410,7 +3417,9 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     if (wildcard_seen || covered) {
                         unreachable = true;
                     }
-                    covered = true;
+                    if (!has_guard) {
+                        covered = true;
+                    }
                 }
                 break;
             case PatternKind::StringLit:
@@ -3424,7 +3433,9 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                     if (wildcard_seen || covered_strings.count(pattern.string_value) != 0) {
                         unreachable = true;
                     }
-                    covered_strings.insert(pattern.string_value);
+                    if (!has_guard) {
+                        covered_strings.insert(pattern.string_value);
+                    }
                 }
                 break;
             case PatternKind::EnumValue: {
@@ -3457,7 +3468,9 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                         if (wildcard_seen || covered_enum.count(value_found->second) != 0) {
                             unreachable = true;
                         }
-                        covered_enum.insert(value_found->second);
+                        if (!has_guard) {
+                            covered_enum.insert(value_found->second);
+                        }
                     }
                 }
                 break;
@@ -3506,10 +3519,12 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                                     break;
                                 }
                             }
-                            seen_type_patterns.push_back(pattern_type);
-                            if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
-                                if (sealed_type_covered(scrutinee_type, seen_type_patterns)) {
-                                    coverage_complete = true;
+                            if (!has_guard) {
+                                seen_type_patterns.push_back(pattern_type);
+                                if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
+                                    if (sealed_type_covered(scrutinee_type, seen_type_patterns)) {
+                                        coverage_complete = true;
+                                    }
                                 }
                             }
                             compatible = true;
@@ -3529,6 +3544,16 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
 
         if (unreachable) {
             diagnostics_.error("T032", pattern.span, "unreachable match arm");
+        }
+
+        HirExprPtr guard_hir;
+        if (arm.guard) {
+            guard_hir = check_expr(*arm.guard, Type::bool_type());
+            if (guard_hir->type.is_valid() && !guard_hir->type.is_error() &&
+                guard_hir->type != Type::bool_type()) {
+                diagnostics_.error("T007", arm.guard->span,
+                                   "match guard must be Bool, found " + guard_hir->type.name());
+            }
         }
 
         const Type arm_expected =
@@ -3560,6 +3585,7 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
 
         HirMatchArm hir_arm;
         hir_arm.pattern = std::move(hir_pattern);
+        hir_arm.guard = std::move(guard_hir);
         hir_arm.value = std::move(value);
         hir_arm.span = arm.span;
         arms.push_back(std::move(hir_arm));

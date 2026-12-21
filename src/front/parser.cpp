@@ -1641,7 +1641,7 @@ std::optional<Pattern> Parser::parse_pattern() {
             scan += 2;
         }
         const Token& after = peek(scan);
-        if (after.kind == TokenKind::FatArrow) {
+        if (after.kind == TokenKind::FatArrow || after.kind == TokenKind::KwIf) {
             if (scan == 1) {
                 advance();
                 Pattern pattern;
@@ -1761,6 +1761,13 @@ ExprPtr Parser::parse_match() {
         if (!pattern) {
             return nullptr;
         }
+        ExprPtr guard;
+        if (match(TokenKind::KwIf)) {
+            guard = parse_expression();
+            if (!guard) {
+                return nullptr;
+            }
+        }
         if (!expect_token(TokenKind::FatArrow, "P001", "expected '=>' after the match pattern")) {
             return nullptr;
         }
@@ -1771,6 +1778,7 @@ ExprPtr Parser::parse_match() {
         MatchArm arm;
         arm.span = merge_spans(pattern->span, value->span);
         arm.pattern = std::move(*pattern);
+        arm.guard = std::move(guard);
         arm.value = std::move(value);
         node->arms.push_back(std::move(arm));
         if (match(TokenKind::Comma)) {

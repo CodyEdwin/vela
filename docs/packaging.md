@@ -150,7 +150,7 @@ inputs. The archive contains:
 
 ```
 Manifest-Version: 1.0
-Vela-Version: 0.14.0-dev
+Vela-Version: 0.15.0-dev
 Package-Name: com.example.app
 Package-Version: 1.2.3
 Main-Function: com.example.app.main

@@ -1,0 +1,88 @@
+sealed interface Shape permits Circle, Rect {
+    Int area();
+}
+
+class Circle(final Int radius) implements Shape {
+    Int area() { return radius * radius; }
+}
+
+class Rect(final Int width, final Int height) implements Shape {
+    Int area() { return width * height; }
+}
+
+enum Priority {
+    Low,
+    High,
+}
+
+class Counter(final Bool allow) {
+    Int guardChecks = 0;
+    Int valuePicks = 0;
+
+    Bool allowed() {
+        guardChecks = guardChecks + 1;
+        return allow;
+    }
+
+    String pick(String label) {
+        valuePicks = valuePicks + 1;
+        return label;
+    }
+}
+
+String shapeLabel(Shape shape) {
+    return match (shape) {
+        Circle c if c.radius > 10 => "big-circle:{c.radius}",
+        Circle c => "circle:{c.radius}",
+        Rect r if r.width == r.height => "square:{r.width}",
+        Rect r => "rect:{r.width}x{r.height}",
+    };
+}
+
+String priorityLabel(Priority priority, Bool urgent) {
+    return match (priority) {
+        Priority.High if urgent => "high-urgent",
+        Priority.High => "high",
+        Priority.Low => "low",
+    };
+}
+
+String sizeLabel(Int n) {
+    return match (n) {
+        value if value > 100 => "huge:{value}",
+        value if value > 10 => "big:{value}",
+        value if value < 0 => "negative:{value}",
+        value => "small:{value}",
+    };
+}
+
+String pickFirst(Int n, Counter counter) {
+    return match (n) {
+        0 if counter.allowed() => counter.pick("zero"),
+        _ if counter.allowed() => counter.pick("other"),
+        _ => counter.pick("fallback"),
+    };
+}
+
+Void main() {
+    println(shapeLabel(Circle(12)));
+    println(shapeLabel(Circle(3)));
+    println(shapeLabel(Rect(4, 4)));
+    println(shapeLabel(Rect(2, 5)));
+
+    println(priorityLabel(Priority.High, true));
+    println(priorityLabel(Priority.High, false));
+    println(priorityLabel(Priority.Low, true));
+
+    println(sizeLabel(250));
+    println(sizeLabel(42));
+    println(sizeLabel(-7));
+    println(sizeLabel(5));
+
+    Counter denied = Counter(false);
+    println("{pickFirst(0, denied)} checks={denied.guardChecks} picks={denied.valuePicks}");
+    Counter allowed = Counter(true);
+    println("{pickFirst(0, allowed)} checks={allowed.guardChecks} picks={allowed.valuePicks}");
+    Counter skipped = Counter(true);
+    println("{pickFirst(5, skipped)} checks={skipped.guardChecks} picks={skipped.valuePicks}");
+}

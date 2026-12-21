@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.14.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.15.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §10. Do not
@@ -137,8 +137,11 @@ and `x!` unwraps with runtime `R006` on null. Interfaces can extend multiple
 interfaces. Sealed classes/interfaces (`sealed class Expr permits Num, Add`)
 form closed hierarchies; sealed classes cannot be instantiated directly, direct
 subtypes must be permitted (`T038`), and `match` supports class/interface/record
-type patterns (`Circle c`), typed wildcards (`Circle _`), and binding patterns
-(`other`), with exhaustive checking over sealed hierarchies. Packages/imports
+type patterns (`Circle c`), typed wildcards (`Circle _`), binding patterns
+(`other`), and optional `if` guards (`pattern if expr => result`; guards are
+Bool, run after binding, fall through on false, and do not count toward
+exhaustiveness/reachability coverage), with exhaustive checking over sealed
+hierarchies. Packages/imports
 follow Java-style rules with top-level `public` exports (package-private by
 default; `M005` across packages); interfaces may declare public default methods
 with bodies (class methods override defaults; conflicting defaults require an
@@ -164,3 +167,4 @@ files can be used as classpath libraries. Diagnostics are documented in
 - **0.12.0-dev** — Interface default methods with bodies, virtual dispatch fallback, interface/class default conflict rules (`T039`), diamond specificity, package support.
 - **0.13.0-dev** — Top-level `public` exports with package-private defaults, cross-package visibility enforcement (`M005`).
 - **0.14.0-dev** — `is` type tests and `as` casts (nominal class/interface/enum/record targets, null-aware casts, flow narrowing, `T040`, `R007`, VELC v3).
+- **0.15.0-dev** — `match` pattern guards (`pattern if expr => result`), guard-aware exhaustiveness/reachability, lazy fallthrough and binding scope for guards (`T007`), `examples/pattern_guards.vela`.

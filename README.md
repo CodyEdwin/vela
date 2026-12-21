@@ -9,15 +9,15 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.14.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.15.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
 > dispatch, enums with exhaustive `match` expressions, records with structural
 > equality, `private`/`public` member
 > visibility, flow-sensitive null safety (`T?`, `null`, `!`), sealed type
-> hierarchies with class/interface type patterns and binding patterns in
-> `match`, interface default methods, Java-style packages/imports with
+> hierarchies with class/interface type patterns, binding patterns, and pattern
+> guards in `match`, interface default methods, Java-style packages/imports with
 > top-level `public`/package-private visibility, `is`/`as` type tests and casts,
 > `.vpk` packaging and classpath libraries, `List<T>`, `for` loops, string
 > interpolation, and `panic`/`assert`. Generics, closures, `Result`, the
@@ -120,9 +120,13 @@ Void main() {
   type/binding patterns in `match`. No abstract classes, `super`, or secondary
   constructors yet.
 - **Enums and `match`:** `enum Color { Red, Green, Blue }`; constants are
-  `Color.Red`; `match (value) { pattern => expression, ... }` with literal,
-  enum-constant, and `_` wildcard patterns; exhaustive checking for enums and
-  `Bool`; required wildcard for `Int`/`String`; arm result type checking.
+  `Color.Red`; `match (value) { pattern [if guard] => expression, ... }` with
+  literal, enum-constant, type, binding, and `_` wildcard patterns plus optional
+  `if` guards (Bool `T007`; guarded arms fall through on false and do not count
+  toward exhaustiveness/reachability coverage); exhaustive checking for enums,
+  `Bool`, and sealed hierarchies; required wildcard for `Int`/`String`; arm
+  result type checking. Bindings are visible in both the guard and the arm
+  value.
 - **Records:** `record Point(Int x, Int y);` creates immutable tuple values with
   component access (`p.x`), structural equality (`p == Point(1, 2)`), and
   `Name(x, y)` printing, usable in lists/fields/returns.
@@ -144,8 +148,10 @@ Void main() {
 - **Sealed types and patterns:** `sealed class Expr permits Num, Add`, `sealed
   interface Shape permits Circle, Rect, Group`; sealed classes are
   non-instantiable sum roots; `match` supports `Circle c => ...` type patterns,
-  `Type _` typed wildcards, and `other => ...` binding patterns; exhaustive
-  checking for sealed hierarchies, including nested sealed interfaces.
+  `Type _` typed wildcards, `other => ...` binding patterns, and `if` guards
+  (`Circle c if c.radius > 10 => ...`); exhaustive checking for sealed
+  hierarchies, including nested sealed interfaces, with guarded arms excluded
+  from coverage.
 - **Interface default methods:** `interface Greeter { String greet() { ... }
   }`; classes inherit/override defaults, superinterface overrides and diamonds
   resolve by specificity, conflicting defaults (or abstract+default pairs)
@@ -216,8 +222,8 @@ Void main() {
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
-`interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`, and
-the `package_demo` multi-file project. See
+`interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`,
+`pattern_guards`, and the `package_demo` multi-file project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -312,8 +318,10 @@ error[R001]: division by zero
   permits (`T038`), non-instantiable sealed classes, class/interface/record type
   patterns (`Type name`, `Type _`), bare binding patterns, immutable per-arm
   binding locals, runtime `IsInstance` class/interface tests, sealed hierarchy
-  exhaustiveness (including nested sealed interfaces), and pattern diagnostics
-  (`T031`/`T032`/`T033`).
+  exhaustiveness (including nested sealed interfaces), pattern guards (`if`
+  expressions evaluated after pattern/binding match with lazy fallthrough and
+  guard-aware exhaustiveness/reachability), and pattern diagnostics
+  (`T031`/`T032`/`T033`/`T007`).
 - **Packages/imports:** optional `package` declaration, single and wildcard
   `import`s, multi-file packages with same-package visibility, Java-like
   resolution precedence, package-qualified internal names, source roots and
@@ -321,7 +329,7 @@ error[R001]: division by zero
   names/`extends`/`implements`.
 - **Packaging/toolchain:** `vela build` (source file or `vela.toml` project,
   `--library`, `-o`), deterministic stored-only ZIP `.vpk` writer/reader,
-  `META-INF/MANIFEST.MF`, `VELC` v1 bytecode codec with validation and embedded
+  `META-INF/MANIFEST.MF`, `VELC` v3 bytecode codec with validation and embedded
   source snapshots, `vela run app.vpk`, `vela check app.vpk`, `vela list`, and
   `.vpk` classpath libraries.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, class
@@ -368,8 +376,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces
   (including interface inheritance), virtual dispatch, field hiding,
   constructors, enums, `match` (including sealed types, class/interface type
-  patterns, and binding patterns), records, member visibility, and null safety
-  and interface default methods (done); pattern guards still to come.
+  patterns, binding patterns, and `if` guards), records, member visibility,
+  null safety, and interface default methods (done).
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
   compilation, and classpath `.vpk` libraries (done); closures/first-class
   functions, `Result`/`?`, user-defined generics, standard library, and
@@ -405,7 +413,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 
 ## Documentation
 
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.4)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.15)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

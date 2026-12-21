@@ -4,6 +4,31 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.15.0-dev: match pattern guards
+
+### Added
+
+- **Pattern guards:** any `match` pattern may be followed by `if expression`
+  before `=>` (`Circle c if c.radius > 10 => ...`, `0 if ready => ...`,
+  `Color.Red if urgent => ...`, `_ if allowed() => ...`). Guards are ordinary
+  expressions checked as `Bool` (`T007` `match guard must be Bool, found ...`),
+  evaluated only after the pattern matches and its bindings are installed, and
+  can use those bindings. A `false` guard falls through to the next arm without
+  evaluating the guarded arm's value; a `true` guard evaluates the value and
+  returns it.
+- **Guard-aware coverage and reachability:** guarded arms never contribute to
+  exhaustiveness (`T033`) or reachability coverage (`T032`), so a guarded
+  catch-all/subtype does not cover later arms or satisfy exhaustiveness, while
+  guarded duplicates/subtypes remain reachable. Earlier unguarded coverage still
+  makes later guarded arms unreachable.
+- **Bytecode/compiler:** pattern guards lower to a guard expression plus a jump
+  to the next arm after pattern tests and binding stores; guarded catch-alls do
+  not terminate arm compilation. No new opcodes and no `VELC` format change.
+- New `tests/pattern_guards_tests.cpp` (parser, sema, VM, cross-package, codec)
+  and `examples/pattern_guards.vela` with smoke coverage; spec Draft 0.15,
+  grammar, diagnostics, README, and AGENTS updated; CLI version is now
+  `0.15.0-dev`.
+
 ## [Unreleased] — 0.14.0-dev: type tests and casts (`is`/`as`)
 
 ### Added
