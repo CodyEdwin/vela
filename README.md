@@ -8,10 +8,11 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with 
 runtime dependencies beyond the C++ standard library. The language itself is also
 called Vela; the compiler binary is `vela`.
 
-> **Status: M1 vertical slice (v0.1.0).** The full pipeline works end to end:
-> lexer → parser → type checker → HIR → bytecode → VM. Classes, generics, modules,
-> records, collections, the garbage collector, and the AI/agent tooling are planned
-> in later milestones — see [Roadmap](#roadmap).
+> **Status: M1 complete, M2 in progress.** The full pipeline works end to end:
+> lexer → parser → type checker → HIR → bytecode → GC-managed VM. The runtime now
+> has a precise mark-and-sweep heap for strings; classes, generics, modules,
+> collections, and the AI/agent tooling are planned in later milestones — see
+> [Roadmap](#roadmap).
 
 ## Quick start
 

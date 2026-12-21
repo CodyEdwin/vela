@@ -46,6 +46,7 @@ vela_configure_target(vela_middle)
 target_link_libraries(vela_middle PUBLIC vela_front)
 
 add_library(vela_vm STATIC
+    src/vm/heap.cpp
     src/vm/vm.cpp
 )
 vela_configure_target(vela_vm)
@@ -64,6 +65,7 @@ add_executable(vela_tests
     tests/parser_tests.cpp
     tests/sema_tests.cpp
     tests/vm_tests.cpp
+    tests/gc_tests.cpp
 )
 vela_configure_target(vela_tests)
 target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)

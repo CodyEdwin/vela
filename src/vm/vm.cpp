@@ -29,12 +29,27 @@ std::string type_of_value(const Value& value) {
     if (std::holds_alternative<Unit>(value)) return "Void";
     if (std::holds_alternative<std::int64_t>(value)) return "Int";
     if (std::holds_alternative<bool>(value)) return "Bool";
-    return "String";
+    if (std::holds_alternative<StringObj*>(value)) return "String";
+    return "List";
+}
+
+Value materialise_constant(Heap& heap, const ConstantValue& constant) {
+    if (const auto* string = std::get_if<std::string>(&constant)) {
+        return Value{heap.allocate_string(*string)};
+    }
+    if (const auto* integer = std::get_if<std::int64_t>(&constant)) {
+        return Value{*integer};
+    }
+    if (const auto* boolean = std::get_if<bool>(&constant)) {
+        return Value{*boolean};
+    }
+    return Value{Unit{}};
 }
 
 } // namespace
 
-Vm::Vm(const BytecodeProgram& program, std::ostream& out) : program_(program), out_(out) {}
+Vm::Vm(const BytecodeProgram& program, std::ostream& out, VmOptions options)
+    : program_(program), out_(out), options_(options), heap_(options.gc_threshold) {}
 
 RuntimeError Vm::make_error(const std::string& code, const std::string& message,
                             std::uint32_t top_offset) const {
@@ -63,9 +78,24 @@ std::unexpected<RuntimeError> Vm::fail(const std::string& code, const std::strin
     return std::unexpected<RuntimeError>(make_error(code, message, top_offset));
 }
 
+void Vm::collect_garbage() {
+    heap_.collect([this](Heap& heap) {
+        for (const Value& value : stack_) {
+            heap.mark(value);
+        }
+        for (const std::vector<Value>& pool : constants_) {
+            for (const Value& value : pool) {
+                heap.mark(value);
+            }
+        }
+    });
+}
+
 std::expected<void, RuntimeError> Vm::run() {
     frames_.clear();
     stack_.clear();
+    constants_.clear();
+    heap_.reset();
 
     if (program_.main_index < 0 ||
         static_cast<std::size_t>(program_.main_index) >= program_.functions.size()) {
@@ -79,10 +109,27 @@ std::expected<void, RuntimeError> Vm::run() {
         return std::unexpected<RuntimeError>(
             RuntimeError{"R091", "invalid main function metadata", {}});
     }
+
+    // Materialise compile-time constants as runtime values. All string
+    // constants become GC-managed objects and stay rooted for the whole run.
+    constants_.resize(program_.functions.size());
+    for (std::size_t i = 0; i < program_.functions.size(); ++i) {
+        const FunctionBytecode& function = program_.functions[i];
+        auto& pool = constants_[i];
+        pool.reserve(function.constants.size());
+        for (const ConstantValue& constant : function.constants) {
+            pool.push_back(materialise_constant(heap_, constant));
+        }
+    }
+
     stack_.resize(static_cast<std::size_t>(main_function.local_count), Value{Unit{}});
     frames_.push_back(Frame{main_index, 0, 0});
 
     while (!frames_.empty()) {
+        if (heap_.should_collect()) {
+            collect_garbage();
+        }
+
         Frame& frame = frames_.back();
         const FunctionBytecode& function = program_.functions[frame.function_index];
         if (frame.ip >= function.code.size()) {
@@ -99,11 +146,11 @@ std::expected<void, RuntimeError> Vm::run() {
 
         switch (instruction.op) {
             case OpCode::Constant: {
-                if (instruction.a < 0 ||
-                    static_cast<std::size_t>(instruction.a) >= function.constants.size()) {
+                const auto& pool = constants_[frame.function_index];
+                if (instruction.a < 0 || static_cast<std::size_t>(instruction.a) >= pool.size()) {
                     return invalid("constant index out of range");
                 }
-                stack_.push_back(function.constants[static_cast<std::size_t>(instruction.a)]);
+                stack_.push_back(pool[static_cast<std::size_t>(instruction.a)]);
                 break;
             }
             case OpCode::Pop: {
@@ -150,11 +197,18 @@ std::expected<void, RuntimeError> Vm::run() {
                         break;
                     }
                 }
-                if (std::holds_alternative<std::string>(lhs) &&
-                    std::holds_alternative<std::string>(rhs)) {
-                    std::string right = std::get<std::string>(std::move(rhs));
-                    std::string left = std::get<std::string>(std::move(lhs));
-                    stack_.push_back(Value{std::move(left) + right});
+                if (std::holds_alternative<StringObj*>(lhs) &&
+                    std::holds_alternative<StringObj*>(rhs)) {
+                    StringObj* right = std::get<StringObj*>(rhs);
+                    StringObj* left = std::get<StringObj*>(lhs);
+                    if (left == nullptr || right == nullptr) {
+                        return invalid("null string in Add");
+                    }
+                    // No collection happens inside an instruction, so `left`
+                    // and `right` stay valid until the new string is stored on
+                    // the stack.
+                    std::string combined = left->data + right->data;
+                    stack_.push_back(Value{heap_.allocate_string(std::move(combined))});
                     break;
                 }
                 return fail("R090", "invalid bytecode: Add on " + type_of_value(lhs) + " and " +
@@ -240,7 +294,7 @@ std::expected<void, RuntimeError> Vm::run() {
                 stack_.pop_back();
                 Value lhs = std::move(stack_.back());
                 stack_.pop_back();
-                const bool equal = values_equal(lhs, rhs);
+                const bool equal = runtime_values_equal(lhs, rhs);
                 stack_.push_back(Value{instruction.op == OpCode::Equal ? equal : !equal});
                 break;
             }

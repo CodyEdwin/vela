@@ -168,12 +168,15 @@ vertical slice small and correct, and defers these without changing the pipeline
 - **AST and HIR allocation:** `std::unique_ptr` trees, not `std::pmr` arenas yet.
   Arena allocation will be introduced with the module loader / larger AST or when
   profiling shows a need.
-- **Runtime strings:** `Value` stores `std::string` by value (immutable copy
-  semantics). That is correct but copy-heavy and not final. M2 introduces the
-  GC heap (`GcObject` base, `StringObj`, collections, class instances) and `Value`
-  becomes a tagged value holding a GC pointer; VM roots will be the value stack and
-  frame slots. No AST/HIR types should depend on `std::string`-in-`Value` details
-  beyond `ir/value.hpp` helpers.
+- **Runtime values and GC:** runtime strings live on a precise, non-moving
+  mark-and-sweep heap (`src/vm/heap.*`). `Value` holds non-owning pointers to
+  `StringObj`/`ListObj`; compile-time constants stay as `ConstantValue`
+  (`std::string`) and are materialised into heap strings when a function is loaded.
+  The VM collects at instruction boundaries, with the value stack and all
+  materialised constant pools as roots. No collection happens inside an instruction,
+  so raw pointers held across an allocation within one instruction are safe.
+  M2 extends this heap with lists and (later) class instances; M5/M6 may tune the GC
+  (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

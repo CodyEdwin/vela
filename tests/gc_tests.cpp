@@ -1,0 +1,153 @@
+#include "test_framework.hpp"
+#include "test_helpers.hpp"
+
+#include "middle/pipeline.hpp"
+#include "vm/heap.hpp"
+#include "vm/vm.hpp"
+
+#include <sstream>
+#include <string>
+
+using namespace vela;
+using namespace vela_test;
+
+TEST_CASE(heap_collects_unreachable_strings) {
+    Heap heap(64);
+    StringObj* alive = heap.allocate_string("alive");
+    StringObj* dead = heap.allocate_string("dead");
+    (void)dead;
+    CHECK_EQ(heap.object_count(), 2U);
+    CHECK(heap.should_collect());
+
+    Value root{alive};
+    heap.collect([&](Heap& h) { h.mark(root); });
+
+    CHECK_EQ(heap.object_count(), 1U);
+    CHECK_EQ(heap.collections(), 1U);
+    CHECK_EQ(alive->data, std::string("alive")); // survivor did not move
+}
+
+TEST_CASE(heap_marks_nested_lists) {
+    Heap heap(32);
+    StringObj* item = heap.allocate_string("nested");
+    ListObj* list = heap.allocate_list();
+    list->items.push_back(Value{item});
+    StringObj* dead = heap.allocate_string("garbage");
+    (void)dead;
+
+    Value root{list};
+    heap.collect([&](Heap& h) { h.mark(root); });
+
+    CHECK_EQ(heap.object_count(), 2U);
+    CHECK_EQ(list->items.size(), 1U);
+    CHECK_EQ(as_string(list->items[0])->data, std::string("nested"));
+    CHECK_EQ(item->data, std::string("nested"));
+}
+
+TEST_CASE(heap_reset_clears_everything) {
+    Heap heap(16);
+    (void)heap.allocate_string("one");
+    CHECK_EQ(heap.object_count(), 1U);
+    heap.reset();
+    CHECK_EQ(heap.object_count(), 0U);
+    CHECK_EQ(heap.bytes_allocated(), 0U);
+    CHECK_EQ(heap.collections(), 0U);
+}
+
+TEST_CASE(vm_collects_string_garbage_under_pressure) {
+    SourceManager sources;
+    const FileId file = sources.add("gc.vela",
+        "fun main() {\n"
+        "    var i = 0\n"
+        "    while (i < 500) {\n"
+        "        \"garbage\" + \"string\" + \"more\"\n"
+        "        i = i + 1\n"
+        "    }\n"
+        "    println(\"done\")\n"
+        "}\n");
+    DiagnosticBag bag;
+    CompiledProgram compiled = compile_program(sources, file, bag, true);
+    CHECK(compiled.ok());
+    if (!compiled.ok()) {
+        return;
+    }
+
+    std::ostringstream out;
+    VmOptions options;
+    options.gc_threshold = 128;
+    Vm vm(*compiled.bytecode, out, options);
+    auto result = vm.run();
+    CHECK(result.has_value());
+    CHECK_EQ(out.str(), std::string("done\n"));
+    CHECK(vm.heap().collections() > 5U);
+    // Only a small number of constant strings should remain alive; temporary
+    // concatenation results were collected.
+    CHECK(vm.heap().object_count() < 20U);
+}
+
+TEST_CASE(vm_preserves_live_strings_under_gc_pressure) {
+    SourceManager sources;
+    const FileId file = sources.add("gc_live.vela",
+        "fun repeat(unit: String, count: Int) -> String {\n"
+        "    var result = \"\"\n"
+        "    var i = 0\n"
+        "    while (i < count) {\n"
+        "        result = result + unit\n"
+        "        i = i + 1\n"
+        "    }\n"
+        "    return result\n"
+        "}\n"
+        "fun main() {\n"
+        "    val prefix = \"prefix:\"\n"
+        "    val text = repeat(\"ab\", 100)\n"
+        "    println(prefix + text)\n"
+        "}\n");
+    DiagnosticBag bag;
+    CompiledProgram compiled = compile_program(sources, file, bag, true);
+    CHECK(compiled.ok());
+    if (!compiled.ok()) {
+        return;
+    }
+
+    std::ostringstream out;
+    VmOptions options;
+    options.gc_threshold = 64;
+    Vm vm(*compiled.bytecode, out, options);
+    auto result = vm.run();
+    CHECK(result.has_value());
+    CHECK(vm.heap().collections() > 5U);
+
+    std::string expected = "prefix:";
+    for (int i = 0; i < 100; ++i) {
+        expected += "ab";
+    }
+    expected += "\n";
+    CHECK_EQ(out.str(), expected);
+}
+
+TEST_CASE(vm_can_run_twice_with_fresh_heap_state) {
+    SourceManager sources;
+    const FileId file = sources.add("rerun.vela",
+        "fun greet(name: String) -> String {\n"
+        "    return \"hi \" + name\n"
+        "}\n"
+        "fun main() {\n"
+        "    println(greet(\"Vela\"))\n"
+        "}\n");
+    DiagnosticBag bag;
+    CompiledProgram compiled = compile_program(sources, file, bag, true);
+    CHECK(compiled.ok());
+    if (!compiled.ok()) {
+        return;
+    }
+
+    std::ostringstream out;
+    VmOptions options;
+    options.gc_threshold = 32;
+    Vm vm(*compiled.bytecode, out, options);
+    CHECK(vm.run().has_value());
+    const std::size_t objects_after_first = vm.heap().object_count();
+    CHECK(vm.run().has_value());
+    CHECK_EQ(out.str(), std::string("hi Vela\nhi Vela\n"));
+    CHECK_EQ(vm.heap().object_count(), objects_after_first);
+}

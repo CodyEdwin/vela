@@ -4,6 +4,25 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — M2 (in progress)
+
+### Added
+
+- **Garbage-collected heap:** precise non-moving mark-and-sweep heap
+  (`src/vm/heap.*`) with `GcObject`, `StringObj`, `ListObj`, root marking, and
+  geometric collection thresholds. Runtime strings are now immutable heap objects;
+  compile-time constants are materialised into heap values per run.
+- **GC stress tests:** collection during string-heavy loops, live string
+  preservation across calls, heap marking of nested lists, and repeatable VM runs
+  (`tests/gc_tests.cpp`).
+- `VmOptions::gc_threshold` and `Vm::heap()` so tests and embedders can configure
+  and inspect heap behaviour; `Vm` now resets its heap and constant pools per run.
+
+### Changed
+
+- `Value` in `ir/value.hpp` now stores GC pointers for strings/lists; bytecode
+  constants use the separate compile-time `ConstantValue` variant.
+
 ## [0.1.0] — 2026-12-20 — M1 vertical slice
 
 The first end-to-end slice of the compiler, VM, and CLI. This is a development

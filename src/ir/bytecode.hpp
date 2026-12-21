@@ -104,7 +104,7 @@ struct FunctionBytecode {
     int arity = 0;
     int local_count = 0;
     std::vector<Instruction> code;
-    std::vector<Value> constants;
+    std::vector<ConstantValue> constants;
     FileId file = 0;
     Type return_type = Type::unit();
 };

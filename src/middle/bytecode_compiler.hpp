@@ -20,7 +20,7 @@ public:
 
 private:
     std::uint32_t offset_of(Span span) const;
-    int add_constant(FunctionBytecode& out, const Value& value);
+    int add_constant(FunctionBytecode& out, const ConstantValue& value);
     void emit(FunctionBytecode& out, OpCode op, std::int32_t a, std::int32_t b, std::uint32_t offset);
     std::size_t emit_jump(FunctionBytecode& out, OpCode op, std::uint32_t offset);
     void patch_jump(FunctionBytecode& out, std::size_t index, std::size_t target);

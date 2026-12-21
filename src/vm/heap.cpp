@@ -1,0 +1,172 @@
+#include "vm/heap.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace vela {
+
+Heap::Heap(std::size_t initial_threshold)
+    : next_collection_(std::max<std::size_t>(initial_threshold, 1)),
+      initial_threshold_(std::max<std::size_t>(initial_threshold, 1)) {}
+
+StringObj* Heap::allocate_string(std::string data) {
+    auto object = std::make_unique<StringObj>(std::move(data));
+    StringObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
+ListObj* Heap::allocate_list() {
+    auto object = std::make_unique<ListObj>();
+    ListObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
+std::size_t Heap::object_size(const GcObject& object) {
+    switch (object.kind) {
+        case GcKind::String: {
+            const auto& string = static_cast<const StringObj&>(object);
+            return sizeof(StringObj) + string.data.capacity();
+        }
+        case GcKind::List: {
+            const auto& list = static_cast<const ListObj&>(object);
+            return sizeof(ListObj) + list.items.capacity() * sizeof(Value);
+        }
+    }
+    return sizeof(GcObject);
+}
+
+void Heap::mark_object(GcObject* object) {
+    if (object == nullptr || object->marked) {
+        return;
+    }
+    object->marked = true;
+    worklist_.push_back(object);
+}
+
+void Heap::mark(const Value& value) {
+    if (const auto* string = std::get_if<StringObj*>(&value)) {
+        mark_object(*string);
+        return;
+    }
+    if (const auto* list = std::get_if<ListObj*>(&value)) {
+        mark_object(*list);
+    }
+}
+
+void Heap::trace_worklist() {
+    while (!worklist_.empty()) {
+        GcObject* object = worklist_.back();
+        worklist_.pop_back();
+        switch (object->kind) {
+            case GcKind::String:
+                break;
+            case GcKind::List: {
+                auto& list = static_cast<ListObj&>(*object);
+                for (const Value& item : list.items) {
+                    mark(item);
+                }
+                break;
+            }
+        }
+    }
+}
+
+void Heap::collect(const std::function<void(Heap&)>& visit_roots) {
+    worklist_.clear();
+    visit_roots(*this);
+    trace_worklist();
+
+    std::vector<std::unique_ptr<GcObject>> survivors;
+    survivors.reserve(objects_.size());
+    std::size_t live_bytes = 0;
+    for (std::unique_ptr<GcObject>& object : objects_) {
+        if (object->marked) {
+            object->marked = false;
+            live_bytes += object_size(*object);
+            survivors.push_back(std::move(object));
+        }
+    }
+    objects_.swap(survivors);
+    bytes_allocated_ = live_bytes;
+    const std::size_t grown = live_bytes > (static_cast<std::size_t>(-1) / 2)
+                                  ? static_cast<std::size_t>(-1)
+                                  : live_bytes * 2;
+    next_collection_ = std::max(initial_threshold_, grown);
+    ++collections_;
+}
+
+void Heap::reset() {
+    objects_.clear();
+    worklist_.clear();
+    bytes_allocated_ = 0;
+    next_collection_ = initial_threshold_;
+    collections_ = 0;
+}
+
+namespace {
+
+std::string format_value(const Value& value, int depth) {
+    if (const auto* unit = std::get_if<Unit>(&value)) {
+        (void)unit;
+        return "()";
+    }
+    if (const auto* integer = std::get_if<std::int64_t>(&value)) {
+        return std::to_string(*integer);
+    }
+    if (const auto* boolean = std::get_if<bool>(&value)) {
+        return *boolean ? "true" : "false";
+    }
+    if (const auto* string = std::get_if<StringObj*>(&value)) {
+        return *string == nullptr ? std::string() : (*string)->data;
+    }
+    if (const auto* list = std::get_if<ListObj*>(&value)) {
+        if (*list == nullptr) {
+            return "[]";
+        }
+        if (depth >= 8) {
+            return "[...]";
+        }
+        std::string out = "[";
+        for (std::size_t i = 0; i < (*list)->items.size(); ++i) {
+            if (i != 0) {
+                out += ", ";
+            }
+            out += format_value((*list)->items[i], depth + 1);
+        }
+        out += "]";
+        return out;
+    }
+    return {};
+}
+
+} // namespace
+
+std::string value_to_string(const Value& value) {
+    return format_value(value, 0);
+}
+
+bool runtime_values_equal(const Value& lhs, const Value& rhs) {
+    if (lhs.index() != rhs.index()) {
+        return false;
+    }
+    if (const auto* left = std::get_if<StringObj*>(&lhs)) {
+        StringObj* left_obj = *left;
+        StringObj* right_obj = std::get<StringObj*>(rhs);
+        if (left_obj == nullptr || right_obj == nullptr) {
+            return left_obj == right_obj;
+        }
+        return left_obj->data == right_obj->data;
+    }
+    if (const auto* left = std::get_if<ListObj*>(&lhs)) {
+        // Lists compare by identity; structural equality is not part of the
+        // language yet.
+        return *left == std::get<ListObj*>(rhs);
+    }
+    return lhs == rhs;
+}
+
+} // namespace vela

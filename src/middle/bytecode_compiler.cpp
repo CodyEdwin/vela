@@ -10,9 +10,9 @@ std::uint32_t BytecodeCompiler::offset_of(Span span) const {
     return span.valid ? span.begin : 0;
 }
 
-int BytecodeCompiler::add_constant(FunctionBytecode& out, const Value& value) {
+int BytecodeCompiler::add_constant(FunctionBytecode& out, const ConstantValue& value) {
     for (std::size_t i = 0; i < out.constants.size(); ++i) {
-        if (values_equal(out.constants[i], value)) {
+        if (constants_equal(out.constants[i], value)) {
             return static_cast<int>(i);
         }
     }
@@ -40,7 +40,7 @@ void BytecodeCompiler::patch_jump(FunctionBytecode& out, std::size_t index, std:
 }
 
 void BytecodeCompiler::push_default_value(FunctionBytecode& out, Type type, std::uint32_t offset) {
-    Value value{Unit{}};
+    ConstantValue value{Unit{}};
     if (type == Type::int_type()) {
         value = std::int64_t{0};
     } else if (type == Type::bool_type()) {
@@ -134,7 +134,7 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
                 compile_expr(*ret.value, out);
                 emit(out, OpCode::Return, 0, 0, offset_of(ret.value->span));
             } else {
-                const int index = add_constant(out, Value{Unit{}});
+                const int index = add_constant(out, ConstantValue{Unit{}});
                 emit(out, OpCode::Constant, index, 0, offset);
                 emit(out, OpCode::Return, 0, 0, offset);
             }
@@ -153,25 +153,25 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
     const std::uint32_t offset = offset_of(expr.span);
     switch (expr.kind) {
         case HirExprKind::Error: {
-            const int index = add_constant(out, Value{std::int64_t{0}});
+            const int index = add_constant(out, ConstantValue{std::int64_t{0}});
             emit(out, OpCode::Constant, index, 0, offset);
             break;
         }
         case HirExprKind::IntLit: {
             const auto& lit = static_cast<const HirIntLit&>(expr);
-            const int index = add_constant(out, Value{lit.value});
+            const int index = add_constant(out, ConstantValue{lit.value});
             emit(out, OpCode::Constant, index, 0, offset);
             break;
         }
         case HirExprKind::BoolLit: {
             const auto& lit = static_cast<const HirBoolLit&>(expr);
-            const int index = add_constant(out, Value{lit.value});
+            const int index = add_constant(out, ConstantValue{lit.value});
             emit(out, OpCode::Constant, index, 0, offset);
             break;
         }
         case HirExprKind::StringLit: {
             const auto& lit = static_cast<const HirStringLit&>(expr);
-            const int index = add_constant(out, Value{lit.value});
+            const int index = add_constant(out, ConstantValue{lit.value});
             emit(out, OpCode::Constant, index, 0, offset);
             break;
         }
@@ -204,7 +204,7 @@ void BytecodeCompiler::compile_binary(const HirBinary& binary, FunctionBytecode&
         compile_expr(*binary.rhs, out);
         const std::size_t jump_end = emit_jump(out, OpCode::Jump, offset);
         patch_jump(out, jump_false, out.code.size());
-        const int false_index = add_constant(out, Value{false});
+        const int false_index = add_constant(out, ConstantValue{false});
         emit(out, OpCode::Constant, false_index, 0, offset);
         patch_jump(out, jump_end, out.code.size());
         return;
@@ -216,7 +216,7 @@ void BytecodeCompiler::compile_binary(const HirBinary& binary, FunctionBytecode&
         compile_expr(*binary.rhs, out);
         const std::size_t jump_end = emit_jump(out, OpCode::Jump, offset);
         patch_jump(out, jump_true, out.code.size());
-        const int true_index = add_constant(out, Value{true});
+        const int true_index = add_constant(out, ConstantValue{true});
         emit(out, OpCode::Constant, true_index, 0, offset);
         patch_jump(out, jump_end, out.code.size());
         return;

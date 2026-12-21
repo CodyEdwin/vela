@@ -34,6 +34,7 @@ MIDDLE_SRCS := \
 	src/middle/pipeline.cpp
 
 VM_SRCS := \
+	src/vm/heap.cpp \
 	src/vm/vm.cpp
 
 LIB_SRCS := $(COMMON_SRCS) $(FRONT_SRCS) $(MIDDLE_SRCS) $(VM_SRCS)
