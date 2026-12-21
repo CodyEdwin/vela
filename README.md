@@ -9,10 +9,28 @@ runtime dependencies beyond the C++ standard library. The language itself is als
 called Vela; the compiler binary is `vela`.
 
 > **Status: M1 complete, M2 in progress.** The full pipeline works end to end:
-> lexer → parser → type checker → HIR → bytecode → GC-managed VM. The runtime now
-> has a precise mark-and-sweep heap for strings; classes, generics, modules,
-> collections, and the AI/agent tooling are planned in later milestones — see
-> [Roadmap](#roadmap).
+> lexer → parser → type checker → HIR → bytecode → GC-managed VM. The runtime has
+> a precise mark-and-sweep heap for strings, plus string interpolation and
+> `toString`; lists, closures, `for` loops, `Result`/`panic`, OOP, generics, modules,
+> and the AI/agent tooling are planned next — see [Roadmap](#roadmap).
+
+### New in M2 (in progress)
+
+```vela
+fun main() {
+    val name = "Vela"
+    val count = 3
+    println("{name} has {count * 2} doubled items")
+    println("nested: {"inner {1 + 2}"} and {{literal braces}}")
+}
+```
+
+Outputs:
+
+```
+Vela has 6 doubled items
+nested: inner 3 and {literal braces}
+```
 
 ## Quick start
 

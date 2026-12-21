@@ -15,6 +15,9 @@ class Parser {
 public:
     Parser(const std::vector<Token>& tokens, DiagnosticBag& diagnostics);
     Program parse_program();
+    // Parses one complete expression followed by optional newlines and EOF.
+    // Used for string interpolation fragments with a shared DiagnosticBag.
+    ExprPtr parse_embedded_expression();
 
 private:
     const Token& peek(std::size_t offset = 0) const;
@@ -51,6 +54,7 @@ private:
     ExprPtr parse_unary();
     ExprPtr parse_primary();
     ExprPtr parse_call();
+    ExprPtr parse_interpolated_string(const Token& token);
 
     const std::vector<Token>& tokens_;
     DiagnosticBag& diagnostics_;

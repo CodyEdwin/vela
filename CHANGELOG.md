@@ -17,11 +17,21 @@ semantic versioning for the toolchain.
   (`tests/gc_tests.cpp`).
 - `VmOptions::gc_threshold` and `Vm::heap()` so tests and embedders can configure
   and inspect heap behaviour; `Vm` now resets its heap and constant pools per run.
+- **String interpolation:** `"value = {expr}"` with arbitrary single-line
+  expressions, nested strings/interpolations, and `{{` / `}}` literal brace escapes.
+  Interpolations desugar to `toString(...)` calls and string concatenation, with
+  inner expressions re-lexed at their original source locations for precise
+  diagnostics. New lexical codes `L006` (unmatched `}`) and `L007` (unterminated
+  interpolation).
+- **`toString(value)` builtin** for `Int`, `Bool`, and `String`, returning `String`;
+  reserved like `print`/`println`.
 
 ### Changed
 
 - `Value` in `ir/value.hpp` now stores GC pointers for strings/lists; bytecode
   constants use the separate compile-time `ConstantValue` variant.
+- **Breaking (pre-1.0):** unescaped `{` and `}` in string literals are now
+  interpolation syntax; literal braces must be written `{{` and `}}`.
 
 ## [0.1.0] — 2026-12-20 — M1 vertical slice
 

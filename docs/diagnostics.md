@@ -84,6 +84,8 @@ the header and notes.
 | `L004` | Invalid digit separator | `invalid digit separator in integer literal` |
 | `L004` | Invalid integer suffix | `invalid suffix on integer literal` |
 | `L005` | Unterminated block comment | `unterminated block comment` |
+| `L006` | Unmatched `}` in a string literal | `unmatched '}' in string literal; use '}}' to write a literal '}'` |
+| `L007` | Unterminated `{...}` interpolation | `unterminated interpolation in string literal (interpolations cannot span lines)` |
 
 Lexing always continues after an error. The token stream always ends with
 `EndOfFile`. Compilation stops after the lexing phase if any `L` error occurred.

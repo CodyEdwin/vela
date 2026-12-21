@@ -385,6 +385,20 @@ std::expected<void, RuntimeError> Vm::run() {
             case OpCode::CallBuiltin: {
                 const int builtin = instruction.a;
                 const int argc = instruction.b;
+                if (builtin == static_cast<int>(BuiltinKind::ToString)) {
+                    if (argc != 1 || stack_.empty()) {
+                        return invalid("toString expects 1 argument on the stack");
+                    }
+                    Value value = std::move(stack_.back());
+                    stack_.pop_back();
+                    if (StringObj* existing = as_string(value)) {
+                        stack_.push_back(Value{existing});
+                    } else {
+                        std::string text = value_to_string(value);
+                        stack_.push_back(Value{heap_.allocate_string(std::move(text))});
+                    }
+                    break;
+                }
                 if (builtin == static_cast<int>(BuiltinKind::Print)) {
                     if (argc != 1 || stack_.empty()) {
                         return invalid("print expects 1 argument on the stack");

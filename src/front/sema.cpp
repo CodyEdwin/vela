@@ -54,6 +54,9 @@ std::optional<BuiltinKind> builtin_kind(std::string_view name) {
     if (name == "println") {
         return BuiltinKind::Println;
     }
+    if (name == "toString") {
+        return BuiltinKind::ToString;
+    }
     return std::nullopt;
 }
 
@@ -600,12 +603,16 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
     const std::optional<BuiltinKind> builtin = builtin_kind(call.callee);
     if (builtin) {
         const bool is_print = *builtin == BuiltinKind::Print;
+        const bool is_to_string = *builtin == BuiltinKind::ToString;
         const std::size_t argc = args.size();
-        const bool arity_ok = is_print ? argc == 1 : (argc == 0 || argc == 1);
+        const bool arity_ok =
+            is_to_string ? argc == 1 : (is_print ? argc == 1 : (argc == 0 || argc == 1));
         if (!arity_ok) {
             diagnostics_.error("T004", call.span,
-                               call.callee + (is_print ? " expects 1 argument, found "
-                                                       : " expects 0 or 1 arguments, found ") +
+                               call.callee +
+                                   (is_to_string ? " expects 1 argument, found "
+                                    : is_print    ? " expects 1 argument, found "
+                                                  : " expects 0 or 1 arguments, found ") +
                                    std::to_string(argc));
         } else if (argc == 1) {
             const Type& type = args[0]->type;
@@ -615,7 +622,8 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
                                        std::string(type.name()));
             }
         }
-        auto hir_call = std::make_unique<HirCall>(call.span, Type::unit(), call.callee);
+        auto hir_call = std::make_unique<HirCall>(
+            call.span, is_to_string ? Type::string_type() : Type::unit(), call.callee);
         hir_call->is_builtin = true;
         hir_call->builtin = *builtin;
         hir_call->args = std::move(args);
@@ -627,6 +635,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
         std::vector<std::string> candidates = function_names();
         candidates.push_back("print");
         candidates.push_back("println");
+        candidates.push_back("toString");
         std::string message = "undefined function '" + call.callee + "'";
         const std::string candidate = suggest(call.callee, candidates);
         if (!candidate.empty()) {

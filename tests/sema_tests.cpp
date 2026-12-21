@@ -343,6 +343,48 @@ TEST_CASE(sema_suggests_builtin_function_names) {
     CHECK(any_message_contains(bag, "did you mean 'println'?"));
 }
 
+TEST_CASE(sema_accepts_interpolation_and_to_string) {
+    const DiagnosticBag bag = analyze_source(
+        "fun double(n: Int) -> Int {\n"
+        "    return n * 2\n"
+        "}\n"
+        "fun main() {\n"
+        "    val name = \"Vela\"\n"
+        "    val count = 3\n"
+        "    val flag = true\n"
+        "    println(\"{name} has {count} items, double={double(count)}, ok={flag}\")\n"
+        "    val text: String = toString(42)\n"
+        "    println(text + \"{1 + 2}\" + \"{true}\" + \"{\"inner\"}\")\n"
+        "}\n");
+    CHECK(bag.empty());
+}
+
+TEST_CASE(sema_rejects_invalid_interpolation) {
+    const DiagnosticBag bag = analyze_source(
+        "fun main() {\n"
+        "    println(\"{println(1)}\")\n"
+        "    val a = toString()\n"
+        "    val b = toString(1, 2)\n"
+        "    val c = toString(println(\"x\"))\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T001"), 2U);
+    CHECK_EQ(count_code(bag, "T004"), 2U);
+    CHECK(any_message_contains(bag, "toString expects Int, Bool, or String, found Void"));
+    CHECK(any_message_contains(bag, "toString expects 1 argument, found 0"));
+    CHECK(any_message_contains(bag, "toString expects 1 argument, found 2"));
+}
+
+TEST_CASE(sema_reserves_to_string_builtin) {
+    const DiagnosticBag bag = analyze_source(
+        "fun toString(x: Int) -> String {\n"
+        "    return \"\"\n"
+        "}\n"
+        "fun main() {\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T009"), 1U);
+    CHECK(any_message_contains(bag, "reserved for a builtin"));
+}
+
 TEST_CASE(sema_rejects_redefining_builtin) {
     const DiagnosticBag bag = analyze_source(
         "fun println(x: Int) {\n"

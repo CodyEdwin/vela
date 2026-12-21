@@ -1,5 +1,7 @@
 #include "front/parser.hpp"
 
+#include "front/lexer.hpp"
+
 #include <utility>
 
 namespace vela {
@@ -34,7 +36,7 @@ bool is_future_reserved(TokenKind kind) {
 }
 
 std::string reserved_word(TokenKind kind) {
-    std::string text = describe_token(Token{kind, {}, {}, 0});
+    std::string text = describe_token(Token{kind, {}, {}, 0, {}});
     if (text.size() >= 2 && text.front() == '\'' && text.back() == '\'') {
         text = text.substr(1, text.size() - 2);
     }
@@ -649,6 +651,9 @@ ExprPtr Parser::parse_primary() {
             return std::make_unique<IntLitExpr>(token.span, token.int_value);
         case TokenKind::StringLiteral:
             advance();
+            if (!token.pieces.empty()) {
+                return parse_interpolated_string(token);
+            }
             return std::make_unique<StringLitExpr>(token.span, token.text);
         case TokenKind::KwTrue:
             advance();
@@ -682,6 +687,59 @@ ExprPtr Parser::parse_primary() {
             error_at(token, "P002", "expected an expression, found " + describe_token(token));
             return nullptr;
     }
+}
+
+ExprPtr Parser::parse_embedded_expression() {
+    skip_newlines();
+    ExprPtr expression = parse_expression();
+    if (!expression) {
+        return nullptr;
+    }
+    skip_newlines();
+    if (!at(TokenKind::EndOfFile)) {
+        error_at(peek(), "P002",
+                 "unexpected " + describe_token(peek()) + " in string interpolation");
+        return nullptr;
+    }
+    return expression;
+}
+
+ExprPtr Parser::parse_interpolated_string(const Token& token) {
+    std::vector<ExprPtr> parts;
+    for (const StringPiece& piece : token.pieces) {
+        if (piece.kind == StringPieceKind::Literal) {
+            if (!piece.text.empty()) {
+                parts.push_back(std::make_unique<StringLitExpr>(piece.span, piece.text));
+            }
+            continue;
+        }
+        // Re-lex the raw expression fragment with offsets in the original file
+        // so every inner diagnostic points at the right characters.
+        Lexer sub_lexer(piece.span.file, piece.text, diagnostics_, piece.span.begin);
+        std::vector<Token> sub_tokens = sub_lexer.tokenize();
+        Parser sub_parser(sub_tokens, diagnostics_);
+        ExprPtr expression = sub_parser.parse_embedded_expression();
+        if (!expression) {
+            return nullptr;
+        }
+        auto call = std::make_unique<CallExpr>(expression->span, "toString", expression->span);
+        call->args.push_back(std::move(expression));
+        parts.push_back(std::move(call));
+    }
+
+    if (parts.empty()) {
+        // A lex error can leave an interpolated token with no pieces; treat it
+        // as an empty string so parsing can continue without crashing.
+        return std::make_unique<StringLitExpr>(token.span, "");
+    }
+
+    ExprPtr result = std::move(parts[0]);
+    for (std::size_t i = 1; i < parts.size(); ++i) {
+        Span span = merge_spans(result->span, parts[i]->span);
+        result = std::make_unique<BinaryExpr>(span, BinaryOp::Add, std::move(result),
+                                              std::move(parts[i]));
+    }
+    return result;
 }
 
 ExprPtr Parser::parse_call() {

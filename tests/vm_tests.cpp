@@ -325,6 +325,27 @@ TEST_CASE(vm_rejects_malformed_bytecode) {
     }
 }
 
+TEST_CASE(vm_string_interpolation) {
+    const RunResult result = run_ok(
+        "fun add(a: Int, b: Int) -> Int {\n"
+        "    return a + b\n"
+        "}\n"
+        "fun main() {\n"
+        "    val name = \"Vela\"\n"
+        "    val x = 1 + 2\n"
+        "    val flag = true\n"
+        "    println(\"Hello, {name}! x={x}, sum={add(4, 5)}, flag={flag}\")\n"
+        "    println(\"nested: {\"inner {1 + 2}\"}\")\n"
+        "    println(\"{{literal braces}} and {toString(42)} and {toString(flag)}\")\n"
+        "    println(\"{x}{x}{x}\")\n"
+        "}\n");
+    CHECK_EQ(result.output,
+             std::string("Hello, Vela! x=3, sum=9, flag=true\n"
+                         "nested: inner 3\n"
+                         "{literal braces} and 42 and true\n"
+                         "333\n"));
+}
+
 TEST_CASE(vm_compile_error_prevents_execution) {
     const RunResult result = run_source("fun main() {\n    println(1 + true)\n}\n");
     CHECK(!result.compiled);

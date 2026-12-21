@@ -40,13 +40,36 @@ separator may not be trailing or doubled. The value must be in the range
 `0 .. 9223372036854775807` (`2^63 - 1`). Any other suffix, separator problem, or
 out-of-range value is `L004`. Negative numbers are formed with unary `-`.
 
-### 1.2 String literals
+### 1.2 String literals and interpolation
 
 A string literal is enclosed in double quotes and may not span lines. The supported
 escape sequences are `\n`, `\r`, `\t`, `\\`, `\"`, and `\0` (NUL). Any other escape
 is `L003`; the escaped character is kept literally in the decoded value so
 compilation can continue. An unterminated string is `L002`. Strings are immutable
 UTF-8 byte sequences; the language does not interpret them as characters.
+
+Brace escaping and interpolation:
+
+- `{{` produces a literal `{`; `}}` produces a literal `}`.
+- An unescaped `{` starts an interpolation expression that ends at the matching
+  `}`. The source between the braces is parsed as a full expression using the
+  normal expression grammar, with accurate source locations. Nested braces and
+  nested string literals (including nested interpolated strings) are allowed inside
+  the expression. Interpolations cannot contain a newline or line comment; a
+  missing closing `}` before the end of the line is `L007`.
+- An unescaped `}` outside an interpolation is `L006`; the character is kept in the
+  decoded text so scanning can continue.
+- Semantics: `"a{x}b{y}c"` is exactly equivalent to
+  `"a" + toString(x) + "b" + toString(y) + "c"` (left-associative string
+  concatenation). A string with no interpolations is an ordinary string literal.
+  Empty literal segments are omitted, so `"{x}"` is `toString(x)`.
+- Every interpolated expression must have a printable type (`Int`, `Bool`, or
+  `String`); otherwise the `toString` call reports `T001`.
+- Inside an interpolation expression, nested string literals are written without
+  escaping: `"outer {"inner"}"` prints `outer inner`.
+- The parser may produce `P002` for an empty interpolation or trailing tokens inside
+  an interpolation; because the fragment is re-lexed, lexical errors (such as an
+  invalid character) are reported at their exact original location.
 
 ## 2. Grammar and statement termination
 
@@ -224,11 +247,17 @@ There is no `for` loop, `break`, `continue`, `match`, or exception handling in M
 - `print(value)` writes one value to standard output.
 - `println()` writes a newline. `println(value)` writes one value followed by a
   newline.
+- `toString(value)` converts a value to a `String` using the same formatting rules
+  as `print`/`println`. It returns the original string unchanged when given a
+  `String` (no copy is required at runtime).
 - The argument, when present, must be `Int`, `Bool`, or `String`. The wrong argument
   count is `T004`; a `Void` or otherwise non-printable argument is `T001`.
 - Formatting: `Int` in decimal with a leading `-` for negative values; `Bool` as
   `true` or `false`; `String` exactly as stored (no quotes or escaping).
-- Both builtins return `Void`.
+- `print` and `println` return `Void`; `toString` returns `String`. All three names
+  are reserved builtins and cannot be defined as user functions (`T009`).
+- String interpolation (§1.2) desugars to `toString` calls and string concatenation;
+  it does not perform any other implicit conversion.
 - Program output is written to standard output. Diagnostics are written to standard
   error by `vela run` and to standard output by `vela check` (so `vela check --json`
   can be parsed directly).

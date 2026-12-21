@@ -345,6 +345,72 @@ TEST_CASE(parser_invalid_expression_diagnostic) {
              std::string("y"));
 }
 
+TEST_CASE(parser_interpolated_string_desugars) {
+    const Parsed parsed = parse_source(
+        "fun main() {\n"
+        "    println(\"x={x}, sum={1 + 2}\")\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    const std::string source = "fun main() {\n    println(\"x={x}, sum={1 + 2}\")\n}\n";
+    const auto& statement =
+        static_cast<const ExprStmt&>(*parsed.program.functions[0].body->statements[0]);
+    const auto& call = static_cast<const CallExpr&>(*statement.expr);
+    CHECK_EQ(call.callee, std::string("println"));
+    CHECK_EQ(call.args.size(), 1U);
+
+    // ((("x=" + toString(x)) + ", sum=") + toString(1 + 2))
+    const auto& outer = static_cast<const BinaryExpr&>(*call.args[0]);
+    CHECK_EQ(outer.op, BinaryOp::Add);
+    CHECK_EQ(outer.rhs->kind, ExprKind::Call);
+    const auto& sum_call = static_cast<const CallExpr&>(*outer.rhs);
+    CHECK_EQ(sum_call.callee, std::string("toString"));
+    CHECK_EQ(sum_call.args.size(), 1U);
+    CHECK_EQ(sum_call.args[0]->kind, ExprKind::Binary);
+
+    CHECK_EQ(outer.lhs->kind, ExprKind::Binary);
+    const auto& left_add = static_cast<const BinaryExpr&>(*outer.lhs);
+    CHECK_EQ(left_add.op, BinaryOp::Add);
+    CHECK_EQ(left_add.rhs->kind, ExprKind::StringLit);
+    CHECK_EQ(static_cast<const StringLitExpr&>(*left_add.rhs).value, std::string(", sum="));
+
+    CHECK_EQ(left_add.lhs->kind, ExprKind::Binary);
+    const auto& x_add = static_cast<const BinaryExpr&>(*left_add.lhs);
+    CHECK_EQ(x_add.lhs->kind, ExprKind::StringLit);
+    CHECK_EQ(static_cast<const StringLitExpr&>(*x_add.lhs).value, std::string("x="));
+    CHECK_EQ(x_add.rhs->kind, ExprKind::Call);
+    const auto& x_call = static_cast<const CallExpr&>(*x_add.rhs);
+    CHECK_EQ(x_call.callee, std::string("toString"));
+    CHECK_EQ(x_call.args.size(), 1U);
+    CHECK_EQ(x_call.args[0]->kind, ExprKind::Name);
+    CHECK_EQ(static_cast<const NameExpr&>(*x_call.args[0]).name, std::string("x"));
+    const auto expected_x_offset = static_cast<std::uint32_t>(source.find("{x}") + 1);
+    CHECK_EQ(static_cast<const NameExpr&>(*x_call.args[0]).span.begin, expected_x_offset);
+}
+
+TEST_CASE(parser_interpolated_single_expression) {
+    const Parsed parsed = parse_source("fun main() {\n    println(\"{name}\")\n}\n");
+    CHECK(parsed.diagnostics.empty());
+    const auto& call = static_cast<const CallExpr&>(*static_cast<const ExprStmt&>(
+                                                         *parsed.program.functions[0].body->statements[0])
+                                                         .expr);
+    CHECK_EQ(call.args.size(), 1U);
+    CHECK_EQ(call.args[0]->kind, ExprKind::Call);
+    CHECK_EQ(static_cast<const CallExpr&>(*call.args[0]).callee, std::string("toString"));
+}
+
+TEST_CASE(parser_interpolated_expression_errors) {
+    {
+        const Parsed parsed = parse_source("fun main() {\n    println(\"empty: {}\")\n}\n");
+        CHECK(has_diagnostic(parsed.diagnostics, "P002"));
+        CHECK(any_message_contains(parsed.diagnostics, "expected an expression"));
+    }
+    {
+        const Parsed parsed = parse_source("fun main() {\n    println(\"a {1 2}\")\n}\n");
+        CHECK(has_diagnostic(parsed.diagnostics, "P002"));
+        CHECK(any_message_contains(parsed.diagnostics, "in string interpolation"));
+    }
+}
+
 TEST_CASE(parser_multiple_functions_on_separate_lines) {
     const Parsed parsed = parse_source(
         "fun a() -> Int {\n    return 1\n}\n"

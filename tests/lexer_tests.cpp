@@ -256,6 +256,94 @@ TEST_CASE(lexer_invalid_character_does_not_stop_tokenizing) {
     CHECK(saw_int);
 }
 
+TEST_CASE(lexer_interpolated_string_pieces) {
+    const Lexed lexed = lex_source("\"a {x + 1} b\"");
+    CHECK(lexed.diagnostics.empty());
+    CHECK_EQ(lexed.tokens.size(), 2U);
+    const Token& token = lexed.tokens[0];
+    CHECK_EQ(token.kind, TokenKind::StringLiteral);
+    CHECK_EQ(token.pieces.size(), 3U);
+    if (token.pieces.size() == 3U) {
+        CHECK_EQ(token.pieces[0].kind, StringPieceKind::Literal);
+        CHECK_EQ(token.pieces[0].text, std::string("a "));
+        CHECK_EQ(token.pieces[0].span.begin, 1U);
+        CHECK_EQ(token.pieces[0].span.end, 3U);
+
+        CHECK_EQ(token.pieces[1].kind, StringPieceKind::Expression);
+        CHECK_EQ(token.pieces[1].text, std::string("x + 1"));
+        CHECK_EQ(token.pieces[1].span.begin, 4U);
+        CHECK_EQ(token.pieces[1].span.end, 9U);
+
+        CHECK_EQ(token.pieces[2].kind, StringPieceKind::Literal);
+        CHECK_EQ(token.pieces[2].text, std::string(" b"));
+        CHECK_EQ(token.pieces[2].span.begin, 10U);
+        CHECK_EQ(token.pieces[2].span.end, 12U);
+    }
+}
+
+TEST_CASE(lexer_interpolated_string_escaped_braces) {
+    {
+        const Lexed lexed = lex_source("\"{{not}} {y}!\"");
+        CHECK(lexed.diagnostics.empty());
+        const Token& token = lexed.tokens[0];
+        CHECK_EQ(token.pieces.size(), 3U);
+        if (token.pieces.size() == 3U) {
+            CHECK_EQ(token.pieces[0].text, std::string("{not} "));
+            CHECK_EQ(token.pieces[1].kind, StringPieceKind::Expression);
+            CHECK_EQ(token.pieces[1].text, std::string("y"));
+            CHECK_EQ(token.pieces[2].text, std::string("!"));
+        }
+    }
+    {
+        const Lexed lexed = lex_source("\"{{x}} and }}\"");
+        CHECK(lexed.diagnostics.empty());
+        CHECK(lexed.tokens[0].pieces.empty());
+        CHECK_EQ(lexed.tokens[0].text, std::string("{x} and }"));
+    }
+}
+
+TEST_CASE(lexer_nested_interpolation_and_strings) {
+    {
+        const Lexed lexed = lex_source("\"outer {\"inner\"}\"");
+        CHECK(lexed.diagnostics.empty());
+        const Token& token = lexed.tokens[0];
+        CHECK_EQ(token.pieces.size(), 2U);
+        if (token.pieces.size() == 2U) {
+            CHECK_EQ(token.pieces[0].text, std::string("outer "));
+            CHECK_EQ(token.pieces[1].kind, StringPieceKind::Expression);
+            CHECK_EQ(token.pieces[1].text, std::string("\"inner\""));
+        }
+    }
+    {
+        const Lexed lexed = lex_source("\"a {\"b {1 + 2}\"}\"");
+        CHECK(lexed.diagnostics.empty());
+        const Token& token = lexed.tokens[0];
+        CHECK_EQ(token.pieces.size(), 2U);
+        if (token.pieces.size() == 2U) {
+            CHECK_EQ(token.pieces[1].kind, StringPieceKind::Expression);
+            CHECK_EQ(token.pieces[1].text, std::string("\"b {1 + 2}\""));
+        }
+    }
+}
+
+TEST_CASE(lexer_interpolation_errors) {
+    {
+        const Lexed lexed = lex_source("\"value: {x\"");
+        CHECK(has_diagnostic(lexed.diagnostics, "L007"));
+        CHECK(any_message_contains(lexed.diagnostics, "unterminated interpolation"));
+    }
+    {
+        const Lexed lexed = lex_source("\"value: {x + 1\n");
+        CHECK(has_diagnostic(lexed.diagnostics, "L007"));
+    }
+    {
+        const Lexed lexed = lex_source("\"a } b\"");
+        CHECK(has_diagnostic(lexed.diagnostics, "L006"));
+        CHECK(any_message_contains(lexed.diagnostics, "unmatched '}'"));
+        CHECK_EQ(lexed.tokens[0].text, std::string("a } b"));
+    }
+}
+
 TEST_CASE(lexer_describe_token) {
     Token token;
     token.kind = TokenKind::Identifier;

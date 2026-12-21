@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace vela {
 
@@ -72,13 +73,27 @@ enum class TokenKind {
     Bang,
 };
 
+enum class StringPieceKind { Literal, Expression };
+
+// A piece of an interpolated string literal. Literal pieces hold decoded text;
+// expression pieces hold the raw source of the embedded expression (without
+// braces). Spans point into the original source file, so the parser can
+// re-lex and parse an expression piece with accurate locations.
+struct StringPiece {
+    StringPieceKind kind = StringPieceKind::Literal;
+    std::string text;
+    Span span;
+};
+
 struct Token {
     TokenKind kind = TokenKind::EndOfFile;
     Span span;
     // Identifier/keyword lexeme, raw integer text, or the decoded value of a
-    // string literal.
+    // simple (non-interpolated) string literal.
     std::string text;
     std::int64_t int_value = 0;
+    // Non-empty only for interpolated string literals.
+    std::vector<StringPiece> pieces;
 };
 
 const char* token_kind_name(TokenKind kind);

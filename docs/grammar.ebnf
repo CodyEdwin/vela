@@ -72,8 +72,13 @@ argument         = NEWLINE* expression NEWLINE* ;
 
 IDENT            = ( letter | "_" ) { letter | digit | "_" } ;
 INT              = digit { digit | "_" } ;          (* validated: no trailing/doubled "_" *)
-STRING           = '"' { string_char | escape } '"' ;
+STRING           = '"' { string_char | escape | "{{" | "}}" | interpolation } '"' ;
+string_char      = ? any character except '"', '\\', '{', '}', newline ? ;
 escape           = "\\" ( "n" | "r" | "t" | "\\" | '"' | "0" ) ;
+interpolation    = "{" expression "}" ;
+                   (* single line only; the fragment is re-lexed as normal tokens and
+                      parsed with the expression rules above. Nested strings and
+                      braces are balanced. "{{x}}" and "}}" are literal braces. *)
 NEWLINE          = "\n" ;                          (* CRLF and CR normalised to LF;
                                                        newline inside a block comment
                                                        counts as one NEWLINE *)
