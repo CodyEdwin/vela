@@ -117,6 +117,16 @@ EOF
 )
 check_output "$ROOT/examples/shapes.vela" "$shapes_expected"
 
+inheritance_expected=$(cat <<'EOF'
+Generic: ...
+Rex: woof
+Tiny: yip
+Rex: woof (lab)
+name=Rex breed=lab
+EOF
+)
+check_output "$ROOT/examples/inheritance.vela" "$inheritance_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 fun main() {

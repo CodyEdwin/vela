@@ -467,21 +467,16 @@ std::expected<void, RuntimeError> Vm::run() {
             }
             case OpCode::NewObject: {
                 const int class_index = instruction.a;
-                const int argc = instruction.b;
                 if (class_index < 0 ||
                     static_cast<std::size_t>(class_index) >= program_.classes.size()) {
                     return invalid("class index out of range in NewObject");
                 }
                 const ClassBytecode& klass = program_.classes[static_cast<std::size_t>(class_index)];
-                if (argc < 0 || argc != klass.ctor_arity || klass.field_count < argc ||
-                    stack_.size() < static_cast<std::size_t>(argc)) {
-                    return invalid("constructor arity mismatch for class '" + klass.name + "'");
+                if (klass.field_count < 0) {
+                    return invalid("negative field count for class '" + klass.name + "'");
                 }
-                InstanceObj* instance = heap_.allocate_instance(class_index, static_cast<std::size_t>(klass.field_count));
-                for (std::size_t i = static_cast<std::size_t>(argc); i > 0; --i) {
-                    instance->fields[i - 1] = std::move(stack_.back());
-                    stack_.pop_back();
-                }
+                InstanceObj* instance =
+                    heap_.allocate_instance(class_index, static_cast<std::size_t>(klass.field_count));
                 stack_.push_back(Value{instance});
                 break;
             }
@@ -540,16 +535,29 @@ std::expected<void, RuntimeError> Vm::run() {
                     static_cast<std::size_t>(instance->class_id) >= program_.classes.size()) {
                     return invalid("instance class id out of range");
                 }
-                const ClassBytecode& klass =
+                const ClassBytecode& static_class =
                     program_.classes[static_cast<std::size_t>(instance->class_id)];
-                if (static_cast<std::size_t>(selector) >= klass.method_table.size() ||
-                    klass.method_table[static_cast<std::size_t>(selector)] < 0) {
-                    return invalid("class '" + klass.name + "' does not implement virtual method '" +
+                int callee_index = -1;
+                int current_class = instance->class_id;
+                std::size_t depth = 0;
+                while (current_class >= 0 && static_cast<std::size_t>(current_class) < program_.classes.size() &&
+                       depth <= program_.classes.size()) {
+                    const ClassBytecode& klass =
+                        program_.classes[static_cast<std::size_t>(current_class)];
+                    if (static_cast<std::size_t>(selector) < klass.method_table.size() &&
+                        klass.method_table[static_cast<std::size_t>(selector)] >= 0) {
+                        callee_index = klass.method_table[static_cast<std::size_t>(selector)];
+                        break;
+                    }
+                    current_class = klass.parent_index;
+                    ++depth;
+                }
+                if (callee_index < 0) {
+                    return invalid("class '" + static_class.name +
+                                   "' does not implement virtual method '" +
                                    program_.selectors[static_cast<std::size_t>(selector)] + "'");
                 }
-                const int callee_index = klass.method_table[static_cast<std::size_t>(selector)];
-                if (callee_index < 0 ||
-                    static_cast<std::size_t>(callee_index) >= program_.functions.size()) {
+                if (static_cast<std::size_t>(callee_index) >= program_.functions.size()) {
                     return invalid("virtual call target out of range");
                 }
                 const FunctionBytecode& callee =

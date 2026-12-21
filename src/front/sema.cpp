@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -112,6 +113,7 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (std::size_t i = 0; i < program.classes.size(); ++i) {
         register_class_members(program.classes[i], static_cast<int>(i));
     }
+    finalize_class_hierarchy();
     check_program_main(require_main);
 
     HirProgram hir;
@@ -125,7 +127,7 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
                 hir.functions.push_back(check_method_function(info));
                 break;
             case FunctionKind::Initializer:
-                hir.functions.push_back(check_initializer_function(info));
+                hir.functions.push_back(check_constructor_function(info));
                 break;
         }
     }
@@ -133,9 +135,10 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const ClassInfo& cls : classes_) {
         HirClassInfo class_info;
         class_info.name = cls.name;
-        class_info.field_count = static_cast<int>(cls.fields.size());
+        class_info.parent_index = cls.parent_index;
+        class_info.field_count = cls.field_count();
         class_info.ctor_arity = cls.ctor_arity;
-        class_info.init_function_index = cls.init_function_index;
+        class_info.ctor_function_index = cls.ctor_function_index;
         class_info.methods.reserve(cls.methods.size());
         for (const MethodInfo& method : cls.methods) {
             class_info.methods.emplace_back(method.name, method.function_index);
@@ -244,6 +247,7 @@ void TypeChecker::register_class_shell(const ClassDecl& decl) {
     info.name = decl.name;
     info.name_span = decl.name_span;
     info.span = decl.span;
+    info.decl = &decl;
 
     const int index = static_cast<int>(classes_.size());
     bool conflict = false;
@@ -329,12 +333,36 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
 
 void TypeChecker::register_class_members(const ClassDecl& decl, int class_index) {
     ClassInfo& entry = classes_[static_cast<std::size_t>(class_index)];
+    entry.decl = &decl;
 
     const auto note_previous = [&](Span previous_span) {
         return sources_.has(previous_span.file)
                    ? sources_.get(previous_span.file).line_col(previous_span.begin).line
                    : 0U;
     };
+
+    if (decl.has_parent) {
+        entry.has_parent = true;
+        entry.parent_name = decl.parent_name;
+        entry.parent_span = decl.parent_span;
+        if (decl.parent_name == decl.name) {
+            diagnostics_.error("T029", decl.parent_span,
+                               "class '" + decl.name + "' cannot extend itself");
+        } else if (find_interface(decl.parent_name) != nullptr) {
+            diagnostics_.error("T029", decl.parent_span,
+                               "'" + decl.parent_name +
+                                   "' is an interface, not a class; class '" + decl.name +
+                                   "' cannot extend it");
+        } else {
+            const auto parent = class_index_.find(decl.parent_name);
+            if (parent == class_index_.end()) {
+                diagnostics_.error("T029", decl.parent_span,
+                                   "unknown parent class '" + decl.parent_name + "'");
+            } else {
+                entry.parent_index = parent->second;
+            }
+        }
+    }
 
     for (const InterfaceRef& ref : decl.interfaces) {
         if (find_interface(ref.name) == nullptr) {
@@ -351,10 +379,15 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         entry.implements.push_back(ref.name);
     }
 
-    // Primary constructor parameters become the first fields.
+    // Primary constructor parameters declared with val/var become the first
+    // fields; plain constructor-only parameters are not stored as fields.
     for (const ClassCtorParam& param : decl.ctor_params) {
         std::optional<Type> type = resolve_type(param.type, false);
-        const Type field_type = type.value_or(Type::error());
+        const Type param_type = type.value_or(Type::error());
+        entry.ctor_param_types.push_back(param_type);
+        if (!param.is_field) {
+            continue;
+        }
         const auto existing = entry.field_index.find(param.name);
         if (existing != entry.field_index.end()) {
             Diagnostic& diagnostic = diagnostics_.error(
@@ -366,11 +399,11 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         } else {
             entry.field_index.emplace(param.name, static_cast<int>(entry.fields.size()));
         }
-        entry.fields.push_back(FieldInfo{param.name, field_type, param.is_var, param.name_span,
+        entry.fields.push_back(FieldInfo{param.name, param_type, param.is_var, param.name_span,
                                          true, nullptr});
-        entry.ctor_param_types.push_back(field_type);
     }
     entry.ctor_arity = static_cast<int>(entry.ctor_param_types.size());
+    entry.primary_field_count = static_cast<int>(entry.fields.size());
 
     // Body fields (all require explicit types and initializers).
     for (const ClassFieldDecl& field : decl.fields) {
@@ -438,55 +471,130 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         functions_.push_back(std::move(info));
     }
 
-    // Verify that every implemented interface's methods have matching
-    // signatures on this class.
-    for (const std::string& interface_name : entry.implements) {
-        const InterfaceInfo* iface = find_interface(interface_name);
-        if (iface == nullptr) {
-            continue;
+    // Constructor function: initialises the parent (if any), stores the
+    // primary fields from its parameters, then runs the body-field
+    // initializers. Interface/override verification happens later, once every
+    // class has registered its members.
+    FunctionInfo constructor;
+    constructor.name = entry.name + ".<init>";
+    constructor.name_span = decl.name_span;
+    constructor.span = decl.span;
+    constructor.kind = FunctionKind::Initializer;
+    constructor.class_index = class_index;
+    constructor.return_type = Type::unit();
+    constructor.param_types = entry.ctor_param_types;
+    constructor.index = static_cast<int>(functions_.size());
+    entry.ctor_function_index = constructor.index;
+    functions_.push_back(std::move(constructor));
+}
+
+void TypeChecker::finalize_class_hierarchy() {
+    const auto count = static_cast<int>(classes_.size());
+
+    // Compute inherited field offsets (parents before children), breaking and
+    // reporting inheritance cycles.
+    std::vector<int> state(classes_.size(), 0); // 0 unvisited, 1 visiting, 2 done
+    std::function<void(int)> compute_layout = [&](int class_index) {
+        if (class_index < 0 || class_index >= count) {
+            return;
         }
-        for (const MethodInfo& required : iface->methods) {
-            const auto found = entry.method_index.find(required.name);
-            if (found == entry.method_index.end()) {
-                diagnostics_.error("T028", entry.name_span,
-                                   "class '" + entry.name + "' does not implement method '" +
-                                       required.name + "' required by interface '" + iface->name + "'");
-                continue;
+        ClassInfo& cls = classes_[static_cast<std::size_t>(class_index)];
+        if (state[static_cast<std::size_t>(class_index)] == 2) {
+            return;
+        }
+        if (state[static_cast<std::size_t>(class_index)] == 1) {
+            diagnostics_.error("T029", cls.parent_span,
+                               "cyclic inheritance involving '" + cls.name + "'");
+            cls.parent_index = -1;
+            cls.base_offset = 0;
+            state[static_cast<std::size_t>(class_index)] = 2;
+            return;
+        }
+        state[static_cast<std::size_t>(class_index)] = 1;
+        if (cls.parent_index >= 0) {
+            const int parent = cls.parent_index;
+            compute_layout(parent);
+            if (cls.parent_index >= 0) {
+                const ClassInfo& parent_info = classes_[static_cast<std::size_t>(parent)];
+                cls.base_offset = parent_info.base_offset +
+                                  static_cast<int>(parent_info.fields.size());
+            } else {
+                cls.base_offset = 0;
             }
-            const MethodInfo& implementation =
-                entry.methods[static_cast<std::size_t>(found->second)];
-            bool matches = implementation.param_types.size() == required.param_types.size() &&
-                           implementation.return_type == required.return_type;
-            if (matches) {
-                for (std::size_t i = 0; i < required.param_types.size(); ++i) {
-                    if (implementation.param_types[i] != required.param_types[i]) {
-                        matches = false;
-                        break;
-                    }
+        } else {
+            cls.base_offset = 0;
+        }
+        state[static_cast<std::size_t>(class_index)] = 2;
+    };
+    for (int i = 0; i < count; ++i) {
+        compute_layout(i);
+    }
+
+    const auto signatures_match = [](const MethodInfo& impl, const MethodInfo& required) {
+        if (impl.param_types.size() != required.param_types.size()) {
+            return false;
+        }
+        if (impl.return_type != required.return_type) {
+            return false;
+        }
+        for (std::size_t i = 0; i < required.param_types.size(); ++i) {
+            if (impl.param_types[i] != required.param_types[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    for (int i = 0; i < count; ++i) {
+        ClassInfo& cls = classes_[static_cast<std::size_t>(i)];
+
+        // Overriding methods must keep the inherited signature exactly.
+        if (cls.parent_index >= 0) {
+            for (const MethodInfo& method : cls.methods) {
+                const std::optional<ResolvedMethod> inherited =
+                    lookup_method(cls.parent_index, method.name);
+                if (!inherited) {
+                    continue;
+                }
+                if (!signatures_match(method, *inherited->info)) {
+                    const ClassInfo& owner =
+                        classes_[static_cast<std::size_t>(inherited->owner_class)];
+                    diagnostics_.error(
+                        "T030", method.name_span,
+                        "method '" + cls.name + "." + method.name + "' overrides '" + owner.name +
+                            "." + inherited->info->name + "' with an incompatible signature");
                 }
             }
-            if (!matches) {
-                diagnostics_.error(
-                    "T028", implementation.name_span,
-                    "method '" + entry.name + "." + implementation.name +
-                        "' does not match the signature required by interface '" + iface->name +
-                        "." + required.name + "'");
+        }
+
+        // Every directly implemented interface method must be provided by this
+        // class or inherited, with an exact signature match.
+        for (const std::string& interface_name : cls.implements) {
+            const InterfaceInfo* iface = find_interface(interface_name);
+            if (iface == nullptr) {
+                continue;
+            }
+            for (const MethodInfo& required : iface->methods) {
+                const std::optional<ResolvedMethod> resolved = lookup_method(i, required.name);
+                if (!resolved) {
+                    diagnostics_.error("T028", cls.name_span,
+                                       "class '" + cls.name + "' does not implement method '" +
+                                           required.name + "' required by interface '" + iface->name +
+                                           "'");
+                    continue;
+                }
+                if (!signatures_match(*resolved->info, required)) {
+                    const ClassInfo& owner =
+                        classes_[static_cast<std::size_t>(resolved->owner_class)];
+                    diagnostics_.error(
+                        "T028", resolved->info->name_span,
+                        "method '" + owner.name + "." + resolved->info->name +
+                            "' does not match the signature required by interface '" +
+                            iface->name + "." + required.name + "'");
+                }
             }
         }
     }
-
-    // Synthetic initializer: runs body-field initializers after the primary
-    // fields have been populated from constructor arguments.
-    FunctionInfo init;
-    init.name = entry.name + ".<init>";
-    init.name_span = decl.name_span;
-    init.span = decl.span;
-    init.kind = FunctionKind::Initializer;
-    init.class_index = class_index;
-    init.return_type = Type::unit();
-    init.index = static_cast<int>(functions_.size());
-    entry.init_function_index = init.index;
-    functions_.push_back(std::move(init));
 }
 
 const TypeChecker::ClassInfo* TypeChecker::find_class(const std::string& name) const {
@@ -497,12 +605,91 @@ const TypeChecker::ClassInfo* TypeChecker::find_class(const std::string& name) c
     return &classes_[static_cast<std::size_t>(found->second)];
 }
 
+const TypeChecker::ClassInfo* TypeChecker::class_at(int class_index) const {
+    if (class_index < 0 || static_cast<std::size_t>(class_index) >= classes_.size()) {
+        return nullptr;
+    }
+    return &classes_[static_cast<std::size_t>(class_index)];
+}
+
 const TypeChecker::InterfaceInfo* TypeChecker::find_interface(const std::string& name) const {
     const auto found = interface_index_.find(name);
     if (found == interface_index_.end()) {
         return nullptr;
     }
     return &interfaces_[static_cast<std::size_t>(found->second)];
+}
+
+std::optional<TypeChecker::ResolvedField> TypeChecker::lookup_field(
+    int class_index, const std::string& name) const {
+    int current = class_index;
+    std::size_t guard = 0;
+    while (current >= 0 && guard <= classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
+        const auto found = cls.field_index.find(name);
+        if (found != cls.field_index.end()) {
+            return ResolvedField{&cls.fields[static_cast<std::size_t>(found->second)],
+                                 cls.base_offset + found->second, current};
+        }
+        current = cls.parent_index;
+        ++guard;
+    }
+    return std::nullopt;
+}
+
+std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_method(
+    int class_index, const std::string& name) const {
+    int current = class_index;
+    std::size_t guard = 0;
+    while (current >= 0 && guard <= classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
+        const auto found = cls.method_index.find(name);
+        if (found != cls.method_index.end()) {
+            return ResolvedMethod{&cls.methods[static_cast<std::size_t>(found->second)], current};
+        }
+        current = cls.parent_index;
+        ++guard;
+    }
+    return std::nullopt;
+}
+
+bool TypeChecker::class_derives_from(const std::string& derived,
+                                     const std::string& base) const {
+    const auto start = class_index_.find(derived);
+    if (start == class_index_.end()) {
+        return false;
+    }
+    int current = start->second;
+    std::size_t guard = 0;
+    while (current >= 0 && guard <= classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
+        if (cls.name == base) {
+            return true;
+        }
+        current = cls.parent_index;
+        ++guard;
+    }
+    return false;
+}
+
+bool TypeChecker::class_implements_interface(const std::string& class_name,
+                                             const std::string& interface_name) const {
+    const auto start = class_index_.find(class_name);
+    if (start == class_index_.end()) {
+        return false;
+    }
+    int current = start->second;
+    std::size_t guard = 0;
+    while (current >= 0 && guard <= classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
+        if (std::find(cls.implements.begin(), cls.implements.end(), interface_name) !=
+            cls.implements.end()) {
+            return true;
+        }
+        current = cls.parent_index;
+        ++guard;
+    }
+    return false;
 }
 
 bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
@@ -516,14 +703,12 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
         return true; // an expression that never produces a value fits any type
     }
     if (to.is_interface() && from.is_class()) {
-        const ClassInfo* cls = find_class(from.class_name);
-        if (cls == nullptr) {
-            return false;
-        }
-        return std::find(cls->implements.begin(), cls->implements.end(), to.class_name) !=
-               cls->implements.end();
+        return class_implements_interface(from.class_name, to.class_name);
     }
-    // Lists are invariant. There is no class inheritance yet.
+    if (to.is_class() && from.is_class()) {
+        return class_derives_from(from.class_name, to.class_name);
+    }
+    // Lists are invariant; interfaces do not extend other interfaces yet.
     return false;
 }
 
@@ -535,6 +720,7 @@ void TypeChecker::reset_function_state() {
     current_return_type_ = Type::unit();
     current_class_ = -1;
     current_is_initializer_ = false;
+    checking_parent_args_ = false;
     allowed_fields_ = 0;
 }
 
@@ -636,13 +822,13 @@ HirFunction TypeChecker::check_method_function(const FunctionInfo& info) {
     return function;
 }
 
-HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
+HirFunction TypeChecker::check_constructor_function(const FunctionInfo& info) {
     reset_function_state();
     const ClassInfo& cls = classes_[static_cast<std::size_t>(info.class_index)];
+    const ClassDecl& decl = *cls.decl;
     current_return_type_ = Type::unit();
     current_class_ = info.class_index;
     current_is_initializer_ = true;
-    allowed_fields_ = cls.ctor_arity;
     push_scope();
 
     HirFunction function;
@@ -656,9 +842,85 @@ HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
     locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
     function.params.push_back(HirParam{"this", this_type, info.name_span});
 
-    for (std::size_t k = static_cast<std::size_t>(cls.ctor_arity); k < cls.fields.size(); ++k) {
+    const auto make_this = [&]() {
+        return std::make_unique<HirLocal>(info.name_span, this_type, 0, "this");
+    };
+
+    // Constructor parameters are ordinary (immutable) locals in scope for
+    // parent-constructor arguments and field initializers.
+    for (std::size_t i = 0; i < decl.ctor_params.size(); ++i) {
+        const ClassCtorParam& param = decl.ctor_params[i];
+        const Type type = cls.ctor_param_types[i];
+        (void)declare_local(param.name, type, false, param.name_span);
+        function.params.push_back(HirParam{param.name, type, param.span});
+    }
+
+    // 1. Initialise the parent first: parent fields must be ready before this
+    //    class's body-field initializers run.
+    if (cls.parent_index >= 0) {
+        const ClassInfo& parent = classes_[static_cast<std::size_t>(cls.parent_index)];
+        const Span parent_span = decl.parent_span;
+        const std::size_t expected = parent.ctor_param_types.size();
+        const std::size_t actual = decl.parent_args.size();
+        if (actual != expected) {
+            diagnostics_.error("T004", parent_span,
+                               "parent constructor '" + parent.name + "' expects " +
+                                   plural_arguments(expected) + ", found " + std::to_string(actual));
+        }
+        std::vector<HirExprPtr> call_args;
+        call_args.reserve(decl.parent_args.size() + 1);
+        call_args.push_back(make_this());
+        checking_parent_args_ = true;
+        allowed_fields_ = 0;
+        for (std::size_t i = 0; i < decl.parent_args.size(); ++i) {
+            const Type expected_type =
+                i < parent.ctor_param_types.size() ? parent.ctor_param_types[i] : Type::error();
+            HirExprPtr arg = check_expr(*decl.parent_args[i], expected_type);
+            if (expected_type.is_valid() && !expected_type.is_error() && arg->type.is_valid() &&
+                !arg->type.is_error() && !is_assignable(arg->type, expected_type)) {
+                diagnostics_.error("T001", arg->span,
+                                   "parent constructor argument " + std::to_string(i + 1) + " of '" +
+                                       parent.name + "' expects " + expected_type.name() + ", found " +
+                                       arg->type.name());
+            }
+            call_args.push_back(std::move(arg));
+        }
+        checking_parent_args_ = false;
+
+        auto parent_call =
+            std::make_unique<HirCall>(parent_span, Type::unit(), parent.name + ".<init>");
+        parent_call->is_builtin = false;
+        parent_call->virtual_dispatch = false;
+        parent_call->function_index = parent.ctor_function_index;
+        parent_call->args = std::move(call_args);
+        function.body.push_back(
+            std::make_unique<HirExprStmt>(parent_span, std::move(parent_call)));
+    }
+
+    // 2. Store the primary fields (val/var constructor parameters) from the
+    //    constructor parameter locals. Plain parameters remain locals only.
+    int field_cursor = 0;
+    for (std::size_t i = 0; i < static_cast<std::size_t>(cls.ctor_arity); ++i) {
+        const ClassCtorParam& param = decl.ctor_params[i];
+        if (!param.is_field) {
+            continue;
+        }
+        const Type type = cls.ctor_param_types[i];
+        auto value = std::make_unique<HirLocal>(param.name_span, type, static_cast<int>(i) + 1,
+                                                param.name);
+        function.body.push_back(std::make_unique<HirFieldSet>(
+            param.span, make_this(), cls.base_offset + field_cursor, param.name, std::move(value)));
+        ++field_cursor;
+    }
+
+    // 3. Body-field initializers, in declaration order. During field k only
+    //    inherited fields, primary fields, and earlier body fields are readable.
+    allowed_fields_ = cls.base_offset + cls.primary_field_count;
+    for (std::size_t k = static_cast<std::size_t>(cls.primary_field_count);
+         k < cls.fields.size(); ++k) {
         const FieldInfo& field = cls.fields[k];
-        allowed_fields_ = static_cast<int>(k);
+        const int absolute_index = cls.base_offset + static_cast<int>(k);
+        allowed_fields_ = absolute_index;
         HirExprPtr init = check_expr(*field.init_expr, field.type);
         if (init->type.is_valid() && !init->type.is_error() && field.type.is_valid() &&
             !field.type.is_error() && !is_assignable(init->type, field.type)) {
@@ -666,10 +928,9 @@ HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
                                "field '" + field.name + "' initializer type mismatch: expected " +
                                    field.type.name() + ", found " + init->type.name());
         }
-        auto receiver = std::make_unique<HirLocal>(info.name_span, this_type, 0, "this");
         function.body.push_back(std::make_unique<HirFieldSet>(
-            field.span, std::move(receiver), static_cast<int>(k), field.name, std::move(init)));
-        allowed_fields_ = static_cast<int>(k) + 1;
+            field.span, make_this(), absolute_index, field.name, std::move(init)));
+        allowed_fields_ = absolute_index + 1;
     }
 
     function.local_count = next_slot_;
@@ -677,6 +938,7 @@ HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
     pop_scope();
     current_class_ = -1;
     current_is_initializer_ = false;
+    checking_parent_args_ = false;
     allowed_fields_ = 0;
     return function;
 }
@@ -924,10 +1186,11 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
 
             // Inside a method, a bare name may refer to a field of `this`.
             if (current_class_ >= 0) {
-                const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
-                const auto found_field = cls.field_index.find(assign.name);
-                if (found_field != cls.field_index.end()) {
-                    const FieldInfo& field = cls.fields[static_cast<std::size_t>(found_field->second)];
+                const std::optional<ResolvedField> resolved =
+                    lookup_field(current_class_, assign.name);
+                if (resolved) {
+                    const FieldInfo& field = *resolved->info;
+                    const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
                     HirExprPtr value = check_expr(*assign.value, field.type);
                     if (!field.is_mutable) {
                         diagnostics_.error("T025", assign.name_span,
@@ -942,8 +1205,8 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                     auto receiver = std::make_unique<HirLocal>(
                         assign.name_span, Type::class_type(cls.name), 0, "this");
                     out.push_back(std::make_unique<HirFieldSet>(
-                        assign.span, std::move(receiver), static_cast<int>(found_field->second),
-                        field.name, std::move(value)));
+                        assign.span, std::move(receiver), resolved->absolute_index, field.name,
+                        std::move(value)));
                     return false;
                 }
             }
@@ -986,8 +1249,11 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                                             assign.member, std::move(value)));
                 return false;
             }
-            const auto found_field = cls->field_index.find(assign.member);
-            if (found_field == cls->field_index.end()) {
+            const auto class_it = class_index_.find(receiver_type.class_name);
+            const int receiver_class_index = class_it != class_index_.end() ? class_it->second : -1;
+            const std::optional<ResolvedField> resolved =
+                lookup_field(receiver_class_index, assign.member);
+            if (!resolved) {
                 diagnostics_.error("T023", assign.member_span,
                                    "type '" + cls->name + "' has no field '" + assign.member + "'");
                 HirExprPtr value = check_expr(*assign.value);
@@ -995,7 +1261,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                                             assign.member, std::move(value)));
                 return false;
             }
-            const FieldInfo& field = cls->fields[static_cast<std::size_t>(found_field->second)];
+            const FieldInfo& field = *resolved->info;
             HirExprPtr value = check_expr(*assign.value, field.type);
             if (!field.is_mutable) {
                 diagnostics_.error("T025", assign.member_span,
@@ -1008,7 +1274,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                        ", found " + value->type.name());
             }
             out.push_back(std::make_unique<HirFieldSet>(
-                assign.span, std::move(receiver), static_cast<int>(found_field->second), field.name,
+                assign.span, std::move(receiver), resolved->absolute_index, field.name,
                 std::move(value)));
             return false;
         }
@@ -1230,21 +1496,22 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                 return std::make_unique<HirLocal>(name.span, var->type, var->slot, name.name);
             }
             if (current_class_ >= 0) {
-                const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
-                const auto found_field = cls.field_index.find(name.name);
-                if (found_field != cls.field_index.end()) {
-                    const FieldInfo& field =
-                        cls.fields[static_cast<std::size_t>(found_field->second)];
+                const std::optional<ResolvedField> resolved =
+                    lookup_field(current_class_, name.name);
+                if (resolved) {
+                    const FieldInfo& field = *resolved->info;
                     if (current_is_initializer_ &&
-                        found_field->second >= allowed_fields_) {
+                        resolved->absolute_index >= allowed_fields_) {
                         diagnostics_.error("T022", name.span,
                                            "field '" + field.name + "' is used before it is initialized");
                         return std::make_unique<HirErrorExpr>(name.span);
                     }
+                    const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
                     auto receiver = std::make_unique<HirLocal>(
                         name.span, Type::class_type(cls.name), 0, "this");
                     return std::make_unique<HirFieldGet>(
-                        name.span, field.type, std::move(receiver), found_field->second, field.name);
+                        name.span, field.type, std::move(receiver), resolved->absolute_index,
+                        field.name);
                 }
             }
             std::string message = "undefined variable '" + name.name + "'";
@@ -1266,7 +1533,9 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             }
             if (current_is_initializer_) {
                 diagnostics_.error("T021", expr.span,
-                                   "'this' cannot be used in a field initializer");
+                                   checking_parent_args_
+                                       ? "'this' cannot be used in a parent constructor call"
+                                       : "'this' cannot be used in a field initializer");
                 return std::make_unique<HirErrorExpr>(expr.span);
             }
             const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
@@ -1387,16 +1656,18 @@ HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
         return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
                                              member.name);
     }
-    const auto found = cls->field_index.find(member.name);
-    if (found == cls->field_index.end()) {
+    const auto class_it = class_index_.find(receiver_type.class_name);
+    const int class_index = class_it != class_index_.end() ? class_it->second : -1;
+    const std::optional<ResolvedField> resolved = lookup_field(class_index, member.name);
+    if (!resolved) {
         diagnostics_.error("T023", member.name_span,
                            "type '" + cls->name + "' has no field '" + member.name + "'");
         return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
                                              member.name);
     }
-    const FieldInfo& field = cls->fields[static_cast<std::size_t>(found->second)];
+    const FieldInfo& field = *resolved->info;
     return std::make_unique<HirFieldGet>(member.span, field.type, std::move(receiver),
-                                         found->second, field.name);
+                                         resolved->absolute_index, field.name);
 }
 
 HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
@@ -1483,13 +1754,15 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
                            "type '" + receiver_type.name() + "' has no method '" + call.name + "'");
         return make_error_call(check_plain_args());
     }
-    const auto found = cls->method_index.find(call.name);
-    if (found == cls->method_index.end()) {
+    const auto class_it = class_index_.find(receiver_type.class_name);
+    const int class_index = class_it != class_index_.end() ? class_it->second : -1;
+    const std::optional<ResolvedMethod> resolved = lookup_method(class_index, call.name);
+    if (!resolved) {
         diagnostics_.error("T024", call.name_span,
                            "type '" + cls->name + "' has no method '" + call.name + "'");
         return make_error_call(check_plain_args());
     }
-    const MethodInfo& method = cls->methods[static_cast<std::size_t>(found->second)];
+    const MethodInfo& method = *resolved->info;
 
     std::vector<HirExprPtr> args;
     args.reserve(call.args.size() + 1);
@@ -1518,9 +1791,12 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
         }
     }
 
+    // Class and interface method calls both dispatch virtually so that
+    // overriding works through either static type.
     auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.name);
     hir_call->is_builtin = false;
-    hir_call->function_index = method.function_index;
+    hir_call->virtual_dispatch = true;
+    hir_call->function_index = -1;
     hir_call->args = std::move(args);
     return hir_call;
 }
@@ -1632,10 +1908,9 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
     // class over a top-level function (the receiver is implicit `this`).
     if (current_class_ >= 0 && !current_is_initializer_) {
         const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
-        const auto method_found = cls.method_index.find(call.callee);
-        if (method_found != cls.method_index.end()) {
-            const MethodInfo& method =
-                cls.methods[static_cast<std::size_t>(method_found->second)];
+        if (const std::optional<ResolvedMethod> resolved_method =
+                lookup_method(current_class_, call.callee)) {
+            const MethodInfo& method = *resolved_method->info;
             std::vector<HirExprPtr> method_args;
             method_args.reserve(call.args.size() + 1);
             method_args.push_back(std::make_unique<HirLocal>(
@@ -1666,7 +1941,8 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
             }
             auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.callee);
             hir_call->is_builtin = false;
-            hir_call->function_index = method.function_index;
+            hir_call->virtual_dispatch = true;
+            hir_call->function_index = -1;
             hir_call->args = std::move(method_args);
             return hir_call;
         }

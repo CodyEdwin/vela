@@ -31,6 +31,7 @@ enum class TokenKind {
     KwFor,
     KwIn,
     KwClass,
+    KwExtends,
     KwInterface,
     KwRecord,
     KwEnum,

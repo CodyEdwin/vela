@@ -79,9 +79,10 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
     for (const HirClassInfo& info : program.classes) {
         ClassBytecode klass;
         klass.name = info.name;
+        klass.parent_index = info.parent_index;
         klass.field_count = info.field_count;
         klass.ctor_arity = info.ctor_arity;
-        klass.init_function_index = info.init_function_index;
+        klass.ctor_function_index = info.ctor_function_index;
         klass.method_table.assign(bytecode.selectors.size(), -1);
         for (const auto& method : info.methods) {
             const auto found = selectors_.find(method.first);
@@ -348,19 +349,23 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
         }
         case HirExprKind::NewObject: {
             const auto& object = static_cast<const HirNewObject&>(expr);
+            // Allocate the instance, keep one reference on the stack, then run
+            // the constructor function with `this` followed by the arguments.
+            emit(out, OpCode::NewObject, object.class_index, 0, offset);
+            int ctor_index = -1;
+            if (hir_ != nullptr && object.class_index >= 0 &&
+                static_cast<std::size_t>(object.class_index) < hir_->classes.size()) {
+                ctor_index =
+                    hir_->classes[static_cast<std::size_t>(object.class_index)].ctor_function_index;
+            }
+            emit(out, OpCode::Dup, 0, 0, offset);
             for (const HirExprPtr& arg : object.args) {
                 compile_expr(*arg, out);
             }
-            emit(out, OpCode::NewObject, object.class_index, static_cast<std::int32_t>(object.args.size()),
-                 offset);
-            if (hir_ != nullptr && object.class_index >= 0 &&
-                static_cast<std::size_t>(object.class_index) < hir_->classes.size()) {
-                const int init_index = hir_->classes[static_cast<std::size_t>(object.class_index)].init_function_index;
-                if (init_index >= 0) {
-                    emit(out, OpCode::Dup, 0, 0, offset);
-                    emit(out, OpCode::Call, init_index, 1, offset);
-                    emit(out, OpCode::Pop, 0, 0, offset);
-                }
+            if (ctor_index >= 0) {
+                emit(out, OpCode::Call, ctor_index, static_cast<std::int32_t>(object.args.size()) + 1,
+                     offset);
+                emit(out, OpCode::Pop, 0, 0, offset);
             }
             break;
         }

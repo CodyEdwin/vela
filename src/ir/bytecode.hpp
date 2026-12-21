@@ -138,10 +138,12 @@ struct FunctionBytecode {
 
 struct ClassBytecode {
     std::string name;
+    int parent_index = -1;
     int field_count = 0;
     int ctor_arity = 0;
-    int init_function_index = -1;
+    int ctor_function_index = -1;
     // Indexed by selector id; -1 when this class does not define that method.
+    // Inherited methods are found by walking parent_index in the VM.
     std::vector<int> method_table;
 };
 

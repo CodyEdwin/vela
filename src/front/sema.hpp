@@ -65,14 +65,34 @@ private:
         std::string name;
         Span name_span;
         Span span;
-        std::vector<FieldInfo> fields;
+        const ClassDecl* decl = nullptr;
+        bool has_parent = false;
+        std::string parent_name;
+        Span parent_span;
+        int parent_index = -1;
+        int base_offset = 0; // number of fields inherited from ancestors
+        std::vector<FieldInfo> fields; // own fields (base_offset + index = slot)
         std::unordered_map<std::string, int> field_index;
         std::vector<Type> ctor_param_types;
         int ctor_arity = 0;
-        std::vector<MethodInfo> methods;
+        int primary_field_count = 0;
+        std::vector<MethodInfo> methods; // own methods
         std::unordered_map<std::string, int> method_index;
         std::vector<std::string> implements;
-        int init_function_index = -1;
+        int ctor_function_index = -1;
+
+        int field_count() const { return base_offset + static_cast<int>(fields.size()); }
+    };
+
+    struct ResolvedField {
+        const FieldInfo* info = nullptr;
+        int absolute_index = -1;
+        int owner_class = -1;
+    };
+
+    struct ResolvedMethod {
+        const MethodInfo* info = nullptr;
+        int owner_class = -1;
     };
 
     struct InterfaceInfo {
@@ -88,13 +108,20 @@ private:
     void register_class_shell(const ClassDecl& decl);
     void register_function(const FunctionDecl& decl);
     void register_class_members(const ClassDecl& decl, int class_index);
+    void finalize_class_hierarchy();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
     HirFunction check_method_function(const FunctionInfo& info);
-    HirFunction check_initializer_function(const FunctionInfo& info);
+    HirFunction check_constructor_function(const FunctionInfo& info);
     void reset_function_state();
     const ClassInfo* find_class(const std::string& name) const;
     const InterfaceInfo* find_interface(const std::string& name) const;
+    const ClassInfo* class_at(int class_index) const;
+    std::optional<ResolvedField> lookup_field(int class_index, const std::string& name) const;
+    std::optional<ResolvedMethod> lookup_method(int class_index, const std::string& name) const;
+    bool class_derives_from(const std::string& derived, const std::string& base) const;
+    bool class_implements_interface(const std::string& class_name,
+                                    const std::string& interface_name) const;
     bool is_assignable(const Type& from, const Type& to) const;
 
     std::optional<Type> resolve_type(const TypeRef& ref, bool allow_void);
@@ -141,6 +168,7 @@ private:
     Type current_return_type_ = Type::unit();
     int current_class_ = -1;
     bool current_is_initializer_ = false;
+    bool checking_parent_args_ = false;
     int allowed_fields_ = 0;
 };
 

@@ -12,6 +12,7 @@ bool is_future_reserved(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwIn:
         case TokenKind::KwClass:
+        case TokenKind::KwExtends:
         case TokenKind::KwInterface:
         case TokenKind::KwRecord:
         case TokenKind::KwEnum:
@@ -249,16 +250,19 @@ std::optional<ClassDecl> Parser::parse_class() {
         if (!at(TokenKind::RParen)) {
             while (true) {
                 bool is_var = false;
+                bool is_field = true;
                 if (at(TokenKind::KwVal)) {
                     advance();
                 } else if (at(TokenKind::KwVar)) {
                     is_var = true;
                     advance();
-                } else {
+                } else if (!at(TokenKind::Identifier)) {
                     error_at(peek(), "P001",
-                             "expected 'val' or 'var' for a constructor parameter, found " +
+                             "expected a constructor parameter name or 'val'/'var', found " +
                                  describe_token(peek()));
                     return std::nullopt;
+                } else {
+                    is_field = false; // constructor-only parameter
                 }
                 const Token* pname =
                     expect_token(TokenKind::Identifier, "P001", "expected a constructor parameter name");
@@ -274,6 +278,7 @@ std::optional<ClassDecl> Parser::parse_class() {
                 }
                 ClassCtorParam param;
                 param.is_var = is_var;
+                param.is_field = is_field;
                 param.name = pname->text;
                 param.name_span = pname->span;
                 param.type = std::move(*type);
@@ -294,6 +299,23 @@ std::optional<ClassDecl> Parser::parse_class() {
             }
         } else {
             advance(); // ')'
+        }
+    }
+
+    if (match(TokenKind::KwExtends)) {
+        const Token* parent =
+            expect_token(TokenKind::Identifier, "P001", "expected a parent class name after 'extends'");
+        if (parent == nullptr) {
+            return std::nullopt;
+        }
+        klass.has_parent = true;
+        klass.parent_name = parent->text;
+        klass.parent_span = parent->span;
+        if (at(TokenKind::LParen)) {
+            Span close_span;
+            if (!parse_call_arguments(klass.parent_args, close_span)) {
+                return std::nullopt;
+            }
         }
     }
 

@@ -68,6 +68,7 @@ add_executable(vela_tests
     tests/gc_tests.cpp
     tests/class_tests.cpp
     tests/interface_tests.cpp
+    tests/inheritance_tests.cpp
     tests/panic_tests.cpp
 )
 vela_configure_target(vela_tests)

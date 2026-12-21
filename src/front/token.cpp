@@ -40,6 +40,8 @@ const char* token_kind_name(TokenKind kind) {
             return "KwIn";
         case TokenKind::KwClass:
             return "KwClass";
+        case TokenKind::KwExtends:
+            return "KwExtends";
         case TokenKind::KwInterface:
             return "KwInterface";
         case TokenKind::KwRecord:
@@ -144,6 +146,7 @@ bool is_keyword(TokenKind kind) {
         case TokenKind::KwFor:
         case TokenKind::KwIn:
         case TokenKind::KwClass:
+        case TokenKind::KwExtends:
         case TokenKind::KwInterface:
         case TokenKind::KwRecord:
         case TokenKind::KwEnum:

@@ -47,6 +47,16 @@ semantic versioning for the toolchain.
   `GetField`, `SetField`; class metadata in bytecode; generated initializer functions
   for body fields; class names share the top-level namespace with functions and
   built-in type names. `examples/classes.vela` added.
+- **Class inheritance and virtual dispatch:** `class Child(...) extends Parent(args)`
+  (parent args optional when the parent constructor takes none); all instance method
+  calls dispatch virtually by selector with parent-chain lookup in the VM; inherited
+  fields/methods, field hiding, override signature validation (`T030`), parent
+  constructor arity/argument checks (`T004`/`T001`), and hierarchy validation
+  (`T029` for unknown parents, extending an interface, self-extension, cycles).
+  Constructor-only parameters (`class Dog(name: String) extends Animal(name)`) let
+  subclasses forward values without storing duplicate fields. Constructors are now
+  real functions taking `this` + arguments and run parent construction before child
+  fields. Inherited interface implementations count for assignability.
 - **Interfaces and virtual dispatch:** `interface` declarations with method
   signatures; `class ... implements A, B` clauses; implementation verification
   (missing methods and signature mismatches are `T028`, unknown/duplicate

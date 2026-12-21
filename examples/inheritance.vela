@@ -1,0 +1,36 @@
+class Animal(val name: String) {
+    fun speak() -> String {
+        return "..."
+    }
+
+    fun describe() -> String {
+        return "{name}: {speak()}"
+    }
+}
+
+class Dog(name: String, val breed: String) extends Animal(name) {
+    fun speak() -> String {
+        return "woof"
+    }
+
+    fun info() -> String {
+        return "{describe()} ({breed})"
+    }
+}
+
+class Puppy(name: String, val age: Int) extends Dog(name, "mixed") {
+    fun speak() -> String {
+        return "yip"
+    }
+}
+
+fun main() {
+    val animals: List<Animal> = [Animal("Generic"), Dog("Rex", "lab"), Puppy("Tiny", 1)]
+    for (animal in animals) {
+        println(animal.describe())
+    }
+
+    val d = Dog("Rex", "lab")
+    println(d.info())
+    println("name={d.name} breed={d.breed}")
+}

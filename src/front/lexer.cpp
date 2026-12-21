@@ -38,6 +38,7 @@ TokenKind keyword_kind(std::string_view word) {
     if (word == "for") return TokenKind::KwFor;
     if (word == "in") return TokenKind::KwIn;
     if (word == "class") return TokenKind::KwClass;
+    if (word == "extends") return TokenKind::KwExtends;
     if (word == "interface") return TokenKind::KwInterface;
     if (word == "record") return TokenKind::KwRecord;
     if (word == "enum") return TokenKind::KwEnum;

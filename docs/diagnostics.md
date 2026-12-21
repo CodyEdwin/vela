@@ -146,6 +146,8 @@ if any `P` error occurred.
 | `T025` | Assignment to an immutable (`val`) field | `cannot assign to immutable field 'value'` |
 | `T027` | `implements` clause names an unknown interface or repeats an interface | `unknown interface 'Nope'` / `class 'A' implements interface 'I' more than once` |
 | `T028` | Class does not implement an interface method with the required signature | `class 'Missing' does not implement method 'name' required by interface 'Shape'` |
+| `T029` | Invalid `extends` clause (unknown parent, interface parent, self-extension, cycle) | `unknown parent class 'Nope'` / `cyclic inheritance involving 'A'` |
+| `T030` | Method override has an incompatible signature | `method 'B.f' overrides 'A.f' with an incompatible signature` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are

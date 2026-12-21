@@ -281,7 +281,8 @@ struct FunctionDecl {
 };
 
 struct ClassCtorParam {
-    bool is_var = false;
+    bool is_var = false;   // var vs val when is_field is true
+    bool is_field = true;  // false = constructor-only parameter (not stored as a field)
     std::string name;
     Span name_span;
     TypeRef type;
@@ -307,6 +308,10 @@ struct ClassDecl {
     Span name_span;
     Span span;
     std::vector<ClassCtorParam> ctor_params;
+    bool has_parent = false;
+    std::string parent_name;
+    Span parent_span;
+    std::vector<ExprPtr> parent_args;
     std::vector<InterfaceRef> interfaces;
     std::vector<ClassFieldDecl> fields;
     std::vector<FunctionDecl> methods;

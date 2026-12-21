@@ -305,9 +305,10 @@ struct HirFunction {
 
 struct HirClassInfo {
     std::string name;
-    int field_count = 0;
-    int ctor_arity = 0;
-    int init_function_index = -1;
+    int parent_index = -1;
+    int field_count = 0; // total fields including inherited ones
+    int ctor_arity = 0;  // own constructor parameters
+    int ctor_function_index = -1;
     // Own methods: (name, function index). Used to build virtual dispatch tables.
     std::vector<std::pair<std::string, int>> methods;
 };
