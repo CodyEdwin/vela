@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M3-dev** (v0.6.0-dev). The compiler supports the M1/M2
+Current milestone: **M3-dev** (v0.7.0-dev). The compiler supports the M1/M2
 subset plus classes, inheritance, interfaces, enums, `match`, and records end to
 end; planned features are listed in the README roadmap and spec §10. Do not
 pretend unimplemented syntax works; reserved keywords must produce clear errors.
@@ -118,9 +118,10 @@ interfaces (`implements I`) with virtual dispatch. Enums:
 `enum Color { Red, Green, Blue }`; constants `Color.Red`; `match (value)
 { pattern => expression, ... }` with literals, enum constants, and `_`,
 exhaustiveness checking. Records: `record Point(Int x, Int y);` with immutable
-components, structural `==`/`!=`, and `Name(component, ...)` printing. No
-visibility, interfaces extending interfaces, or default methods yet. Diagnostics
-are documented in `docs/diagnostics.md`.
+components, structural `==`/`!=`, and `Name(component, ...)` printing. Class
+members can be `private` or `public` (default public; private methods bind
+directly and are not inherited). No interfaces extending interfaces or default
+methods yet. Diagnostics are documented in `docs/diagnostics.md`.
 
 ## History
 
@@ -130,3 +131,4 @@ are documented in `docs/diagnostics.md`.
 - **0.4.0-dev** — Type-first Java-style syntax overhaul and single inheritance.
 - **0.5.0-dev** — Enums and exhaustive `match` expressions.
 - **0.6.0-dev** — Records with structural equality and printing.
+- **0.7.0-dev** — `private`/`public` class member visibility (direct-bound private methods).

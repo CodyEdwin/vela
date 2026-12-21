@@ -301,6 +301,7 @@ struct FunctionDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_private = false; // member visibility; methods are public by default
     std::vector<Param> params;
     std::optional<TypeRef> return_type; // absent means Void
     std::unique_ptr<BlockStmt> body;
@@ -308,6 +309,7 @@ struct FunctionDecl {
 
 struct ClassCtorParam {
     bool is_final = false; // final = immutable field, otherwise mutable field
+    bool is_private = false;
     std::string name;
     Span name_span;
     TypeRef type;
@@ -317,6 +319,7 @@ struct ClassCtorParam {
 struct ClassFieldDecl {
     Span span;
     bool is_final = false;
+    bool is_private = false;
     std::string name;
     Span name_span;
     TypeRef type;
@@ -346,6 +349,7 @@ struct InterfaceMethodDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_private = false; // rejected by sema; interface methods are public
     std::vector<Param> params;
     std::optional<TypeRef> return_type;
 };

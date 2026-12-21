@@ -195,7 +195,10 @@ vertical slice small and correct, and defers these without changing the pipeline
   `ConstantValue::EnumConstant`; `match` compiles to a hidden scrutinee slot,
   equality tests against pattern constants, jumps, and a typed fallback. Records
   reuse `InstanceObj` with a `is_record` flag and type-name metadata, giving
-  structural equality and `Name(...)` printing without new opcodes. M5/M6 may
+  structural equality and `Name(...)` printing without new opcodes. `private`
+  methods are checked statically and emitted as direct `Call` instructions
+  rather than `CallVirtual`, so subclass methods with the same name cannot
+  intercept calls inside the declaring class. M5/M6 may
   tune the GC (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox

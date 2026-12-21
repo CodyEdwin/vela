@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.6 (M3 in progress)
+# Vela Language Specification — Draft 0.7 (M3 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -25,11 +25,15 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 - Keywords are reserved and cannot be used as identifiers:
 
   Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `record`,
-  `return`, `this`, `true`, `while`.
+  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `private`,
+  `public`, `record`, `return`, `this`, `true`, `while`.
 
   Reserved for future milestones: `as`, `import`, `is`, `module`, `null`,
-  `private`, `public`, `sealed`, `type`.
+  `sealed`, `type`.
+
+  `public` and `private` are member visibility modifiers (allowed on class
+  fields, class methods, primary constructor parameters, and interface methods);
+  using them at top level is `P001`.
 
   Reserved keywords produce `P007` when used where a statement, class member, or
   top-level declaration is expected, and `P002` in expression position.
@@ -221,17 +225,32 @@ class Name [ "(" [ ctor_params ] ")" ]
 "{" { field_decl | method_decl | ";" } "}"
 ```
 
-- **Constructor parameters** in the header: `[ "final" ] Type name`,
-  comma-separated. Every constructor parameter becomes a field of the class, in
-  order, at the front of the class's own fields. `final` parameters are immutable
-  fields; plain parameters are mutable fields. There is no constructor-only
-  parameter syntax.
-- **Body fields:** `[ "final" ] Type name "=" expression ";"`, explicit type and
-  initializer required. They follow the primary fields in declaration order.
+- **Constructor parameters** in the header:
+  `[ "public" | "private" ] [ "final" ] Type name`, comma-separated. Every
+  constructor parameter becomes a field of the class, in order, at the front of
+  the class's own fields. `final` parameters are immutable fields; plain
+  parameters are mutable fields. There is no constructor-only parameter syntax.
+- **Body fields:** `[ "public" | "private" ] [ "final" ] Type name "=" expression
+  ";"`, explicit type and initializer required. They follow the primary fields in
+  declaration order.
 - **Methods** have the same syntax as top-level functions (return type first, no
-  `fun`, no `->`). Method names must be unique within a class (`T009`);
+  `fun`, no `->`) with an optional `public`/`private` modifier immediately
+  before the return type. Method names must be unique within a class (`T009`);
   overloading is not supported. A method may call another method of the same
   class (or an inherited method, or itself) without qualification.
+- **Visibility:** fields and methods are public by default; `public` may be
+  written explicitly. A `private` field or method is accessible only inside its
+  declaring class (including its constructor and field initializers), never
+  from another class, subclass, or top-level function (`T034`). Private methods
+  are not inherited, do not override inherited methods, and cannot satisfy
+  interface methods (`T028`); a subclass method with the same name as an
+  inherited private method is independent. A private method may not have the
+  same name as an inherited public method (`T035`, reducing visibility), and a
+  public method may still be overridden normally. Private methods bind directly
+  at the call site instead of dispatching virtually, so a subclass method with
+  the same name never intercepts calls inside the declaring class. Private
+  constructor parameters still become instance fields and are initialized by
+  the constructor normally.
 - A class with no primary constructor parameters is constructed with `Name()`.
   Classes have exactly one constructor: the header parameter list (empty if
   omitted). There are no secondary constructors or static members in this
@@ -320,9 +339,10 @@ class Rect(final Int w, final Int h) implements Shape {
 }
 ```
 
-- An interface declares method signatures only: `ReturnType name(params);`. It
-  has no fields, constructors, method bodies, or nested declarations. Writing a
-  body is `P001`.
+- An interface declares method signatures only:
+  `[ "public" ] ReturnType name(params);`. It has no fields, constructors,
+  method bodies, or nested declarations. Writing a body is `P001`. Interface
+  methods are public; marking one `private` is `T035`.
 - Interface method names are unique within the interface (`T009`); parameter
   names are unique (`T009`); overloading is unsupported. Return types are
   mandatory (use `Void` for no result).
@@ -492,18 +512,21 @@ List<Int> xs = [1, 2, 3];
 
 - `receiver.field` reads a field. The receiver static type must be a class type
   (`T023` otherwise; interface-typed receivers have no fields). The class or an
-  ancestor must declare the field (`T023` otherwise). Result type is the field's
+  ancestor must declare the field (`T023` otherwise). A private field is only
+  accessible inside its declaring class (`T034`). Result type is the field's
   declared type.
 - `receiver.field = value;` assigns a field. Evaluation order is receiver, then
-  value. The resolved field must be mutable (`T025` otherwise) and the value
+  value. The resolved field must be mutable (`T025` otherwise), accessible
+  (`T034` for private fields from outside the declaring class), and the value
   assignable to its type (`T001`). The statement has no value.
 - `receiver.method(args)` calls a method. The receiver must be a class or
   interface type (`T024` otherwise). For a class receiver, the method is looked
   up in the class and its ancestors; for an interface receiver, in that
-  interface. Unknown methods are `T024`. Argument counts/types are checked
+  interface. Unknown methods are `T024`; calling a private method from outside
+  its declaring class is `T034`. Argument counts/types are checked
   (`T004`/`T001`). Evaluation order is receiver then arguments left to right.
-  Result type is the method's return type. Class and interface method calls both
-  dispatch virtually at runtime.
+  Result type is the method's return type. Public class and interface method
+  calls dispatch virtually at runtime; private method calls bind directly.
 - Postfix operations chain left to right: `points[0].move(1)`,
   `p.with_label("P").describe()`, `a.b.c`, `make_point().x`.
 - `this.field` / `this.method(...)` are member accesses on `this`.
@@ -657,9 +680,8 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 Not implemented yet: `sealed`, interface inheritance and default
 methods, class/type patterns and variable-binding patterns in `match`, type
-tests/casts, user-defined generics, modules and imports, visibility modifiers
-(`public`/`private`), static members, secondary constructors, method
-overloading, `super` expressions, `this` escaping in field initializers, `Map`
+tests/casts, user-defined generics, modules and imports, top-level visibility,
+static members, secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers, `Map`
 and other collections, string indexing/slicing, closures/first-class functions,
 nullable types, `Result`/`?`, exceptions, concurrency, reflection, test blocks,
 formatter/package manager, and metaprogramming.

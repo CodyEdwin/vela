@@ -4,6 +4,22 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.7.0-dev: member visibility
+
+### Added
+
+- **Member visibility:** class fields, primary constructor parameters, and class
+  methods accept optional `public` or `private` modifiers (public by default).
+  `private` fields and methods are accessible only within their declaring class;
+  external access reports `T034`. Interface methods accept optional `public`;
+  `private` interface methods report `T035`.
+- Private methods are not inherited, are not overridden by subclass methods,
+  cannot satisfy interface methods (`T028`), and bind directly instead of using
+  virtual dispatch. A subclass method that reduces an inherited public method to
+  `private` reports `T035`. Visibility modifiers at top level report `P001`.
+- New `examples/visibility.vela` and `tests/visibility_tests.cpp`; CLI version is
+  now `0.7.0-dev`.
+
 ## [Unreleased] — 0.6.0-dev: records
 
 ### Added

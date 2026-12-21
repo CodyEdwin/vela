@@ -276,6 +276,11 @@ void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
 void TypeChecker::register_interface_members(const InterfaceDecl& decl, int interface_index) {
     InterfaceInfo& entry = interfaces_[static_cast<std::size_t>(interface_index)];
     for (const InterfaceMethodDecl& method : decl.methods) {
+        if (method.is_private) {
+            diagnostics_.error("T035", method.name_span,
+                               "interface method '" + entry.name + "." + method.name +
+                                   "' cannot be private");
+        }
         MethodInfo info;
         info.name = method.name;
         info.function_index = -1;
@@ -560,7 +565,7 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
             entry.field_index.emplace(param.name, static_cast<int>(entry.fields.size()));
         }
         entry.fields.push_back(FieldInfo{param.name, param_type, !param.is_final, param.name_span,
-                                         true, nullptr});
+                                         true, nullptr, param.is_private});
     }
     entry.ctor_arity = static_cast<int>(entry.ctor_param_types.size());
     entry.primary_field_count = static_cast<int>(entry.fields.size());
@@ -581,7 +586,7 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
             entry.field_index.emplace(field.name, static_cast<int>(entry.fields.size()));
         }
         entry.fields.push_back(FieldInfo{field.name, field_type, !field.is_final, field.name_span,
-                                         false, field.init.get()});
+                                         false, field.init.get(), field.is_private});
     }
 
     // Methods.
@@ -615,6 +620,7 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         method_info.param_types = method_param_types;
         method_info.name_span = method.name_span;
         method_info.span = method.span;
+        method_info.is_private = method.is_private;
 
         const auto existing = entry.method_index.find(method.name);
         if (existing != entry.method_index.end()) {
@@ -716,6 +722,18 @@ void TypeChecker::finalize_class_hierarchy() {
                 if (!inherited) {
                     continue;
                 }
+                if (inherited->info->is_private) {
+                    continue; // private methods are not inherited
+                }
+                if (method.is_private) {
+                    const ClassInfo& owner =
+                        classes_[static_cast<std::size_t>(inherited->owner_class)];
+                    diagnostics_.error(
+                        "T035", method.name_span,
+                        "method '" + cls.name + "." + method.name + "' cannot reduce visibility of inherited method '" +
+                            owner.name + "." + inherited->info->name + "'");
+                    continue;
+                }
                 if (!signatures_match(method, *inherited->info)) {
                     const ClassInfo& owner =
                         classes_[static_cast<std::size_t>(inherited->owner_class)];
@@ -735,7 +753,8 @@ void TypeChecker::finalize_class_hierarchy() {
                 continue;
             }
             for (const MethodInfo& required : iface->methods) {
-                const std::optional<ResolvedMethod> resolved = lookup_method(i, required.name);
+                const std::optional<ResolvedMethod> resolved =
+                    lookup_inheritable_method(i, required.name);
                 if (!resolved) {
                     diagnostics_.error("T028", cls.name_span,
                                        "class '" + cls.name + "' does not implement method '" +
@@ -814,6 +833,25 @@ std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_method(
         const auto found = cls.method_index.find(name);
         if (found != cls.method_index.end()) {
             return ResolvedMethod{&cls.methods[static_cast<std::size_t>(found->second)], current};
+        }
+        current = cls.parent_index;
+        ++guard;
+    }
+    return std::nullopt;
+}
+
+std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_inheritable_method(
+    int class_index, const std::string& name) const {
+    int current = class_index;
+    std::size_t guard = 0;
+    while (current >= 0 && guard <= classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(current)];
+        const auto found = cls.method_index.find(name);
+        if (found != cls.method_index.end()) {
+            const MethodInfo& method = cls.methods[static_cast<std::size_t>(found->second)];
+            if (!method.is_private) {
+                return ResolvedMethod{&method, current};
+            }
         }
         current = cls.parent_index;
         ++guard;
@@ -1427,6 +1465,14 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                     lookup_field(current_class_, assign.name);
                 if (resolved) {
                     const FieldInfo& field = *resolved->info;
+                    if (field.is_private && !can_access_private(resolved->owner_class)) {
+                        const ClassInfo& owner =
+                            classes_[static_cast<std::size_t>(resolved->owner_class)];
+                        diagnostics_.error(
+                            "T034", assign.name_span,
+                            "field '" + field.name + "' of class '" + owner.name + "' is private");
+                        return false;
+                    }
                     const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
                     HirExprPtr value = check_expr(*assign.value, field.type);
                     if (!field.is_mutable) {
@@ -1499,6 +1545,16 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 return false;
             }
             const FieldInfo& field = *resolved->info;
+            if (field.is_private && !can_access_private(resolved->owner_class)) {
+                const ClassInfo& owner = classes_[static_cast<std::size_t>(resolved->owner_class)];
+                diagnostics_.error(
+                    "T034", assign.member_span,
+                    "field '" + field.name + "' of class '" + owner.name + "' is private");
+                HirExprPtr value = check_expr(*assign.value, field.type);
+                out.push_back(std::make_unique<HirFieldSet>(assign.span, std::move(receiver), -1,
+                                                            assign.member, std::move(value)));
+                return false;
+            }
             HirExprPtr value = check_expr(*assign.value, field.type);
             if (!field.is_mutable) {
                 diagnostics_.error("T025", assign.member_span,
@@ -1753,6 +1809,14 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                     lookup_field(current_class_, name.name);
                 if (resolved) {
                     const FieldInfo& field = *resolved->info;
+                    if (field.is_private && !can_access_private(resolved->owner_class)) {
+                        const ClassInfo& owner =
+                            classes_[static_cast<std::size_t>(resolved->owner_class)];
+                        diagnostics_.error(
+                            "T034", name.span,
+                            "field '" + field.name + "' of class '" + owner.name + "' is private");
+                        return std::make_unique<HirErrorExpr>(name.span);
+                    }
                     if (current_is_initializer_ &&
                         resolved->absolute_index >= allowed_fields_) {
                         diagnostics_.error("T022", name.span,
@@ -1895,9 +1959,12 @@ HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
     // shadowed by a local/parameter/field.
     if (member.receiver->kind == ExprKind::Name) {
         const auto& receiver_name = static_cast<const NameExpr&>(*member.receiver);
+        const std::optional<ResolvedField> shadow_field =
+            current_class_ >= 0 ? lookup_field(current_class_, receiver_name.name) : std::nullopt;
         const bool shadowed =
             lookup_local(receiver_name.name) != nullptr ||
-            (current_class_ >= 0 && lookup_field(current_class_, receiver_name.name).has_value());
+            (shadow_field.has_value() &&
+             (!shadow_field->info->is_private || can_access_private(shadow_field->owner_class)));
         if (!shadowed) {
             if (const EnumInfo* enum_info = find_enum(receiver_name.name)) {
                 const auto value_found = enum_info->value_index.find(member.name);
@@ -1945,6 +2012,13 @@ HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
                                              member.name);
     }
     const FieldInfo& field = *resolved->info;
+    if (field.is_private && !can_access_private(resolved->owner_class)) {
+        const ClassInfo& owner = classes_[static_cast<std::size_t>(resolved->owner_class)];
+        diagnostics_.error("T034", member.name_span,
+                           "field '" + field.name + "' of class '" + owner.name + "' is private");
+        return std::make_unique<HirFieldGet>(member.span, Type::error(), std::move(receiver), -1,
+                                             field.name);
+    }
     return std::make_unique<HirFieldGet>(member.span, field.type, std::move(receiver),
                                          resolved->absolute_index, field.name);
 }
@@ -2042,6 +2116,12 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
         return make_error_call(check_plain_args());
     }
     const MethodInfo& method = *resolved->info;
+    if (method.is_private && !can_access_private(resolved->owner_class)) {
+        const ClassInfo& owner = classes_[static_cast<std::size_t>(resolved->owner_class)];
+        diagnostics_.error("T034", call.name_span,
+                           "method '" + owner.name + "." + method.name + "' is private");
+        return make_error_call(check_plain_args());
+    }
 
     std::vector<HirExprPtr> args;
     args.reserve(call.args.size() + 1);
@@ -2070,12 +2150,13 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
         }
     }
 
-    // Class and interface method calls both dispatch virtually so that
-    // overriding works through either static type.
+    // Public class and interface method calls dispatch virtually so that
+    // overriding works through either static type. Private methods are only
+    // callable inside their declaring class and bind directly.
     auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.name);
     hir_call->is_builtin = false;
-    hir_call->virtual_dispatch = true;
-    hir_call->function_index = -1;
+    hir_call->virtual_dispatch = !method.is_private;
+    hir_call->function_index = method.is_private ? method.function_index : -1;
     hir_call->args = std::move(args);
     return hir_call;
 }
@@ -2419,6 +2500,13 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
         if (const std::optional<ResolvedMethod> resolved_method =
                 lookup_method(current_class_, call.callee)) {
             const MethodInfo& method = *resolved_method->info;
+            if (method.is_private && !can_access_private(resolved_method->owner_class)) {
+                const ClassInfo& owner =
+                    classes_[static_cast<std::size_t>(resolved_method->owner_class)];
+                diagnostics_.error("T034", call.callee_span,
+                                   "method '" + owner.name + "." + method.name + "' is private");
+                return std::make_unique<HirErrorExpr>(call.span);
+            }
             std::vector<HirExprPtr> method_args;
             method_args.reserve(call.args.size() + 1);
             method_args.push_back(std::make_unique<HirLocal>(
@@ -2449,8 +2537,8 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
             }
             auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.callee);
             hir_call->is_builtin = false;
-            hir_call->virtual_dispatch = true;
-            hir_call->function_index = -1;
+            hir_call->virtual_dispatch = !method.is_private;
+            hir_call->function_index = method.is_private ? method.function_index : -1;
             hir_call->args = std::move(method_args);
             return hir_call;
         }

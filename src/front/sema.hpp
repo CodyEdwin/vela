@@ -50,6 +50,7 @@ private:
         Span span;
         bool is_primary = false;
         const Expr* init_expr = nullptr; // body fields only
+        bool is_private = false;
     };
 
     struct MethodInfo {
@@ -59,6 +60,7 @@ private:
         std::vector<Type> param_types;
         Span name_span;
         Span span;
+        bool is_private = false;
     };
 
     struct ClassInfo {
@@ -138,6 +140,13 @@ private:
     }
     std::optional<ResolvedField> lookup_field(int class_index, const std::string& name) const;
     std::optional<ResolvedMethod> lookup_method(int class_index, const std::string& name) const;
+    // Like lookup_method, but skips private methods (they are not inherited and
+    // cannot satisfy interfaces).
+    std::optional<ResolvedMethod> lookup_inheritable_method(int class_index,
+                                                            const std::string& name) const;
+    bool can_access_private(int owner_class) const {
+        return current_class_ >= 0 && current_class_ == owner_class;
+    }
     bool class_derives_from(const std::string& derived, const std::string& base) const;
     bool class_implements_interface(const std::string& class_name,
                                     const std::string& interface_name) const;

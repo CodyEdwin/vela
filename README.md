@@ -9,15 +9,16 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.6.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.7.0-dev (M3 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with virtual dispatch, enums with exhaustive `match`
-> expressions, records with structural equality, `List<T>`, `for` loops, string
-> interpolation, and `panic`/`assert`. Sealed types, null safety, visibility,
-> closures, `Result`, modules, the standard library, and the AI/agent tooling
-> are next — see [Roadmap](#roadmap). GUI and terminal (TUI) applications are
-> first-class long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
+> expressions, records with structural equality, `private`/`public` member
+> visibility, `List<T>`, `for` loops, string interpolation, and
+> `panic`/`assert`. Sealed types, null safety, closures, `Result`, modules, the
+> standard library, and the AI/agent tooling are next — see
+> [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
+> long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
 ## A taste of Vela
 
@@ -111,6 +112,10 @@ Void main() {
 - **Records:** `record Point(Int x, Int y);` creates immutable tuple values with
   component access (`p.x`), structural equality (`p == Point(1, 2)`), and
   `Name(x, y)` printing, usable in lists/fields/returns.
+- **Visibility:** `private` fields/methods and primary constructor fields are
+  accessible only inside their declaring class; members are public by default
+  (`public` optional). Private methods bind directly, are not inherited, and
+  cannot implement interface methods.
 
 ## Quick start
 
@@ -162,7 +167,7 @@ Void main() {
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
-`inheritance`, `enums`, and `records`.
+`inheritance`, `enums`, `records`, and `visibility`.
 
 ### Diagnostics
 
@@ -220,6 +225,10 @@ error[R001]: division by zero
 - **Records:** top-level `record` declarations with immutable components,
   constructor-call syntax, field reads, structural `==`/`!=`, and
   `Name(component, ...)` printing (including nested records and lists).
+- **Visibility:** `private`/`public` modifiers on class fields, methods, and
+  primary constructor parameters; `private` access control (`T034`), private
+  methods kept non-inherited/non-virtual, visibility-reduction checks (`T035`),
+  and public-only interface methods.
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, class
   instances, records, and enum values; stack traces; malformed-bytecode checks
@@ -232,8 +241,9 @@ error[R001]: division by zero
 
 Sealed types, class/type/variable-binding patterns in `match`, interface
 inheritance and default methods, type tests/casts, user-defined generics,
-modules/imports, visibility modifiers, static members, secondary constructors,
-`super`, closures/first-class functions, `Map` and other collections,
+modules/imports, top-level/member visibility beyond `private` fields and
+methods, static members, secondary constructors, `super`, closures/first-class
+functions, `Map` and other collections,
 `Result`/`?`, null safety, standard library modules, formatter, package manager,
 test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
 `sealed` and `import` produce a clear "reserved for a future version" error.
@@ -261,8 +271,9 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
 - **M2 — Real programs (done):** GC heap, strings/interpolation, `List<T>`,
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces,
-  virtual dispatch, field hiding, constructors, enums, `match`, and records
-  (done); sealed types, richer patterns, null safety, visibility still to come.
+  virtual dispatch, field hiding, constructors, enums, `match`, records, and
+  member visibility (done); sealed types, richer patterns, and null safety
+  still to come.
 - **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
   generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON

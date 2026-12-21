@@ -19,8 +19,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwSealed:
         case TokenKind::KwImport:
         case TokenKind::KwModule:
-        case TokenKind::KwPublic:
-        case TokenKind::KwPrivate:
         case TokenKind::KwNull:
         case TokenKind::KwType:
         case TokenKind::KwAs:
@@ -223,6 +221,12 @@ Program Parser::parse_program() {
                 }
                 synchronize_top_level();
             }
+        } else if (at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) {
+            const std::string word = reserved_word(peek().kind);
+            error_at(peek(), "P001",
+                     "'" + word + "' visibility is only allowed on class or interface members");
+            advance();
+            synchronize_top_level();
         } else if (is_future_reserved(peek().kind)) {
             const std::string word = reserved_word(peek().kind);
             error_at(peek(), "P007",
@@ -359,9 +363,21 @@ std::optional<ClassDecl> Parser::parse_class() {
         if (!at(TokenKind::RParen)) {
             while (true) {
                 const Span param_start = peek().span;
+                bool is_private = false;
+                if (match(TokenKind::KwPublic)) {
+                    // explicit public; fields are public by default
+                } else if (match(TokenKind::KwPrivate)) {
+                    is_private = true;
+                }
                 bool is_final = false;
                 if (match(TokenKind::KwFinal)) {
                     is_final = true;
+                }
+                if (at(TokenKind::KwPublic) || at(TokenKind::KwPrivate) ||
+                    at(TokenKind::KwFinal)) {
+                    error_at(peek(), "P001",
+                             "duplicate or misplaced modifier in constructor parameter");
+                    return std::nullopt;
                 }
                 std::optional<TypeRef> type = parse_type_ref();
                 if (!type) {
@@ -374,6 +390,7 @@ std::optional<ClassDecl> Parser::parse_class() {
                 }
                 ClassCtorParam param;
                 param.is_final = is_final;
+                param.is_private = is_private;
                 param.name = pname->text;
                 param.name_span = pname->span;
                 param.type = std::move(*type);
@@ -435,8 +452,20 @@ std::optional<ClassDecl> Parser::parse_class() {
         if (match(TokenKind::Semicolon)) {
             continue; // empty member
         }
+        const Span decl_start = peek().span;
+        bool member_private = false;
+        if (match(TokenKind::KwPublic)) {
+            // explicit public; members are public by default
+        } else if (match(TokenKind::KwPrivate)) {
+            member_private = true;
+        }
+        if (at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) {
+            error_at(peek(), "P001", "duplicate visibility modifier on class member");
+            synchronize_statement();
+            continue;
+        }
         if (at(TokenKind::KwFinal)) {
-            const Span field_start = peek().span;
+            const Span field_start = decl_start;
             advance(); // 'final'
             std::optional<TypeRef> type = parse_type_ref();
             if (!type) {
@@ -461,6 +490,7 @@ std::optional<ClassDecl> Parser::parse_class() {
             ClassFieldDecl field;
             field.span = merge_spans(field_start, init->span);
             field.is_final = true;
+            field.is_private = member_private;
             field.name = fname->text;
             field.name_span = fname->span;
             field.type = std::move(*type);
@@ -470,7 +500,7 @@ std::optional<ClassDecl> Parser::parse_class() {
             continue;
         }
         if (at(TokenKind::Identifier)) {
-            const Span member_start = peek().span;
+            const Span member_start = decl_start;
             std::optional<TypeRef> type = parse_type_ref();
             if (!type) {
                 synchronize_statement();
@@ -487,6 +517,7 @@ std::optional<ClassDecl> Parser::parse_class() {
                 FunctionDecl method;
                 method.name = member_name->text;
                 method.name_span = member_name->span;
+                method.is_private = member_private;
                 method.return_type = std::move(*type);
                 if (!parse_params(method.params)) {
                     synchronize_statement();
@@ -508,6 +539,7 @@ std::optional<ClassDecl> Parser::parse_class() {
                 ClassFieldDecl field;
                 field.span = merge_spans(member_start, init->span);
                 field.is_final = false;
+                field.is_private = member_private;
                 field.name = member_name->text;
                 field.name_span = member_name->span;
                 field.type = std::move(*type);
@@ -565,8 +597,20 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
         if (match(TokenKind::Semicolon)) {
             continue;
         }
+        const Span method_span_start = peek().span;
+        bool method_private = false;
+        if (match(TokenKind::KwPublic)) {
+            // explicit public; interface methods are public by default
+        } else if (match(TokenKind::KwPrivate)) {
+            method_private = true;
+        }
+        if (at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) {
+            error_at(peek(), "P001", "duplicate visibility modifier on interface method");
+            synchronize_statement();
+            continue;
+        }
         if (at(TokenKind::Identifier)) {
-            const Span method_start = peek().span;
+            const Span method_start = method_span_start;
             std::optional<TypeRef> return_type = parse_type_ref();
             if (!return_type) {
                 synchronize_statement();
@@ -585,6 +629,7 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
             InterfaceMethodDecl method;
             method.name = method_name->text;
             method.name_span = method_name->span;
+            method.is_private = method_private;
             method.return_type = std::move(*return_type);
             if (!parse_params(method.params)) {
                 synchronize_statement();

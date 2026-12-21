@@ -164,6 +164,16 @@ EOF
 )
 check_output "$ROOT/examples/records.vela" "$records_expected"
 
+visibility_expected=$(cat <<'EOF'
+[ann] deposit 25; balance=125
+[ann] deposit 75; balance=200
+balance = 200
+deposits = 2
+owner = ann
+EOF
+)
+check_output "$ROOT/examples/visibility.vela" "$visibility_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 Void main() {
@@ -251,7 +261,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.6\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.7\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

@@ -1,0 +1,40 @@
+interface Named {
+    String name();
+}
+
+class Account(private Int balance, final String owner) implements Named {
+    private Int deposits = 0;
+
+    String name() {
+        return owner;
+    }
+
+    Void deposit(Int amount) {
+        balance = balance + amount;
+        deposits = deposits + 1;
+        logEvent("deposit {amount}");
+    }
+
+    Int getBalance() {
+        return balance;
+    }
+
+    Int getDeposits() {
+        return deposits;
+    }
+
+    private Void logEvent(String event) {
+        println("[{owner}] {event}; balance={balance}");
+    }
+}
+
+Void main() {
+    Account account = Account(100, "ann");
+    account.deposit(25);
+    account.deposit(75);
+    println("balance = {account.getBalance()}");
+    println("deposits = {account.getDeposits()}");
+
+    Named named = account;
+    println("owner = {named.name()}");
+}
