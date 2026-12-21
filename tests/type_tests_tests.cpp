@@ -564,4 +564,33 @@ TEST_CASE(vm_rejects_malformed_cast_bytecode) {
         CHECK_EQ(result.error().code, std::string("R090"));
         CHECK(result.error().message.find("enum index out of range") != std::string::npos);
     }
+    {
+        // Nullable-null casts must still validate their target index.
+        BytecodeProgram program;
+        program.main_index = 0;
+        FunctionBytecode fn;
+        fn.name = "main";
+        fn.arity = 0;
+        fn.local_count = 0;
+        Instruction push;
+        push.op = OpCode::Constant;
+        push.a = 0;
+        fn.code.push_back(push);
+        Instruction cast;
+        cast.op = OpCode::CastInstance;
+        cast.a = 0;
+        cast.b = 12; // enum kind (2) + nullable flag (10), no enums
+        fn.code.push_back(cast);
+        Instruction ret;
+        ret.op = OpCode::Return;
+        fn.code.push_back(ret);
+        fn.constants.push_back(NullValue{});
+        program.functions.push_back(fn);
+        std::ostringstream out;
+        Vm vm(program, out);
+        auto result = vm.run();
+        CHECK(!result);
+        CHECK_EQ(result.error().code, std::string("R090"));
+        CHECK(result.error().message.find("enum index out of range") != std::string::npos);
+    }
 }

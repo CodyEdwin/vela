@@ -619,18 +619,18 @@ std::expected<void, RuntimeError> Vm::run() {
                 }
                 Value value = std::move(stack_.back());
                 stack_.pop_back();
+                std::string match_error;
+                const std::optional<bool> matched =
+                    value_matches_type(value, kind, target, match_error);
+                if (!matched) {
+                    return invalid(match_error); // validates target ranges even for null
+                }
                 if (std::holds_alternative<NullValue>(value)) {
                     if (allow_null) {
                         stack_.push_back(Value{NullValue{}});
                         break;
                     }
                     return fail("R007", "type cast failed", offset);
-                }
-                std::string match_error;
-                const std::optional<bool> matched =
-                    value_matches_type(value, kind, target, match_error);
-                if (!matched) {
-                    return invalid(match_error);
                 }
                 if (!*matched) {
                     return fail("R007", "type cast failed", offset);
