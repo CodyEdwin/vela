@@ -33,7 +33,9 @@ enum class HirExprKind {
     ListLit,
     Index,
     NewObject,
-    FieldGet
+    FieldGet,
+    EnumValue,
+    Match
 };
 
 struct HirExpr {
@@ -137,6 +139,50 @@ struct HirFieldGet final : HirExpr {
           receiver(std::move(receiver)),
           field_index(field_index),
           field_name(std::move(field_name)) {}
+};
+
+struct HirEnumValue final : HirExpr {
+    int enum_index = -1;
+    int value_index = -1;
+    std::string enum_name;
+    std::string value_name;
+
+    HirEnumValue(Span span, Type type, int enum_index, int value_index, std::string enum_name,
+                 std::string value_name)
+        : HirExpr(HirExprKind::EnumValue, type, span),
+          enum_index(enum_index),
+          value_index(value_index),
+          enum_name(std::move(enum_name)),
+          value_name(std::move(value_name)) {}
+};
+
+struct HirPattern {
+    enum class Kind { Wildcard, IntLit, BoolLit, StringLit, EnumValue };
+
+    Kind kind = Kind::Wildcard;
+    Span span;
+    std::int64_t int_value = 0;
+    bool bool_value = false;
+    std::string string_value;
+    int enum_index = -1;
+    int value_index = -1;
+};
+
+struct HirMatchArm {
+    HirPattern pattern;
+    HirExprPtr value;
+    Span span;
+};
+
+struct HirMatch final : HirExpr {
+    HirExprPtr scrutinee;
+    std::vector<HirMatchArm> arms;
+    int scrutinee_slot = -1;
+
+    HirMatch(Span span, Type type, HirExprPtr scrutinee, int scrutinee_slot)
+        : HirExpr(HirExprKind::Match, type, span),
+          scrutinee(std::move(scrutinee)),
+          scrutinee_slot(scrutinee_slot) {}
 };
 
 // ------------------------------------------------------------- HIR statements
@@ -313,9 +359,15 @@ struct HirClassInfo {
     std::vector<std::pair<std::string, int>> methods;
 };
 
+struct HirEnumInfo {
+    std::string name;
+    std::vector<std::string> values;
+};
+
 struct HirProgram {
     std::vector<HirFunction> functions;
     std::vector<HirClassInfo> classes;
+    std::vector<HirEnumInfo> enums;
     std::vector<std::string> interface_methods;
     int main_index = -1;
 };

@@ -190,8 +190,11 @@ vertical slice small and correct, and defers these without changing the pipeline
   until it finds an implementation. Interface and class method names are interned
   into `BytecodeProgram::selectors` before body compilation. List iteration and
   ranges are lowered to jumps plus hidden frame slots in sema/HIR, so the VM has
-  no special loop opcodes. M5/M6 may tune the GC (generational/compaction) if
-  benchmarks justify it.
+  no special loop opcodes. Enums are represented by `EnumObj` constants
+  (`enum_index`, `value_index`, display string) materialized from
+  `ConstantValue::EnumConstant`; `match` compiles to a hidden scrutinee slot,
+  equality tests against pattern constants, jumps, and a typed fallback. M5/M6
+  may tune the GC (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

@@ -103,6 +103,16 @@ private:
         std::unordered_map<std::string, int> method_index;
     };
 
+    struct EnumInfo {
+        std::string name;
+        Span name_span;
+        Span span;
+        std::vector<std::string> values;
+        std::unordered_map<std::string, int> value_index;
+    };
+
+    void register_enum_shell(const EnumDecl& decl);
+    void register_enum_values(const EnumDecl& decl, int enum_index);
     void register_interface_shell(const InterfaceDecl& decl);
     void register_interface_members(const InterfaceDecl& decl, int interface_index);
     void register_class_shell(const ClassDecl& decl);
@@ -116,6 +126,7 @@ private:
     void reset_function_state();
     const ClassInfo* find_class(const std::string& name) const;
     const InterfaceInfo* find_interface(const std::string& name) const;
+    const EnumInfo* find_enum(const std::string& name) const;
     const ClassInfo* class_at(int class_index) const;
     std::optional<ResolvedField> lookup_field(int class_index, const std::string& name) const;
     std::optional<ResolvedMethod> lookup_method(int class_index, const std::string& name) const;
@@ -144,11 +155,13 @@ private:
     HirExprPtr check_index(const IndexExpr& index);
     HirExprPtr check_member(const MemberExpr& member);
     HirExprPtr check_method_call(const MethodCallExpr& call);
+    HirExprPtr check_match(const MatchExpr& match, const Type& expected);
 
     std::vector<std::string> visible_local_names() const;
     std::vector<std::string> function_names() const;
     std::vector<std::string> class_names() const;
     std::vector<std::string> interface_names() const;
+    std::vector<std::string> enum_names() const;
 
     const SourceManager& sources_;
     DiagnosticBag& diagnostics_;
@@ -159,6 +172,8 @@ private:
     std::unordered_map<std::string, int> class_index_;
     std::vector<InterfaceInfo> interfaces_;
     std::unordered_map<std::string, int> interface_index_;
+    std::vector<EnumInfo> enums_;
+    std::unordered_map<std::string, int> enum_index_;
     int main_index_ = -1;
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <functional>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <utility>
 
@@ -92,10 +93,15 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     class_index_.clear();
     interfaces_.clear();
     interface_index_.clear();
+    enums_.clear();
+    enum_index_.clear();
     main_index_ = -1;
 
-    // Pass 1: register interface and class names so types and constructors can
-    // refer to types declared later in the file.
+    // Pass 1: register enum, interface, and class names so types and
+    // constructors can refer to declarations later in the file.
+    for (const EnumDecl& decl : program.enums) {
+        register_enum_shell(decl);
+    }
     for (const InterfaceDecl& decl : program.interfaces) {
         register_interface_shell(decl);
     }
@@ -106,7 +112,10 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const FunctionDecl& decl : program.functions) {
         register_function(decl);
     }
-    // Pass 3: interface signatures, then class fields/methods/inits.
+    // Pass 3: enum values, interface signatures, then class members.
+    for (std::size_t i = 0; i < program.enums.size(); ++i) {
+        register_enum_values(program.enums[i], static_cast<int>(i));
+    }
     for (std::size_t i = 0; i < program.interfaces.size(); ++i) {
         register_interface_members(program.interfaces[i], static_cast<int>(i));
     }
@@ -150,6 +159,13 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
             hir.interface_methods.push_back(method.name);
         }
     }
+    hir.enums.reserve(enums_.size());
+    for (const EnumInfo& enum_info : enums_) {
+        HirEnumInfo info;
+        info.name = enum_info.name;
+        info.values = enum_info.values;
+        hir.enums.push_back(std::move(info));
+    }
     hir.main_index = main_index_;
 
     if (diagnostics_.has_errors()) {
@@ -166,6 +182,52 @@ bool is_builtin_type_name(const std::string& name) {
 
 } // namespace
 
+void TypeChecker::register_enum_shell(const EnumDecl& decl) {
+    EnumInfo info;
+    info.name = decl.name;
+    info.name_span = decl.name_span;
+    info.span = decl.span;
+
+    const int index = static_cast<int>(enums_.size());
+    bool conflict = false;
+    if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
+        diagnostics_.error("T009", decl.name_span,
+                           "enum name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    const auto existing = enum_index_.find(decl.name);
+    if (existing != enum_index_.end()) {
+        Diagnostic& diagnostic =
+            diagnostics_.error("T009", decl.name_span, "duplicate enum '" + decl.name + "'");
+        const EnumInfo& previous = enums_[static_cast<std::size_t>(existing->second)];
+        const LineCol where = sources_.has(previous.name_span.file)
+                                  ? sources_.get(previous.name_span.file).line_col(previous.name_span.begin)
+                                  : LineCol{};
+        diagnostic.notes.push_back("previous definition of '" + decl.name + "' was at line " +
+                                   std::to_string(where.line));
+        conflict = true;
+    }
+    if (!conflict) {
+        enum_index_.emplace(decl.name, index);
+    }
+    enums_.push_back(std::move(info));
+}
+
+void TypeChecker::register_enum_values(const EnumDecl& decl, int enum_index) {
+    EnumInfo& entry = enums_[static_cast<std::size_t>(enum_index)];
+    for (const EnumValueDecl& value : decl.values) {
+        const auto existing = entry.value_index.find(value.name);
+        if (existing != entry.value_index.end()) {
+            diagnostics_.error("T009", value.name_span,
+                               "duplicate enum value '" + value.name + "' in enum '" + entry.name + "'");
+            continue;
+        }
+        entry.value_index.emplace(value.name, static_cast<int>(entry.values.size()));
+        entry.values.push_back(value.name);
+    }
+    (void)decl;
+}
+
 void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
     InterfaceInfo info;
     info.name = decl.name;
@@ -177,6 +239,11 @@ void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
     if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
         diagnostics_.error("T009", decl.name_span,
                            "interface name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    if (enum_index_.find(decl.name) != enum_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "interface '" + decl.name + "' conflicts with enum '" + decl.name + "'");
         conflict = true;
     }
     const auto existing = interface_index_.find(decl.name);
@@ -261,6 +328,11 @@ void TypeChecker::register_class_shell(const ClassDecl& decl) {
                            "class '" + decl.name + "' conflicts with interface '" + decl.name + "'");
         conflict = true;
     }
+    if (enum_index_.find(decl.name) != enum_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "class '" + decl.name + "' conflicts with enum '" + decl.name + "'");
+        conflict = true;
+    }
     const auto existing = class_index_.find(decl.name);
     if (existing != class_index_.end()) {
         Diagnostic& diagnostic =
@@ -297,6 +369,9 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
     } else if (interface_index_.find(decl.name) != interface_index_.end()) {
         diagnostics_.error("T009", decl.name_span,
                            "function '" + decl.name + "' conflicts with interface '" + decl.name + "'");
+    } else if (enum_index_.find(decl.name) != enum_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "function '" + decl.name + "' conflicts with enum '" + decl.name + "'");
     } else {
         const auto existing = function_index_.find(decl.name);
         if (existing != function_index_.end()) {
@@ -614,6 +689,14 @@ const TypeChecker::InterfaceInfo* TypeChecker::find_interface(const std::string&
         return nullptr;
     }
     return &interfaces_[static_cast<std::size_t>(found->second)];
+}
+
+const TypeChecker::EnumInfo* TypeChecker::find_enum(const std::string& name) const {
+    const auto found = enum_index_.find(name);
+    if (found == enum_index_.end()) {
+        return nullptr;
+    }
+    return &enums_[static_cast<std::size_t>(found->second)];
 }
 
 std::optional<TypeChecker::ResolvedField> TypeChecker::lookup_field(
@@ -992,6 +1075,14 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         return Type::interface_type(ref.name);
     }
+    if (enum_index_.find(ref.name) != enum_index_.end()) {
+        if (!ref.args.empty()) {
+            diagnostics_.error("T003", ref.span,
+                               "type '" + ref.name + "' does not take type arguments");
+            return std::nullopt;
+        }
+        return Type::enum_type(ref.name);
+    }
 
     std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
     for (const std::string& class_name : class_names()) {
@@ -999,6 +1090,9 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
     }
     for (const std::string& interface_name : interface_names()) {
         candidates.push_back(interface_name);
+    }
+    for (const std::string& enum_name : enum_names()) {
+        candidates.push_back(enum_name);
     }
     const std::string suggestion = suggest(ref.name, candidates);
     std::string message = "unknown type '" + ref.name + "'";
@@ -1086,6 +1180,15 @@ std::vector<std::string> TypeChecker::interface_names() const {
     std::vector<std::string> names;
     names.reserve(interface_index_.size());
     for (const auto& entry : interface_index_) {
+        names.push_back(entry.first);
+    }
+    return names;
+}
+
+std::vector<std::string> TypeChecker::enum_names() const {
+    std::vector<std::string> names;
+    names.reserve(enum_index_.size());
+    for (const auto& entry : enum_index_) {
         names.push_back(entry.first);
     }
     return names;
@@ -1562,6 +1665,8 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             return check_member(static_cast<const MemberExpr&>(expr));
         case ExprKind::MethodCall:
             return check_method_call(static_cast<const MethodCallExpr&>(expr));
+        case ExprKind::Match:
+            return check_match(static_cast<const MatchExpr&>(expr), expected);
     }
     return std::make_unique<HirErrorExpr>(expr.span);
 }
@@ -1643,6 +1748,30 @@ HirExprPtr TypeChecker::check_index(const IndexExpr& index) {
 }
 
 HirExprPtr TypeChecker::check_member(const MemberExpr& member) {
+    // `EnumName.Value` is a static enum-constant reference, unless the name is
+    // shadowed by a local/parameter/field.
+    if (member.receiver->kind == ExprKind::Name) {
+        const auto& receiver_name = static_cast<const NameExpr&>(*member.receiver);
+        const bool shadowed =
+            lookup_local(receiver_name.name) != nullptr ||
+            (current_class_ >= 0 && lookup_field(current_class_, receiver_name.name).has_value());
+        if (!shadowed) {
+            if (const EnumInfo* enum_info = find_enum(receiver_name.name)) {
+                const auto value_found = enum_info->value_index.find(member.name);
+                if (value_found == enum_info->value_index.end()) {
+                    diagnostics_.error("T023", member.name_span,
+                                       "enum '" + enum_info->name + "' has no value '" + member.name + "'");
+                    return std::make_unique<HirErrorExpr>(member.span);
+                }
+                const auto index_found = enum_index_.find(receiver_name.name);
+                const int enum_index = index_found != enum_index_.end() ? index_found->second : -1;
+                return std::make_unique<HirEnumValue>(
+                    member.span, Type::enum_type(enum_info->name), enum_index, value_found->second,
+                    enum_info->name, member.name);
+            }
+        }
+    }
+
     HirExprPtr receiver = check_expr(*member.receiver);
     const Type receiver_type = receiver->type;
     if (!receiver_type.is_valid() || receiver_type.is_error()) {
@@ -1806,6 +1935,235 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
     hir_call->function_index = -1;
     hir_call->args = std::move(args);
     return hir_call;
+}
+
+HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected) {
+    HirExprPtr scrutinee = check_expr(*match.scrutinee);
+    const Type scrutinee_type = scrutinee->type;
+    bool matchable = false;
+    const EnumInfo* enum_info = nullptr;
+    if (scrutinee_type.is_valid() && !scrutinee_type.is_error()) {
+        if (scrutinee_type == Type::int_type() || scrutinee_type == Type::bool_type() ||
+            scrutinee_type == Type::string_type()) {
+            matchable = true;
+        } else if (scrutinee_type.is_enum()) {
+            enum_info = find_enum(scrutinee_type.class_name);
+            matchable = enum_info != nullptr;
+        } else {
+            diagnostics_.error("T031", match.scrutinee->span,
+                               "cannot match on a value of type " + scrutinee_type.name() +
+                                   " (matchable: Int, Bool, String, enum)");
+        }
+    }
+
+    std::set<std::int64_t> covered_ints;
+    std::set<std::string> covered_strings;
+    std::set<int> covered_enum;
+    bool covered_true = false;
+    bool covered_false = false;
+    bool wildcard_seen = false;
+
+    const bool expected_known = expected.is_valid() && !expected.is_error();
+    bool result_known = false;
+    bool result_had_error = false;
+    Type result_type = Type::error();
+
+    std::vector<HirMatchArm> arms;
+    arms.reserve(match.arms.size());
+
+    for (const MatchArm& arm : match.arms) {
+        const Pattern& pattern = arm.pattern;
+        HirPattern hir_pattern;
+        hir_pattern.span = pattern.span;
+        bool unreachable = false;
+
+        switch (pattern.kind) {
+            case PatternKind::Wildcard:
+                hir_pattern.kind = HirPattern::Kind::Wildcard;
+                if (wildcard_seen) {
+                    unreachable = true;
+                }
+                if (matchable && scrutinee_type == Type::bool_type() && covered_true &&
+                    covered_false) {
+                    unreachable = true;
+                }
+                if (matchable && enum_info != nullptr && !enum_info->values.empty() &&
+                    covered_enum.size() == enum_info->values.size()) {
+                    unreachable = true;
+                }
+                wildcard_seen = true;
+                break;
+            case PatternKind::IntLit:
+                hir_pattern.kind = HirPattern::Kind::IntLit;
+                hir_pattern.int_value = pattern.int_value;
+                if (matchable && scrutinee_type != Type::int_type()) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "match pattern of type Int does not match scrutinee type " +
+                                           scrutinee_type.name());
+                } else if (matchable) {
+                    if (wildcard_seen || covered_ints.count(pattern.int_value) != 0) {
+                        unreachable = true;
+                    }
+                    covered_ints.insert(pattern.int_value);
+                }
+                break;
+            case PatternKind::BoolLit:
+                hir_pattern.kind = HirPattern::Kind::BoolLit;
+                hir_pattern.bool_value = pattern.bool_value;
+                if (matchable && scrutinee_type != Type::bool_type()) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "match pattern of type Bool does not match scrutinee type " +
+                                           scrutinee_type.name());
+                } else if (matchable) {
+                    bool& covered = pattern.bool_value ? covered_true : covered_false;
+                    if (wildcard_seen || covered) {
+                        unreachable = true;
+                    }
+                    covered = true;
+                }
+                break;
+            case PatternKind::StringLit:
+                hir_pattern.kind = HirPattern::Kind::StringLit;
+                hir_pattern.string_value = pattern.string_value;
+                if (matchable && scrutinee_type != Type::string_type()) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "match pattern of type String does not match scrutinee type " +
+                                           scrutinee_type.name());
+                } else if (matchable) {
+                    if (wildcard_seen || covered_strings.count(pattern.string_value) != 0) {
+                        unreachable = true;
+                    }
+                    covered_strings.insert(pattern.string_value);
+                }
+                break;
+            case PatternKind::EnumValue: {
+                hir_pattern.kind = HirPattern::Kind::EnumValue;
+                const EnumInfo* pattern_enum = find_enum(pattern.enum_name);
+                if (pattern_enum == nullptr) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "unknown enum '" + pattern.enum_name + "' in match pattern");
+                    break;
+                }
+                const auto value_found = pattern_enum->value_index.find(pattern.value_name);
+                if (value_found == pattern_enum->value_index.end()) {
+                    diagnostics_.error("T032", pattern.span,
+                                       "enum '" + pattern_enum->name + "' has no value '" +
+                                           pattern.value_name + "'");
+                    break;
+                }
+                const auto enum_index_found = enum_index_.find(pattern.enum_name);
+                hir_pattern.enum_index =
+                    enum_index_found != enum_index_.end() ? enum_index_found->second : -1;
+                hir_pattern.value_index = value_found->second;
+                if (matchable) {
+                    if (!scrutinee_type.is_enum() ||
+                        scrutinee_type.class_name != pattern.enum_name) {
+                        diagnostics_.error("T032", pattern.span,
+                                           "match pattern '" + pattern.enum_name + "." +
+                                               pattern.value_name + "' does not match scrutinee type " +
+                                               scrutinee_type.name());
+                    } else {
+                        if (wildcard_seen || covered_enum.count(value_found->second) != 0) {
+                            unreachable = true;
+                        }
+                        covered_enum.insert(value_found->second);
+                    }
+                }
+                break;
+            }
+        }
+
+        if (unreachable) {
+            diagnostics_.error("T032", pattern.span, "unreachable match arm");
+        }
+
+        const Type arm_expected =
+            result_known ? result_type : (expected_known ? expected : Type::error());
+        HirExprPtr value = check_expr(*arm.value, arm_expected);
+        if (value->type.is_error()) {
+            result_had_error = true;
+        } else if (value->type.is_never()) {
+            // Never is assignable to whatever the other arms produce.
+        } else if (!result_known) {
+            if (expected_known) {
+                result_type = expected;
+                result_known = true;
+                if (!is_assignable(value->type, expected)) {
+                    diagnostics_.error("T001", arm.value->span,
+                                       "match arm type mismatch: expected " + expected.name() +
+                                           ", found " + value->type.name());
+                }
+            } else {
+                result_type = value->type;
+                result_known = true;
+            }
+        } else if (!is_assignable(value->type, result_type)) {
+            diagnostics_.error("T001", arm.value->span,
+                               "match arm type mismatch: expected " + result_type.name() +
+                                   ", found " + value->type.name());
+        }
+
+        HirMatchArm hir_arm;
+        hir_arm.pattern = std::move(hir_pattern);
+        hir_arm.value = std::move(value);
+        hir_arm.span = arm.span;
+        arms.push_back(std::move(hir_arm));
+    }
+
+    if (matchable) {
+        if (scrutinee_type == Type::bool_type()) {
+            if (!wildcard_seen && !(covered_true && covered_false)) {
+                std::string missing;
+                if (!covered_true && !covered_false) {
+                    missing = "true, false";
+                } else if (!covered_true) {
+                    missing = "true";
+                } else {
+                    missing = "false";
+                }
+                diagnostics_.error("T033", match.span,
+                                   "non-exhaustive match on Bool: missing " + missing);
+            }
+        } else if (enum_info != nullptr) {
+            if (!wildcard_seen) {
+                std::string missing;
+                for (std::size_t i = 0; i < enum_info->values.size(); ++i) {
+                    if (covered_enum.count(static_cast<int>(i)) == 0) {
+                        if (!missing.empty()) {
+                            missing += ", ";
+                        }
+                        missing += enum_info->values[i];
+                    }
+                }
+                if (!missing.empty()) {
+                    diagnostics_.error("T033", match.span,
+                                       "non-exhaustive match on '" + enum_info->name + "': missing " +
+                                           missing);
+                }
+            }
+        } else if (!wildcard_seen) {
+            diagnostics_.error("T033", match.span,
+                               "non-exhaustive match on " + scrutinee_type.name() +
+                                   ": add a wildcard '_' arm");
+        }
+    }
+
+    Type result_final = Type::error();
+    if (result_had_error) {
+        result_final = Type::error();
+    } else if (result_known) {
+        result_final = result_type;
+    } else if (expected_known) {
+        result_final = expected;
+    } else {
+        result_final = Type::never();
+    }
+
+    const int scrutinee_slot = allocate_hidden_local(scrutinee_type, match.span);
+    auto hir_match = std::make_unique<HirMatch>(match.span, result_final, std::move(scrutinee),
+                                                scrutinee_slot);
+    hir_match->arms = std::move(arms);
+    return hir_match;
 }
 
 HirExprPtr TypeChecker::check_unary(const UnaryExpr& unary) {

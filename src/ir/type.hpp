@@ -5,7 +5,7 @@
 
 namespace vela {
 
-enum class TypeKind { Error, Unit, Int, Bool, String, List, Class, Interface, Never };
+enum class TypeKind { Error, Unit, Int, Bool, String, List, Class, Interface, Enum, Never };
 
 inline const char* type_kind_name(TypeKind kind) {
     switch (kind) {
@@ -25,6 +25,8 @@ inline const char* type_kind_name(TypeKind kind) {
             return "Class";
         case TypeKind::Interface:
             return "Interface";
+        case TypeKind::Enum:
+            return "Enum";
         case TypeKind::Never:
             return "Never";
     }
@@ -60,6 +62,10 @@ struct Type {
         return Type{TypeKind::Interface, {}, std::move(name)};
     }
 
+    static Type enum_type(std::string name) {
+        return Type{TypeKind::Enum, {}, std::move(name)};
+    }
+
     Type element_type() const {
         return kind == TypeKind::List && element ? *element : Type::error();
     }
@@ -70,28 +76,32 @@ struct Type {
     bool is_list() const { return kind == TypeKind::List; }
     bool is_class() const { return kind == TypeKind::Class; }
     bool is_interface() const { return kind == TypeKind::Interface; }
+    bool is_enum() const { return kind == TypeKind::Enum; }
     bool is_never() const { return kind == TypeKind::Never; }
-    bool is_nominal() const { return kind == TypeKind::Class || kind == TypeKind::Interface; }
+    bool is_nominal() const {
+        return kind == TypeKind::Class || kind == TypeKind::Interface || kind == TypeKind::Enum;
+    }
 
     // Types that can be rendered to text by print/println/toString and string
     // interpolation.
     bool is_printable() const {
         return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String ||
-               kind == TypeKind::List;
+               kind == TypeKind::List || kind == TypeKind::Enum;
     }
 
     // Types that support == and !=. Lists and class instances compare by
     // identity at runtime, but reference equality is deliberately not exposed
     // until its semantics are fixed.
     bool is_equality_comparable() const {
-        return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String;
+        return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String ||
+               kind == TypeKind::Enum;
     }
 
     std::string name() const {
         if (kind == TypeKind::List) {
             return "List<" + element_type().name() + ">";
         }
-        if (kind == TypeKind::Class || kind == TypeKind::Interface) {
+        if (kind == TypeKind::Class || kind == TypeKind::Interface || kind == TypeKind::Enum) {
             return class_name;
         }
         return type_kind_name(kind);
@@ -104,7 +114,7 @@ struct Type {
         if (kind == TypeKind::List) {
             return element_type() == other.element_type();
         }
-        if (kind == TypeKind::Class || kind == TypeKind::Interface) {
+        if (kind == TypeKind::Class || kind == TypeKind::Interface || kind == TypeKind::Enum) {
             return class_name == other.class_name;
         }
         return true;

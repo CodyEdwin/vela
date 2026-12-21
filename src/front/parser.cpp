@@ -17,9 +17,7 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwExtends:
         case TokenKind::KwImplements:
         case TokenKind::KwRecord:
-        case TokenKind::KwEnum:
         case TokenKind::KwSealed:
-        case TokenKind::KwMatch:
         case TokenKind::KwImport:
         case TokenKind::KwModule:
         case TokenKind::KwPublic:
@@ -161,7 +159,7 @@ void Parser::synchronize_top_level() {
     int brace_depth = 0;
     while (!at(TokenKind::EndOfFile)) {
         if (brace_depth == 0) {
-            if (at(TokenKind::KwClass) || at(TokenKind::KwInterface) ||
+            if (at(TokenKind::KwClass) || at(TokenKind::KwInterface) || at(TokenKind::KwEnum) ||
                 is_future_reserved(peek().kind) || looks_like_function_start(pos_)) {
                 return;
             }
@@ -197,6 +195,17 @@ Program Parser::parse_program() {
             std::optional<InterfaceDecl> iface = parse_interface();
             if (iface) {
                 program.interfaces.push_back(std::move(*iface));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
+        } else if (at(TokenKind::KwEnum)) {
+            const std::size_t before = pos_;
+            std::optional<EnumDecl> enum_decl = parse_enum();
+            if (enum_decl) {
+                program.enums.push_back(std::move(*enum_decl));
             } else {
                 if (pos_ == before) {
                     advance();
@@ -602,6 +611,47 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
         decl.span = merge_spans(kw.span, rbrace.span);
     } else {
         error_at(peek(), "P003", "expected '}' to close interface '" + decl.name + "'");
+        const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
+        decl.span = merge_spans(kw.span, last.span);
+    }
+    return decl;
+}
+
+std::optional<EnumDecl> Parser::parse_enum() {
+    const Token& kw = advance(); // 'enum'
+    const Token* name = expect_token(TokenKind::Identifier, "P001", "expected an enum name after 'enum'");
+    if (name == nullptr) {
+        return std::nullopt;
+    }
+    EnumDecl decl;
+    decl.name = name->text;
+    decl.name_span = name->span;
+    decl.span = kw.span;
+
+    if (!expect_token(TokenKind::LBrace, "P001", "expected '{' to start the enum body")) {
+        return std::nullopt;
+    }
+    while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+        if (match(TokenKind::Semicolon)) {
+            continue; // tolerate Java-style separator/terminator
+        }
+        const Token* value_name =
+            expect_token(TokenKind::Identifier, "P001", "expected an enum value name");
+        if (value_name == nullptr) {
+            synchronize_statement();
+            continue;
+        }
+        decl.values.push_back(EnumValueDecl{value_name->text, value_name->span, value_name->span});
+        if (match(TokenKind::Comma) || match(TokenKind::Semicolon)) {
+            continue;
+        }
+        break;
+    }
+    if (at(TokenKind::RBrace)) {
+        const Token& rbrace = advance();
+        decl.span = merge_spans(kw.span, rbrace.span);
+    } else {
+        error_at(peek(), "P003", "expected '}' to close enum '" + decl.name + "'");
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
         decl.span = merge_spans(kw.span, last.span);
     }
@@ -1161,6 +1211,8 @@ ExprPtr Parser::parse_primary() {
         }
         case TokenKind::LBracket:
             return parse_list_literal();
+        case TokenKind::KwMatch:
+            return parse_match();
         default:
             error_at(token, "P002", "expected an expression, found " + describe_token(token));
             return nullptr;
@@ -1193,6 +1245,127 @@ ExprPtr Parser::parse_list_literal() {
     }
     list->span = merge_spans(open.span, close->span);
     return list;
+}
+
+std::optional<Pattern> Parser::parse_pattern() {
+    const Token& token = peek();
+    if (token.kind == TokenKind::Identifier) {
+        if (token.text == "_") {
+            advance();
+            Pattern pattern;
+            pattern.kind = PatternKind::Wildcard;
+            pattern.span = token.span;
+            return pattern;
+        }
+        if (peek(1).kind == TokenKind::Dot) {
+            advance(); // enum name
+            advance(); // '.'
+            const Token* value =
+                expect_token(TokenKind::Identifier, "P001", "expected an enum value name after '.'");
+            if (value == nullptr) {
+                return std::nullopt;
+            }
+            Pattern pattern;
+            pattern.kind = PatternKind::EnumValue;
+            pattern.span = merge_spans(token.span, value->span);
+            pattern.enum_name = token.text;
+            pattern.value_name = value->text;
+            return pattern;
+        }
+        error_at(token, "P002",
+                 "expected a pattern (literal, Enum.Value, or '_'); variable binding patterns are "
+                 "not supported yet");
+        return std::nullopt;
+    }
+    if (token.kind == TokenKind::IntLiteral) {
+        advance();
+        Pattern pattern;
+        pattern.kind = PatternKind::IntLit;
+        pattern.span = token.span;
+        pattern.int_value = token.int_value;
+        return pattern;
+    }
+    if (token.kind == TokenKind::Minus && peek(1).kind == TokenKind::IntLiteral) {
+        advance();
+        const Token& number = advance();
+        Pattern pattern;
+        pattern.kind = PatternKind::IntLit;
+        pattern.span = merge_spans(token.span, number.span);
+        pattern.int_value = -number.int_value;
+        return pattern;
+    }
+    if (token.kind == TokenKind::KwTrue || token.kind == TokenKind::KwFalse) {
+        advance();
+        Pattern pattern;
+        pattern.kind = PatternKind::BoolLit;
+        pattern.span = token.span;
+        pattern.bool_value = token.kind == TokenKind::KwTrue;
+        return pattern;
+    }
+    if (token.kind == TokenKind::StringLiteral) {
+        advance();
+        Pattern pattern;
+        pattern.kind = PatternKind::StringLit;
+        pattern.span = token.span;
+        pattern.string_value = token.text;
+        return pattern;
+    }
+    error_at(token, "P002", "expected a pattern, found " + describe_token(token));
+    return std::nullopt;
+}
+
+ExprPtr Parser::parse_match() {
+    const Token& kw = advance(); // 'match'
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'match'")) {
+        return nullptr;
+    }
+    ExprPtr scrutinee = parse_expression();
+    if (!scrutinee) {
+        return nullptr;
+    }
+    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the match value")) {
+        return nullptr;
+    }
+    if (!expect_token(TokenKind::LBrace, "P001", "expected '{' to start the match arms")) {
+        return nullptr;
+    }
+    auto node = std::make_unique<MatchExpr>(kw.span);
+    node->scrutinee = std::move(scrutinee);
+    while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+        if (match(TokenKind::Semicolon)) {
+            continue;
+        }
+        std::optional<Pattern> pattern = parse_pattern();
+        if (!pattern) {
+            return nullptr;
+        }
+        if (!expect_token(TokenKind::FatArrow, "P001", "expected '=>' after the match pattern")) {
+            return nullptr;
+        }
+        ExprPtr value = parse_expression();
+        if (!value) {
+            return nullptr;
+        }
+        MatchArm arm;
+        arm.span = merge_spans(pattern->span, value->span);
+        arm.pattern = std::move(*pattern);
+        arm.value = std::move(value);
+        node->arms.push_back(std::move(arm));
+        if (match(TokenKind::Comma)) {
+            if (at(TokenKind::RBrace)) {
+                break;
+            }
+            continue;
+        }
+        break;
+    }
+    const Token* close =
+        expect_token(TokenKind::RBrace, "P001", "expected '}' to close the match expression");
+    if (close == nullptr) {
+        return nullptr;
+    }
+    node->span = merge_spans(kw.span, close->span);
+    return node;
 }
 
 ExprPtr Parser::parse_embedded_expression() {

@@ -35,7 +35,7 @@ std::vector<TokenKind> kinds_of(const Lexed& lexed) {
 } // namespace
 
 TEST_CASE(lexer_operators_and_punctuation) {
-    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ( ) { } [ ] , . .. ;");
+    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ( ) { } [ ] , . .. => ;");
     CHECK(lexed.diagnostics.empty());
 
     const std::vector<TokenKind> expected = {
@@ -45,7 +45,7 @@ TEST_CASE(lexer_operators_and_punctuation) {
         TokenKind::AmpAmp,     TokenKind::PipePipe,   TokenKind::Bang,        TokenKind::LParen,
         TokenKind::RParen,     TokenKind::LBrace,     TokenKind::RBrace,      TokenKind::LBracket,
         TokenKind::RBracket,   TokenKind::Comma,      TokenKind::Dot,         TokenKind::DotDot,
-        TokenKind::Semicolon,  TokenKind::EndOfFile,
+        TokenKind::FatArrow,   TokenKind::Semicolon,  TokenKind::EndOfFile,
     };
     const std::vector<TokenKind> actual = kinds_of(lexed);
     CHECK_EQ(actual.size(), expected.size());

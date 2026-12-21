@@ -2,7 +2,7 @@
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
-program          = { NEWLINE | ";" | function_decl | class_decl | interface_decl } EOF ;
+program          = { NEWLINE | ";" | function_decl | class_decl | interface_decl | enum_decl } EOF ;
 
 (* Declarations are type-first: no `fun`, no `->`, no `val`/`var`. *)
 
@@ -21,6 +21,9 @@ method_decl      = type IDENT "(" [ param_list ] ")" block ;
 
 interface_decl   = "interface" IDENT "{" { NEWLINE | ";" | interface_method } "}" ;
 interface_method = type IDENT "(" [ param_list ] ")" ";" ;
+
+enum_decl        = "enum" IDENT "{" { NEWLINE | enum_value ( "," | ";" ) } [ enum_value [ "," | ";" ] ] "}" ;
+enum_value       = IDENT ;
 
 (* Only built-in type names and declared classes/interfaces exist; sema validates
    arity and rejects unknown names. *)
@@ -82,7 +85,16 @@ primary          = INT
                  | IDENT "(" [ arg_list ] ")"
                  | IDENT
                  | "(" expression ")"
-                 | "[" [ list_elements ] "]" ;
+                 | "[" [ list_elements ] "]" 
+                 | "match" "(" expression ")" "{" { NEWLINE | ";" | match_arm [ "," ] } "}" ;
+
+match_arm        = pattern "=>" expression ;
+pattern          = "_"
+                 | [ "-" ] INT
+                 | STRING
+                 | "true"
+                 | "false"
+                 | IDENT "." IDENT ;   (* enum type . value *)
 
 list_elements    = expression { "," expression } [ "," ] ;
 arg_list         = expression { "," expression } [ "," ] ;
@@ -101,8 +113,8 @@ interpolation    = "{" expression "}" ;
 NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normalised to LF *)
 
 (* Keywords — implemented in this draft:
-     break class continue else extends false final for if implements in interface
-     return this true while
+     break class continue else enum extends false final for if implements in
+     interface match return this true while
    Reserved for future milestones (P007 in declaration/statement position):
-     as enum import is match module null private public record sealed type
+     as import is module null private public record sealed type
    `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)

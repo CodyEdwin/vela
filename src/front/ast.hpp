@@ -36,7 +36,8 @@ enum class ExprKind {
     ListLit,
     Index,
     Member,
-    MethodCall
+    MethodCall,
+    Match
 };
 
 struct Expr {
@@ -129,6 +130,30 @@ struct MethodCallExpr final : Expr {
           receiver(std::move(receiver)),
           name(std::move(name)),
           name_span(name_span) {}
+};
+
+enum class PatternKind { Wildcard, IntLit, BoolLit, StringLit, EnumValue };
+
+struct Pattern {
+    PatternKind kind = PatternKind::Wildcard;
+    Span span;
+    std::int64_t int_value = 0;
+    bool bool_value = false;
+    std::string string_value;
+    std::string enum_name;
+    std::string value_name;
+};
+
+struct MatchArm {
+    Pattern pattern;
+    ExprPtr value;
+    Span span;
+};
+
+struct MatchExpr final : Expr {
+    ExprPtr scrutinee;
+    std::vector<MatchArm> arms;
+    explicit MatchExpr(Span span) : Expr(ExprKind::Match, span) {}
 };
 
 // ------------------------------------------------------------------ statements
@@ -332,10 +357,24 @@ struct InterfaceDecl {
     std::vector<InterfaceMethodDecl> methods;
 };
 
+struct EnumValueDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+};
+
+struct EnumDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<EnumValueDecl> values;
+};
+
 struct Program {
     std::vector<FunctionDecl> functions;
     std::vector<ClassDecl> classes;
     std::vector<InterfaceDecl> interfaces;
+    std::vector<EnumDecl> enums;
 };
 
 } // namespace vela

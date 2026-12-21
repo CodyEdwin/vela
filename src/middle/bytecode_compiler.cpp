@@ -75,6 +75,14 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
         }
     }
 
+    bytecode.enums.reserve(program.enums.size());
+    for (const HirEnumInfo& info : program.enums) {
+        EnumBytecode enum_code;
+        enum_code.name = info.name;
+        enum_code.values = info.values;
+        bytecode.enums.push_back(std::move(enum_code));
+    }
+
     bytecode.classes.reserve(program.classes.size());
     for (const HirClassInfo& info : program.classes) {
         ClassBytecode klass;
@@ -375,6 +383,71 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
             emit(out, OpCode::GetField, field.field_index, 0, offset);
             break;
         }
+        case HirExprKind::EnumValue: {
+            const auto& enum_value = static_cast<const HirEnumValue&>(expr);
+            const int index =
+                add_constant(out, ConstantValue{EnumConstant{enum_value.enum_index, enum_value.value_index}});
+            emit(out, OpCode::Constant, index, 0, offset);
+            break;
+        }
+        case HirExprKind::Match:
+            compile_match(static_cast<const HirMatch&>(expr), out);
+            break;
+    }
+}
+
+void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& out) {
+    const std::uint32_t offset = offset_of(match.span);
+    compile_expr(*match.scrutinee, out);
+    emit(out, OpCode::SetLocal, match.scrutinee_slot, 0, offset);
+
+    std::vector<std::size_t> end_jumps;
+    bool wildcard_compiled = false;
+
+    for (const HirMatchArm& arm : match.arms) {
+        if (arm.pattern.kind == HirPattern::Kind::Wildcard) {
+            compile_expr(*arm.value, out);
+            end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+            wildcard_compiled = true;
+            break; // arms after a wildcard are unreachable (sema rejects them)
+        }
+
+        emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+        ConstantValue pattern_value;
+        switch (arm.pattern.kind) {
+            case HirPattern::Kind::IntLit:
+                pattern_value = arm.pattern.int_value;
+                break;
+            case HirPattern::Kind::BoolLit:
+                pattern_value = arm.pattern.bool_value;
+                break;
+            case HirPattern::Kind::StringLit:
+                pattern_value = arm.pattern.string_value;
+                break;
+            case HirPattern::Kind::EnumValue:
+                pattern_value =
+                    EnumConstant{arm.pattern.enum_index, arm.pattern.value_index};
+                break;
+            case HirPattern::Kind::Wildcard:
+                break;
+        }
+        const int constant_index = add_constant(out, pattern_value);
+        emit(out, OpCode::Constant, constant_index, 0, offset);
+        emit(out, OpCode::Equal, 0, 0, offset);
+        const std::size_t jump_next = emit_jump(out, OpCode::JumpIfFalse, offset);
+        compile_expr(*arm.value, out);
+        end_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+        patch_jump(out, jump_next, out.code.size());
+    }
+
+    if (!wildcard_compiled) {
+        // Unreachable for exhaustive matches; keeps the stack well-formed for
+        // an empty match or as defence in depth.
+        push_default_value(out, match.type, offset);
+    }
+    const std::size_t end = out.code.size();
+    for (const std::size_t jump : end_jumps) {
+        patch_jump(out, jump, end);
     }
 }
 

@@ -24,12 +24,12 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
   by convention (`Int`, `Bool`, `String`, `Void`, `List`, class/interface names).
 - Keywords are reserved and cannot be used as identifiers:
 
-  Implemented: `break`, `class`, `continue`, `else`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `in`, `interface`, `return`, `this`,
-  `true`, `while`.
+  Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
+  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `return`,
+  `this`, `true`, `while`.
 
-  Reserved for future milestones: `as`, `enum`, `import`, `is`, `match`,
-  `module`, `null`, `private`, `public`, `record`, `sealed`, `type`.
+  Reserved for future milestones: `as`, `import`, `is`, `module`, `null`,
+  `private`, `public`, `record`, `sealed`, `type`.
 
   Reserved keywords produce `P007` when used where a statement, class member, or
   top-level declaration is expected, and `P002` in expression position.
@@ -87,6 +87,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf).
 | `List<T>` | Mutable, growable sequence of `T`. See §5.5. |
 | class type | Nominal type named by a `class` declaration. Values are references to GC-managed instances. |
 | interface type | Nominal type named by an `interface` declaration. Values reference implementing class instances. |
+| enum type | Nominal type named by an `enum` declaration. Values are the enum's named constants. See §4.5. |
 | `Void` | No-value return type of functions and builtins. Only allowed as a function return type. |
 
 Rules:
@@ -101,17 +102,18 @@ Rules:
   written in source. A `Never` expression is assignable to every type, and an
   expression statement whose expression has type `Never` counts as a return path
   for return-path checking.
-- Printable types are `Int`, `Bool`, `String`, and `List<T>` (lists print their
-  elements recursively). `==`/`!=` are defined for `Int`, `Bool`, and `String`
-  only; lists and class/interface instances reject equality (`T005`).
+- Printable types are `Int`, `Bool`, `String`, `List<T>`, and enum types (lists
+  print their elements recursively; enum values print as `Enum.Value`). `==`/`!=`
+  are defined for `Int`, `Bool`, `String`, and enum types only; lists and
+  class/interface instances reject equality (`T005`).
 - Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`. `List` requires
-  exactly one type argument (`List<Int>`); other built-in types take none; class
-  and interface types take none (`T003`). Type names can nest:
-  `List<List<Int>>`, `List<Shape>`.
-- A class or interface name becomes a type name. Top-level names (classes,
-  interfaces, functions, builtins, built-in type names) share one namespace:
-  duplicates/collisions are `T009`. Classes/interfaces may refer to themselves
-  and to types declared later in the file.
+  exactly one type argument (`List<Int>`); other built-in types take none; class,
+  interface, and enum types take none (`T003`). Type names can nest:
+  `List<List<Int>>`, `List<Shape>`, `List<Color>`.
+- A class, interface, or enum name becomes a type name. Top-level names
+  (classes, interfaces, enums, functions, builtins, built-in type names) share one
+  namespace: duplicates/collisions are `T009`. Classes/interfaces/enums may refer
+  to themselves and to types declared later in the file.
 
 ### 3.1 Assignability
 
@@ -339,6 +341,34 @@ class Rect(final Int w, final Int h) implements Shape {
   a type test/cast, which is not implemented yet (`T001`).
 - Interfaces are not printable and do not support `==`/`!=`.
 
+### 4.5 Enums
+
+```
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+```
+
+- `enum Name { Value, Value, ... }` declares a nominal enum type at top level.
+  Values are comma-separated identifiers with an optional trailing comma (a
+  semicolon may also be used as a separator/terminator, Java-style). Bodies are
+  otherwise empty; there are no enum fields, constructors, or methods yet, and
+  enums cannot implement interfaces.
+- Enum names follow top-level naming rules (`T009`). Value names must be unique
+  within the enum (`T009`). An enum may be empty.
+- Enum constants are accessed as `EnumName.Value` and have type `EnumName`. If
+  `EnumName` is missing a value, the error is `T023` ("enum 'Color' has no value
+  'Purple'"). If the name is shadowed by a local, parameter, or field, normal
+  member access applies instead.
+- Two enum values are equal (`==`) iff they are the same enum type and same
+  constant. Enums are printable: `"Color.Red"` is the display form used by
+  `print`, `println`, `toString`, and interpolation. Ordering comparisons and
+  arithmetic on enums are `T005`.
+- Enum values can be used anywhere a value of the enum type is expected:
+  variables, fields, parameters, returns, list elements, and `match`.
+
 ## 5. Expressions
 
 ### 5.1 Precedence
@@ -445,6 +475,59 @@ List<Int> xs = [1, 2, 3];
   `==`/`!=` (`T005`). Printing a list containing instances renders each as
   `<instance>` at runtime.
 
+### 5.7 Match expressions
+
+```
+String label = match (color) {
+    Color.Red => "red",
+    Color.Green => "green",
+    Color.Blue => "blue",
+};
+
+String classify(Int n) {
+    return match (n) {
+        0 => "zero",
+        -1 => "minus one",
+        _ => "many",
+    };
+}
+```
+
+- `match (expr) { pattern => expression, ... }` is an expression. Arms are
+  comma-separated with an optional trailing comma; the whole match follows the
+  normal expression grammar (for example `Int x = match (...) { ... };`).
+- Patterns in this draft:
+  - literals: integer (including negative, e.g. `-1`), string, `true`, `false`;
+  - enum constants: `EnumName.Value`;
+  - wildcard `_`.
+  Variable-binding patterns and class/type patterns are not implemented yet.
+  A bare identifier pattern is a syntax error (`P002`).
+- The scrutinee type must be `Int`, `Bool`, `String`, or an enum type (`T031`
+  otherwise; class/interface/Void values cannot be matched).
+- Each pattern must be compatible with the scrutinee type: an Int pattern
+  requires an `Int` scrutinee, a Bool pattern a `Bool`, a String pattern a
+  `String`, and an enum pattern the same enum type (`T032` otherwise; unknown
+  enum or value names are also `T032`). Duplicate literal patterns, duplicate
+  enum constants, and any arm after a wildcard (or after exhaustive coverage) are
+  unreachable (`T032`).
+- The scrutinee is evaluated once. Arms are tested top to bottom; the first
+  matching arm's expression is evaluated and becomes the result. Evaluation is
+  otherwise lazy: unmatched arm expressions are not evaluated.
+- Result typing: all arm expressions must be assignable to a common result type.
+  If the surrounding context supplies an expected type, arms are checked against
+  it; otherwise the first non-`Never` arm's type becomes the result type. A
+  mismatch is `T001`. Arms whose type is `Never` (e.g. `panic(...)`) fit any
+  result type and do not determine the common type. If every arm is `Never`, the
+  match has type `Never` (or the expected type when one is known).
+- Exhaustiveness is required (`T033`):
+  - `Bool`: must cover `true` and `false`, or include `_`.
+  - enum: must cover every enum value, or include `_`.
+  - `Int` and `String`: must include `_`.
+- A match whose arms all have type `Void` is a `Void` expression and may be used
+  as an expression statement (e.g. arms that call `println`).
+- The scrutinee is stored in a hidden local slot; arms compile to equality tests
+  and jumps, and the final arm value is the expression result.
+
 ## 6. Statements
 
 - **Variable declaration:** `[ "final" ] Type name "=" expression ";"` (§4.1).
@@ -502,7 +585,8 @@ There is no `match`, `switch`, `do-while`, labeled loop, or exception handling.
 - Argument/type errors: wrong argument count is `T004`; wrong argument type is
   `T001`.
 - Formatting: `Int` decimal with `-` for negatives; `Bool` `true`/`false`;
-  `String` raw without quotes; `List` as `[elem, elem, ...]` recursively.
+  `String` raw without quotes; `List` as `[elem, elem, ...]` recursively; enum
+  values as `EnumName.Value`.
 - Reserved builtin names (cannot be user function/class/interface names;
   `T009`): `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
 
@@ -533,14 +617,14 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: interface inheritance and default methods, `record`,
-`enum`, `sealed`, pattern matching, type tests/casts, user-defined generics,
-modules and imports, visibility modifiers (`public`/`private`), static members,
-secondary constructors, method overloading, `super` expressions, `this` escaping
-in field initializers, `Map` and other collections, string indexing/slicing,
-closures/first-class functions, nullable types, `Result`/`?`, exceptions,
-concurrency, reflection, test blocks, formatter/package manager, and
-metaprogramming.
+Not implemented yet: `record`, `sealed`, interface inheritance and default
+methods, class/type patterns and variable-binding patterns in `match`, type
+tests/casts, user-defined generics, modules and imports, visibility modifiers
+(`public`/`private`), static members, secondary constructors, method
+overloading, `super` expressions, `this` escaping in field initializers, `Map`
+and other collections, string indexing/slicing, closures/first-class functions,
+nullable types, `Result`/`?`, exceptions, concurrency, reflection, test blocks,
+formatter/package manager, and metaprogramming.
 
 ## 11. Change control
 

@@ -502,6 +502,8 @@ std::vector<Token> Lexer::tokenize() {
             case '=':
                 if (match_char('=')) {
                     add_token(TokenKind::EqualEqual, start, static_cast<std::uint32_t>(pos_));
+                } else if (match_char('>')) {
+                    add_token(TokenKind::FatArrow, start, static_cast<std::uint32_t>(pos_));
                 } else {
                     add_token(TokenKind::Equal, start, static_cast<std::uint32_t>(pos_));
                 }

@@ -127,6 +127,23 @@ EOF
 )
 check_output "$ROOT/examples/inheritance.vela" "$inheritance_expected"
 
+enums_expected=$(cat <<'EOF'
+Color.Green is green
+planet = Planet.Earth
+equal = true
+Color.Red -> red
+Color.Green -> green
+Color.Blue -> blue
+zero
+one
+minus one
+many
+Color.Red / Color.Blue / Color.Blue
+fresh
+EOF
+)
+check_output "$ROOT/examples/enums.vela" "$enums_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 Void main() {
@@ -214,7 +231,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.4\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.5\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

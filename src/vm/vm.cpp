@@ -31,10 +31,12 @@ std::string type_of_value(const Value& value) {
     if (std::holds_alternative<bool>(value)) return "Bool";
     if (std::holds_alternative<StringObj*>(value)) return "String";
     if (std::holds_alternative<ListObj*>(value)) return "List";
+    if (std::holds_alternative<EnumObj*>(value)) return "Enum";
     return "Instance";
 }
 
-Value materialise_constant(Heap& heap, const ConstantValue& constant) {
+Value materialise_constant(Heap& heap, const BytecodeProgram& program,
+                           const ConstantValue& constant) {
     if (const auto* string = std::get_if<std::string>(&constant)) {
         return Value{heap.allocate_string(*string)};
     }
@@ -43,6 +45,21 @@ Value materialise_constant(Heap& heap, const ConstantValue& constant) {
     }
     if (const auto* boolean = std::get_if<bool>(&constant)) {
         return Value{*boolean};
+    }
+    if (const auto* enum_constant = std::get_if<EnumConstant>(&constant)) {
+        std::string display = "<enum>";
+        if (enum_constant->enum_index >= 0 &&
+            static_cast<std::size_t>(enum_constant->enum_index) < program.enums.size()) {
+            const EnumBytecode& enum_info = program.enums[static_cast<std::size_t>(enum_constant->enum_index)];
+            display = enum_info.name;
+            if (enum_constant->value_index >= 0 &&
+                static_cast<std::size_t>(enum_constant->value_index) < enum_info.values.size()) {
+                display += ".";
+                display += enum_info.values[static_cast<std::size_t>(enum_constant->value_index)];
+            }
+        }
+        return Value{heap.allocate_enum(enum_constant->enum_index, enum_constant->value_index,
+                                        std::move(display))};
     }
     return Value{Unit{}};
 }
@@ -119,7 +136,7 @@ std::expected<void, RuntimeError> Vm::run() {
         auto& pool = constants_[i];
         pool.reserve(function.constants.size());
         for (const ConstantValue& constant : function.constants) {
-            pool.push_back(materialise_constant(heap_, constant));
+            pool.push_back(materialise_constant(heap_, program_, constant));
         }
     }
 

@@ -39,6 +39,7 @@ private:
     std::optional<FunctionDecl> parse_function();
     std::optional<ClassDecl> parse_class();
     std::optional<InterfaceDecl> parse_interface();
+    std::optional<EnumDecl> parse_enum();
     bool parse_params(std::vector<Param>& out); // caller consumed '('; consumes ')'
     bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();
@@ -64,6 +65,8 @@ private:
     ExprPtr parse_primary();
     ExprPtr parse_call();
     ExprPtr parse_list_literal();
+    ExprPtr parse_match();
+    std::optional<Pattern> parse_pattern();
     ExprPtr parse_interpolated_string(const Token& token);
 
     const std::vector<Token>& tokens_;

@@ -71,7 +71,10 @@ errors.
 
 - `src/common/` — source manager (newline/BOM normalisation, line index), spans,
   diagnostics, text/JSON renderers, version.
-- `src/ir/` — `builtins.hpp`, `operators.hpp`, `type.hpp`, `hir.hpp`, `bytecode.hpp`, `value.hpp`.
+- `src/ir/` — `builtins.hpp`, `operators.hpp`, `type.hpp` (primitive/List/class/
+  interface/enum/Never), `hir.hpp` (includes enum values and match arms),
+  `bytecode.hpp`, `value.hpp` (runtime `Value` pointers + `ConstantValue` with
+  `EnumConstant`).
 - `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
 - `src/middle/` — `bytecode_compiler.*`, `pipeline.*` (`compile_program`).
 - `src/vm/` — `heap.*` (GC heap: `GcObject`, `StringObj`, `ListObj`,
@@ -103,15 +106,18 @@ Void main() {
 ```
 
 Types: `Int` (wrapping 64-bit), `Bool`, `String`, `List<T>` (mutable, GC-managed),
-class types, interface types, `Void` (return-only), internal bottom type `Never`.
-Builtins: `print(x)`, `println()`, `println(x)`, `toString(x)`, `len(x)`,
-`push(list, value)`, `panic(message)`, `assert(condition)`. Statements end with
-semicolons. Declarations are type-first: `final Int x = 1;`, `Int add(Int a, Int b)
-{ ... }`, `Void main() { ... }`. Classes have primary constructor fields (`final`
-= immutable, plain = mutable), body fields, methods, `this`, single inheritance
-(`extends Parent(args)`), and interfaces (`implements I`) with virtual dispatch.
-No visibility, interfaces extending interfaces, or default methods yet.
-Diagnostics are documented in `docs/diagnostics.md`.
+class types, interface types, enum types, `Void` (return-only), internal bottom
+type `Never`. Builtins: `print(x)`, `println()`, `println(x)`, `toString(x)`,
+`len(x)`, `push(list, value)`, `panic(message)`, `assert(condition)`. Statements
+end with semicolons. Declarations are type-first: `final Int x = 1;`,
+`Int add(Int a, Int b) { ... }`, `Void main() { ... }`. Classes have primary
+constructor fields (`final` = immutable, plain = mutable), body fields, methods,
+`this`, single inheritance (`extends Parent(args)`), and interfaces
+(`implements I`) with virtual dispatch. Enums: `enum Color { Red, Green, Blue }`;
+constants `Color.Red`; `match (value) { pattern => expression, ... }` with
+literals, enum constants, and `_`, exhaustiveness checking. No visibility,
+interfaces extending interfaces, or default methods yet. Diagnostics are
+documented in `docs/diagnostics.md`.
 
 ## History
 

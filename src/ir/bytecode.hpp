@@ -147,9 +147,15 @@ struct ClassBytecode {
     std::vector<int> method_table;
 };
 
+struct EnumBytecode {
+    std::string name;
+    std::vector<std::string> values;
+};
+
 struct BytecodeProgram {
     std::vector<FunctionBytecode> functions;
     std::vector<ClassBytecode> classes;
+    std::vector<EnumBytecode> enums;
     std::vector<std::string> selectors; // virtual method names, indexed by selector id
     int main_index = -1;
 };

@@ -34,6 +34,7 @@ private:
     void compile_expr(const HirExpr& expr, FunctionBytecode& out);
     void compile_binary(const HirBinary& binary, FunctionBytecode& out);
     void compile_call(const HirCall& call, FunctionBytecode& out);
+    void compile_match(const HirMatch& match, FunctionBytecode& out);
 
     struct LoopContext {
         std::vector<std::size_t> break_jumps;

@@ -11,7 +11,7 @@
 
 namespace vela {
 
-enum class GcKind : std::uint8_t { String, List, Instance };
+enum class GcKind : std::uint8_t { String, List, Instance, Enum };
 
 // Base class for every heap object. Objects are owned by Heap and addressed by
 // non-owning pointers inside Values; the collector frees unreachable objects.
@@ -56,6 +56,21 @@ public:
         : GcObject(GcKind::Instance), class_id(class_id), fields(field_count, Value{Unit{}}) {}
 };
 
+// An enum constant value. Equality is structural by (enum_index, value_index),
+// so separately materialized constants compare equal.
+class EnumObj final : public GcObject {
+public:
+    int enum_index = -1;
+    int value_index = -1;
+    std::string display; // e.g. "Color.Red"
+
+    EnumObj(int enum_index, int value_index, std::string display)
+        : GcObject(GcKind::Enum),
+          enum_index(enum_index),
+          value_index(value_index),
+          display(std::move(display)) {}
+};
+
 // A precise, non-moving mark-and-sweep heap.
 //
 // Collection is driven by the VM at instruction boundaries: the VM calls
@@ -74,6 +89,7 @@ public:
     StringObj* allocate_string(std::string data);
     ListObj* allocate_list();
     InstanceObj* allocate_instance(int class_id, std::size_t field_count);
+    EnumObj* allocate_enum(int enum_index, int value_index, std::string display);
 
     // Marks everything reachable from the roots visited by `visit_roots`, then
     // frees unmarked objects. `visit_roots` must call `mark()` for every root.
@@ -128,6 +144,15 @@ inline InstanceObj* as_instance(const Value& value) {
 
 inline bool is_instance(const Value& value) {
     return as_instance(value) != nullptr;
+}
+
+inline EnumObj* as_enum(const Value& value) {
+    auto* slot = std::get_if<EnumObj*>(&value);
+    return slot == nullptr ? nullptr : *slot;
+}
+
+inline bool is_enum(const Value& value) {
+    return as_enum(value) != nullptr;
 }
 
 // Value formatting for print/println and string interpolation.

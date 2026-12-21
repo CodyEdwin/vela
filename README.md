@@ -9,13 +9,14 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.4.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.5.0-dev (M3 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
-> inheritance, interfaces with virtual dispatch, `List<T>`, `for` loops,
-> string interpolation, and `panic`/`assert`. Records/enums/pattern matching,
-> closures, `Result`, modules, the standard library, and the AI/agent tooling
-> are next — see [Roadmap](#roadmap).
+> inheritance, interfaces with virtual dispatch, enums with exhaustive `match`
+> expressions, `List<T>`, `for` loops, string interpolation, and
+> `panic`/`assert`. Records/sealed types, null safety, visibility, closures,
+> `Result`, modules, the standard library, and the AI/agent tooling are next —
+> see [Roadmap](#roadmap).
 
 ## A taste of Vela
 
@@ -101,6 +102,10 @@ Void main() {
   inheritance with virtual dispatch, interfaces with `implements`, field hiding,
   and overriding with exact signature matching. No visibility modifiers,
   abstract classes, `super`, or secondary constructors yet.
+- **Enums and `match`:** `enum Color { Red, Green, Blue }`; constants are
+  `Color.Red`; `match (value) { pattern => expression, ... }` with literal,
+  enum-constant, and `_` wildcard patterns; exhaustive checking for enums and
+  `Bool`; required wildcard for `Int`/`String`; arm result type checking.
 
 ## Quick start
 
@@ -151,8 +156,8 @@ Void main() {
 ```
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
-`fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`, and
-`inheritance`.
+`fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
+`inheritance`, and `enums`.
 
 ### Diagnostics
 
@@ -190,9 +195,9 @@ error[R001]: division by zero
 - **Syntax:** type-first declarations, `final`, required semicolons, comments
   (`//`, `/* */`), integer separators, string escapes/interpolation/nesting.
 - **Types:** `Int` (wrapping 64-bit), `Bool`, `String` (UTF-8 bytes),
-  `List<T>`, `Void`, classes, interfaces, internal bottom type `Never`.
-  Assignability covers class-to-interface and subclass-to-superclass; lists are
-  invariant.
+  `List<T>`, `Void`, classes, interfaces, enums, internal bottom type `Never`.
+  Assignability covers class-to-interface, class-to-enum is rejected,
+  subclass-to-superclass, and enum equality; lists are invariant.
 - **Functions:** top-level functions, recursion, forward references, return-path
   checking, no overloading.
 - **Control flow:** `if`/`else if`/`else`, `while`, typed `for` over lists and
@@ -203,22 +208,27 @@ error[R001]: division by zero
   member access/assignment, method chaining, single inheritance, field hiding,
   constructor chaining/initialization order, virtual dispatch, interfaces with
   implementation verification, and GC-managed instances.
+- **Enums + range matching:** top-level `enum` declarations with comma-separated
+  constants, `Enum.Value` access, printing/equality, and `match` expressions with
+  literal/enum/wildcard patterns, exhaustiveness checks, duplicate/unreachable arm
+  checks, and common result typing.
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
-- **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, and
-  instances; stack traces; malformed-bytecode checks (`R090`/`R091`).
+- **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, instances,
+  and enum values; stack traces; malformed-bytecode checks (`R090`/`R091`).
 - **CLI:** `run`, `check`, `version`, `help`, `--json`.
 - **Quality:** unit tests per subsystem, smoke tests through the real CLI,
   UBSan-clean test run, CMake + Make builds, warnings-as-errors, `-fno-rtti`.
 
 ### Not implemented yet
 
-Interface inheritance and default methods, records/enums/sealed types, pattern
-matching, type tests/casts, user-defined generics, modules/imports, visibility
-modifiers, static members, secondary constructors, `super`, closures/first-class
-functions, `Map` and other collections, `Result`/`?`, null safety, standard
-library modules, formatter, package manager, test blocks, capability sandbox,
-LSP, and `vela mcp`. Reserved keywords such as `record`, `match`, and `import`
-produce a clear "reserved for a future version" error.
+Records and sealed types, class/type/variable-binding patterns in `match`,
+interface inheritance and default methods, type tests/casts, user-defined
+generics, modules/imports, visibility modifiers, static members, secondary
+constructors, `super`, closures/first-class functions, `Map` and other
+collections, `Result`/`?`, null safety, standard library modules, formatter,
+package manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved
+keywords such as `record`, `sealed`, and `import` produce a clear "reserved for
+a future version" error.
 
 GUI applications are a planned first-class use case; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
@@ -243,8 +253,8 @@ GUI applications are a planned first-class use case; see
 - **M2 — Real programs (done):** GC heap, strings/interpolation, `List<T>`,
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces,
-  virtual dispatch, field hiding, constructors (done); records/enums/sealed,
-  pattern matching, null safety, visibility still to come.
+  virtual dispatch, field hiding, constructors, enums, and `match` (done);
+  records/sealed types, richer patterns, null safety, visibility still to come.
 - **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
   generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON

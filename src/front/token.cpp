@@ -104,6 +104,8 @@ const char* token_kind_name(TokenKind kind) {
             return "EqualEqual";
         case TokenKind::BangEqual:
             return "BangEqual";
+        case TokenKind::FatArrow:
+            return "FatArrow";
         case TokenKind::Less:
             return "Less";
         case TokenKind::LessEqual:
@@ -186,6 +188,8 @@ std::string describe_token(const Token& token) {
             return "'=='";
         case TokenKind::BangEqual:
             return "'!='";
+        case TokenKind::FatArrow:
+            return "'=>'";
         case TokenKind::Less:
             return "'<'";
         case TokenKind::LessEqual:

@@ -366,8 +366,9 @@ TEST_CASE(parser_reserved_keyword_diagnostics) {
         CHECK(parsed.program.functions[0].body->statements.empty());
     }
     {
-        const Parsed parsed = parse_source("match Thing;\nVoid main() {\n}\n");
+        const Parsed parsed = parse_source("sealed Thing;\nVoid main() {\n}\n");
         CHECK(has_diagnostic(parsed.diagnostics, "P007"));
+        CHECK(any_message_contains(parsed.diagnostics, "'sealed' is reserved"));
         CHECK_EQ(parsed.program.functions.size(), 1U);
         CHECK_EQ(parsed.program.functions[0].name, std::string("main"));
     }
@@ -627,6 +628,48 @@ TEST_CASE(parser_class_member_errors_recover) {
     CHECK_EQ(parsed.program.classes[0].fields.size(), 1U);
     CHECK_EQ(parsed.program.classes[0].methods.size(), 1U);
     CHECK_EQ(parsed.program.functions.size(), 1U);
+}
+
+TEST_CASE(parser_enum_and_match_syntax) {
+    const Parsed parsed = parse_source(
+        "enum Color {\n"
+        "    Red,\n"
+        "    Green,\n"
+        "    Blue,\n"
+        "}\n"
+        "String name(Color c) {\n"
+        "    return match (c) {\n"
+        "        Color.Red => \"red\",\n"
+        "        -1 => \"minus\",\n"
+        "        true => \"yes\",\n"
+        "        \"raw\" => \"string\",\n"
+        "        _ => \"other\",\n"
+        "    };\n"
+        "}\n"
+        "Void main() {\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    CHECK_EQ(parsed.program.enums.size(), 1U);
+    CHECK_EQ(parsed.program.enums[0].name, std::string("Color"));
+    CHECK_EQ(parsed.program.enums[0].values.size(), 3U);
+    CHECK_EQ(parsed.program.enums[0].values[0].name, std::string("Red"));
+    CHECK_EQ(parsed.program.enums[0].values[2].name, std::string("Blue"));
+
+    const auto& ret = static_cast<const ReturnStmt&>(*parsed.program.functions[0].body->statements[0]);
+    CHECK_EQ(ret.value->kind, ExprKind::Match);
+    const auto& match = static_cast<const MatchExpr&>(*ret.value);
+    CHECK_EQ(match.scrutinee->kind, ExprKind::Name);
+    CHECK_EQ(match.arms.size(), 5U);
+    CHECK_EQ(match.arms[0].pattern.kind, PatternKind::EnumValue);
+    CHECK_EQ(match.arms[0].pattern.enum_name, std::string("Color"));
+    CHECK_EQ(match.arms[0].pattern.value_name, std::string("Red"));
+    CHECK_EQ(match.arms[1].pattern.kind, PatternKind::IntLit);
+    CHECK_EQ(match.arms[1].pattern.int_value, -1);
+    CHECK_EQ(match.arms[2].pattern.kind, PatternKind::BoolLit);
+    CHECK(match.arms[2].pattern.bool_value);
+    CHECK_EQ(match.arms[3].pattern.kind, PatternKind::StringLit);
+    CHECK_EQ(match.arms[3].pattern.string_value, std::string("raw"));
+    CHECK_EQ(match.arms[4].pattern.kind, PatternKind::Wildcard);
 }
 
 TEST_CASE(parser_interpolated_string_desugars) {

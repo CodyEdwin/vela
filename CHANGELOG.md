@@ -4,6 +4,26 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.5.0-dev: enums and match expressions
+
+### Added
+
+- **Enum declarations:** `enum Color { Red, Green, Blue }` (comma-separated,
+  optional trailing comma, `;` also accepted as separator). Constants accessed
+  as `Color.Red`; duplicate value/name conflicts reported (`T009`); unknown
+  constants are `T023`. Enum values are GC-managed `EnumObj` values, printable as
+  `Enum.Value`, support `==`/`!=` by enum identity, and can be stored in
+  variables, fields, lists, parameters, and returns.
+- **`match` expressions:** `match (value) { pattern => expression, ... }` with
+  integer (including negative), string, bool, enum-constant, and `_` wildcard
+  patterns; comma-separated arms; common result type with expected-type
+  propagation and `Never` arm support; duplicate/unreachable arm diagnostics
+  (`T032`); non-exhaustive match diagnostics (`T033`) for enums, `Bool`, and
+  `Int`/`String` without a wildcard; matchable-type validation (`T031`).
+  Compiles to hidden scrutinee slot + equality tests + jumps.
+- New `examples/enums.vela` and `tests/enum_match_tests.cpp`; CLI version is now
+  `0.5.0-dev`.
+
 ## [Unreleased] — 0.4.0-dev: type-first syntax + inheritance
 
 ### Changed (breaking)

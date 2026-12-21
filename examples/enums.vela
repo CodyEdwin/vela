@@ -1,0 +1,63 @@
+enum Color {
+    Red,
+    Green,
+    Blue,
+}
+
+enum Planet {
+    Mercury,
+    Venus,
+    Earth,
+}
+
+String colorName(Color color) {
+    return match (color) {
+        Color.Red => "red",
+        Color.Green => "green",
+        Color.Blue => "blue",
+    };
+}
+
+String classify(Int n) {
+    return match (n) {
+        0 => "zero",
+        1 => "one",
+        -1 => "minus one",
+        _ => "many",
+    };
+}
+
+class Palette(final Color first, Color second) {
+    Color favorite = Color.Blue;
+
+    String describe() {
+        return "{first} / {second} / {favorite}";
+    }
+}
+
+Void main() {
+    Color color = Color.Green;
+    println("{color} is {colorName(color)}");
+    println("planet = {Planet.Earth}");
+    println("equal = {color == Color.Green}");
+
+    List<Color> colors = [Color.Red, Color.Green, Color.Blue];
+    for (Color item in colors) {
+        println("{item} -> {colorName(item)}");
+    }
+
+    println(classify(0));
+    println(classify(1));
+    println(classify(-1));
+    println(classify(42));
+
+    Palette palette = Palette(Color.Red, Color.Green);
+    palette.second = Color.Blue;
+    println(palette.describe());
+
+    match (color) {
+        Color.Red => println("warm"),
+        Color.Green => println("fresh"),
+        Color.Blue => println("cool"),
+    };
+}

@@ -33,6 +33,14 @@ InstanceObj* Heap::allocate_instance(int class_id, std::size_t field_count) {
     return raw;
 }
 
+EnumObj* Heap::allocate_enum(int enum_index, int value_index, std::string display) {
+    auto object = std::make_unique<EnumObj>(enum_index, value_index, std::move(display));
+    EnumObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
 std::size_t Heap::object_size(const GcObject& object) {
     switch (object.kind) {
         case GcKind::String: {
@@ -46,6 +54,10 @@ std::size_t Heap::object_size(const GcObject& object) {
         case GcKind::Instance: {
             const auto& instance = static_cast<const InstanceObj&>(object);
             return sizeof(InstanceObj) + instance.fields.capacity() * sizeof(Value);
+        }
+        case GcKind::Enum: {
+            const auto& enum_value = static_cast<const EnumObj&>(object);
+            return sizeof(EnumObj) + enum_value.display.capacity();
         }
     }
     return sizeof(GcObject);
@@ -70,6 +82,10 @@ void Heap::mark(const Value& value) {
     }
     if (const auto* instance = std::get_if<InstanceObj*>(&value)) {
         mark_object(*instance);
+        return;
+    }
+    if (const auto* enum_value = std::get_if<EnumObj*>(&value)) {
+        mark_object(*enum_value);
     }
 }
 
@@ -94,6 +110,8 @@ void Heap::trace_worklist() {
                 }
                 break;
             }
+            case GcKind::Enum:
+                break;
         }
     }
 }
@@ -166,6 +184,9 @@ std::string format_value(const Value& value, int depth) {
     if (std::holds_alternative<InstanceObj*>(value)) {
         return "<instance>";
     }
+    if (const auto* enum_value = std::get_if<EnumObj*>(&value)) {
+        return *enum_value == nullptr ? std::string("<enum>") : (*enum_value)->display;
+    }
     return {};
 }
 
@@ -194,6 +215,14 @@ bool runtime_values_equal(const Value& lhs, const Value& rhs) {
     }
     if (const auto* left = std::get_if<InstanceObj*>(&lhs)) {
         return *left == std::get<InstanceObj*>(rhs);
+    }
+    if (const auto* left = std::get_if<EnumObj*>(&lhs)) {
+        EnumObj* right = std::get<EnumObj*>(rhs);
+        if (*left == nullptr || right == nullptr) {
+            return *left == right;
+        }
+        return (*left)->enum_index == right->enum_index &&
+               (*left)->value_index == right->value_index;
     }
     return lhs == rhs;
 }

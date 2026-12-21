@@ -66,6 +66,7 @@ enum class TokenKind {
     Equal,
     EqualEqual,
     BangEqual,
+    FatArrow,
     Less,
     LessEqual,
     Greater,
