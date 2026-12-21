@@ -295,6 +295,17 @@ EOF
 )
 check_output "$ROOT/examples/sealed_match.vela" "$sealed_expected"
 
+defaults_expected=$(cat <<'EOF'
+hello ann
+hello ann!
+hello pat / hello pat!
+HI bob
+HI bob!
+explicit
+EOF
+)
+check_output "$ROOT/examples/default_methods.vela" "$defaults_expected"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -310,11 +321,11 @@ EOF
 cat > "$TMP/proj/src/com/example/util/Tools.vela" <<'EOF'
 package com.example.util;
 
-Int triple(Int n) {
+public Int triple(Int n) {
     return n * 3;
 }
 
-enum Level {
+public enum Level {
     Low,
     High,
 }
@@ -372,7 +383,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.11\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.13\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

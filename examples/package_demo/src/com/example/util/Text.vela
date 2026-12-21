@@ -1,10 +1,10 @@
 package com.example.util;
 
-String shout(String text) {
+public String shout(String text) {
     return text + "!";
 }
 
-enum Mood {
+public enum Mood {
     Calm,
     Excited,
 }

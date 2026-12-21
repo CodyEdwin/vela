@@ -605,9 +605,11 @@ TEST_CASE(parser_interface_errors_recover) {
         "Void main() {\n"
         "}\n");
     CHECK(has_diagnostic(parsed.diagnostics, "P001"));
-    CHECK(any_message_contains(parsed.diagnostics, "interface methods cannot have a body"));
+    CHECK(any_message_contains(parsed.diagnostics, "expected '(' after method name"));
     CHECK_EQ(parsed.program.interfaces.size(), 1U);
     CHECK_EQ(parsed.program.interfaces[0].methods.size(), 2U);
+    CHECK(parsed.program.interfaces[0].methods[0].body == nullptr);
+    CHECK(parsed.program.interfaces[0].methods[1].body != nullptr);
     CHECK_EQ(parsed.program.functions.size(), 1U);
 }
 

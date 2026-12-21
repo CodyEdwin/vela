@@ -8,6 +8,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace vela {
@@ -22,7 +23,7 @@ public:
                                     const std::string& main_name = "main");
 
 private:
-    enum class FunctionKind { TopLevel, Method, Initializer };
+    enum class FunctionKind { TopLevel, Method, Initializer, InterfaceDefault };
 
     struct FunctionInfo {
         std::string name;
@@ -33,7 +34,9 @@ private:
         Span span;
         FunctionKind kind = FunctionKind::TopLevel;
         int class_index = -1;
+        int interface_index = -1;
         const FunctionDecl* decl = nullptr;
+        const InterfaceMethodDecl* interface_decl = nullptr;
     };
 
     struct LocalVar {
@@ -62,6 +65,16 @@ private:
         Span name_span;
         Span span;
         bool is_private = false;
+        bool has_default = false;
+        int declaring_interface = -1;
+    };
+
+    struct DefaultMethodBinding {
+        const MethodInfo* info = nullptr;
+        int function_index = -1;
+        int declaring_interface = -1;
+        Type return_type = Type::error();
+        std::vector<Type> param_types;
     };
 
     struct ClassInfo {
@@ -89,6 +102,8 @@ private:
         std::unordered_map<std::string, int> method_index;
         std::vector<std::string> implements;
         int ctor_function_index = -1;
+        std::unordered_map<std::string, DefaultMethodBinding> effective_defaults;
+        std::unordered_set<std::string> default_conflicts;
 
         int field_count() const { return base_offset + static_cast<int>(fields.size()); }
     };
@@ -141,6 +156,7 @@ private:
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
     HirFunction check_method_function(const FunctionInfo& info);
+    HirFunction check_interface_default_function(const FunctionInfo& info);
     HirFunction check_constructor_function(const FunctionInfo& info);
     HirFunction check_record_constructor_function(const FunctionInfo& info);
     void reset_function_state();
@@ -153,6 +169,10 @@ private:
     }
     std::optional<ResolvedField> lookup_field(int class_index, const std::string& name) const;
     std::optional<ResolvedMethod> lookup_method(int class_index, const std::string& name) const;
+    // Class-chain method lookup, falling back to an unambiguous inherited
+    // interface default method.
+    std::optional<ResolvedMethod> lookup_effective_method(int class_index,
+                                                          const std::string& name) const;
     // Like lookup_method, but skips private methods (they are not inherited and
     // cannot satisfy interfaces).
     std::optional<ResolvedMethod> lookup_inheritable_method(int class_index,
@@ -230,6 +250,7 @@ private:
     int loop_depth_ = 0;
     Type current_return_type_ = Type::unit();
     int current_class_ = -1;
+    int current_interface_ = -1;
     bool current_is_initializer_ = false;
     bool checking_parent_args_ = false;
     int allowed_fields_ = 0;

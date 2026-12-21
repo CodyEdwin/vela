@@ -1,10 +1,11 @@
-# Vela Language Specification — Draft 0.11 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.13 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
 `fun` keyword, Java-style packages and imports, classes with inheritance,
 interfaces with multiple interface inheritance, enums, records, sealed types,
 `match` expressions with class/interface type patterns and binding patterns,
+interface default methods, top-level `public`/package-private visibility,
 flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and the built-in
 error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
@@ -36,7 +37,8 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 
   `sealed` is a declaration modifier allowed before `class` or `interface`.
   `permits` is a contextual identifier in class/interface headers (not a
-  reserved keyword).
+  reserved keyword). `public` before a top-level declaration exports it from its
+  package; at top level `private` is `P001`.
 
   `public` and `private` are member visibility modifiers (allowed on class
   fields, class methods, primary constructor parameters, and interface methods);
@@ -117,6 +119,15 @@ Void main() {
 - Declarations in the same package are visible without imports, including
   declarations from other files of that package. The unnamed/default package
   cannot be imported by an import declaration (`M001`).
+- **Top-level visibility:** top-level classes, interfaces, enums, records, and
+  functions are **package-private by default** and accessible from any file in
+  the same package. Prefixing a top-level declaration with `public`
+  (`public class Helper`, `public Int add(...)`, `public sealed class Expr`)
+  exports it to other packages. Cross-package single imports, wildcard imports,
+  fully qualified type references, `extends`/`implements`, `permits`, and type
+  patterns may only use `public` declarations; inaccessible references are
+  `M005`. Top-level `private` is `P001`. Member visibility (`public`/`private`
+  on fields/methods) is independent (§4.3, §4.4).
 - Name resolution for unqualified top-level names: current package first, then
   single imports, then wildcard imports. An ambiguous wildcard reference is
   `M002` at the point of use. A single import that conflicts with another single
@@ -428,10 +439,17 @@ class Rect(final Int w, final Int h) implements Shape {
 
 - An interface is declared as
   `interface Name [ extends Parent { "," Parent } ] { method signatures }`.
-- An interface declares method signatures only:
-  `[ "public" ] ReturnType name(params);`. It has no fields, constructors,
-  method bodies, or nested declarations. Writing a body is `P001`. Interface
-  methods are public; marking one `private` is `T035`.
+- An interface declares methods as either abstract signatures
+  `[ "public" ] ReturnType name(params);` or public **default methods**
+  `[ "public" ] ReturnType name(params) { ... }` (no semicolon after the body).
+  It has no fields, constructors, or nested declarations. A field-like member is
+  `P001`. Interface methods are public; marking one `private` is `T035`.
+- **Default method bodies** are checked like methods: `this` has the interface
+  type, parameters and locals are available, unqualified calls and `this.m(...)`
+  calls dispatch virtually to interface members (abstract or default), and
+  top-level functions can be called. A non-`Void` default must return on all
+  paths (`T008`). Default methods are compiled as ordinary functions carrying
+  the receiver as their hidden first parameter.
 - Interface method names are unique within the interface (`T009`); parameter
   names are unique (`T009`); overloading is unsupported. Return types are
   mandatory (use `Void` for no result).
@@ -454,15 +472,29 @@ class Rect(final Int w, final Int h) implements Shape {
   signature; an incompatible redeclaration, or inheriting incompatible
   signatures for the same method name from two parents, is `T030`. Identical
   signatures from multiple parents merge cleanly.
+- **Inherited defaults:** an interface inherits default implementations from
+  its superinterfaces. A declaration in the subinterface (default or abstract)
+  overrides inherited declarations; a more-specific superinterface's default
+  wins over a less-specific one (diamond inheritance of the same declaration
+  merges cleanly). Inheriting two unrelated default implementations, or an
+  abstract declaration and an unrelated default, for the same method requires
+  an explicit declaration in the subinterface (`T039` otherwise).
 - A class `implements I` must provide (or inherit from a superclass) every
-  method of `I` and of every interface `I` transitively extends (`T028`).
+  abstract method of `I` and of every interface `I` transitively extends, or
+  inherit an unambiguous default implementation (`T028` if missing or if a
+  class method has a mismatched signature). Class methods (declared or
+  inherited from a superclass) always override interface defaults; a class with
+  no class-chain method for a method name inherits a unique, most-specific
+  default. Inheriting conflicting defaults (or an abstract and default
+  declaration) from unrelated interfaces is `T039` unless the class overrides
+  the method. A default method satisfies the corresponding interface
+  requirement for the implementing class.
 - A class value is implicitly assignable to every interface it implements,
   every ancestor of those interfaces, and every interface implemented by any
   class ancestor (§3.1). An interface value is implicitly assignable to every
   interface it transitively extends. Calls through any interface-typed receiver
   dispatch virtually. Assigning an interface value back to a class type requires
   a type test/cast, which is not implemented yet (`T001`).
-- Interfaces have no default methods in this milestone.
 - Interfaces are not printable and do not support `==`/`!=`.
 
 ### 4.5 Enums
@@ -930,10 +962,9 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: interface default methods, type tests/casts (`is`/`as`),
-user-defined generics, a named `module` system beyond packages,
-top-level/package-private visibility, static members, secondary constructors,
-method overloading, `super` expressions, `this` escaping in field initializers,
+Not implemented yet: type tests/casts (`is`/`as`),
+user-defined generics, a named `module` system beyond packages, static members,
+secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
 `Map` and other collections, string indexing/slicing, closures/first-class
 functions, field-level flow-narrowing, pattern guards, smart casts, `Result`/`?`,
 exceptions, concurrency, reflection, test blocks, dependency resolution,

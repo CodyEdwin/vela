@@ -4,6 +4,50 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.13.0-dev: top-level visibility
+
+### Added
+
+- **Top-level visibility:** optional `public` modifier before top-level
+  `class`, `interface`, `enum`, `record`, `sealed class`/`sealed interface`, and
+  function declarations. Top-level declarations are package-private by default
+  and remain accessible from any file in the same package; `public` exports them
+  to other packages. Top-level `private` is rejected with `P001`.
+- **Cross-package enforcement:** single imports of non-public declarations,
+  wildcard imports/uses of non-public declarations, fully qualified references,
+  `extends`/`implements`, `permits`, and type patterns across packages require
+  `public` and otherwise report `M005`. Package/import tests, `.vpk` classpath
+  sources, and `examples/package_demo` were updated to export `public` API
+  declarations.
+- New `tests/top_level_visibility_tests.cpp`; updated package/packaging/default
+  method tests and smoke fixtures. CLI version is now `0.13.0-dev`.
+
+## [Unreleased] — 0.12.0-dev: interface default methods
+
+### Added
+
+- **Interface default methods:** interface methods may have bodies
+  (`String greet() { return "hello {name()}"; }`). Default bodies are checked
+  like methods with `this` typed as the interface, virtual dispatch for
+  unqualified/`this.` calls to interface methods, access to parameters/locals and
+  top-level functions, and return-path checking (`T008`). Private interface
+  methods remain `T035`.
+- **Inheritance and conflict rules:** subinterface declarations override
+  inherited defaults; more-specific superinterface defaults win in diamonds;
+  identically inherited declarations merge. Conflicting inherited defaults or
+  abstract+default declarations require an explicit override (`T039`) in both
+  interfaces and classes. Class/inherited class methods always override
+  interface defaults; classes inherit unique defaults and default methods
+  satisfy interface requirements (`T028` still checks signatures/missing
+  abstract methods).
+- **Runtime/bytecode:** default methods compile to ordinary HIR/bytecode
+  functions with hidden `this`; class method tables receive fallback default
+  function indices without changing `VELC` v2 layout. Private methods are
+  excluded from virtual selector tables and continue to bind directly.
+- New `examples/default_methods.vela` and `tests/default_methods_tests.cpp`
+  (including cross-package and codec round-trip coverage); CLI version is now
+  `0.12.0-dev`.
+
 ## [Unreleased] — 0.11.0-dev: sealed types and match patterns
 
 ### Added

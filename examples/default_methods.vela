@@ -1,0 +1,66 @@
+interface Greeter {
+    String name();
+
+    String greet() {
+        return "hello {name()}";
+    }
+
+    String excited() {
+        return this.greet() + "!";
+    }
+}
+
+class Person(final String name) implements Greeter {
+    String name() {
+        return name;
+    }
+
+    String show() {
+        return greet() + " / " + excited();
+    }
+}
+
+class Shouter(final String name) implements Greeter {
+    String name() {
+        return name;
+    }
+
+    String greet() {
+        return "HI {name()}";
+    }
+}
+
+interface Named {
+    String label();
+    String tag() { return "named:{label()}"; }
+}
+
+interface Left {
+    String tag() { return "left"; }
+}
+
+interface Right {
+    String tag() { return "right"; }
+}
+
+class Explicit implements Left, Right {
+    String tag() { return "explicit"; }
+}
+
+String welcome(Greeter greeter) {
+    return greeter.greet();
+}
+
+Void main() {
+    Greeter person = Person("ann");
+    println(welcome(person));
+    println(person.excited());
+    println(Person("pat").show());
+
+    Greeter shouter = Shouter("bob");
+    println(shouter.greet());
+    println(shouter.excited());
+
+    Explicit explicit = Explicit();
+    println(explicit.tag());
+}

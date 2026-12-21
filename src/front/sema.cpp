@@ -153,6 +153,9 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
             case FunctionKind::Method:
                 hir.functions.push_back(check_method_function(info));
                 break;
+            case FunctionKind::InterfaceDefault:
+                hir.functions.push_back(check_interface_default_function(info));
+                break;
             case FunctionKind::Initializer:
                 hir.functions.push_back(check_constructor_function(info));
                 break;
@@ -169,8 +172,18 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
         class_info.ctor_function_index = cls.ctor_function_index;
         class_info.methods.reserve(cls.methods.size());
         for (const MethodInfo& method : cls.methods) {
+            if (method.is_private) {
+                continue; // private methods bind directly, never via selector tables
+            }
             class_info.methods.emplace_back(method.name, method.function_index);
         }
+        std::vector<std::pair<std::string, int>> defaults;
+        defaults.reserve(cls.effective_defaults.size());
+        for (const auto& entry : cls.effective_defaults) {
+            defaults.emplace_back(entry.first, entry.second.function_index);
+        }
+        std::sort(defaults.begin(), defaults.end());
+        class_info.default_methods = std::move(defaults);
         for (std::size_t j = 0; j < interfaces_.size(); ++j) {
             if (class_implements_interface(cls.name, interfaces_[j].name)) {
                 class_info.interface_ids.push_back(static_cast<int>(j));
@@ -305,6 +318,8 @@ void TypeChecker::register_interface_members(const InterfaceDecl& decl, int inte
         info.function_index = -1;
         info.name_span = method.name_span;
         info.span = method.span;
+        info.declaring_interface = interface_index;
+        info.has_default = method.body != nullptr;
         if (method.return_type) {
             std::optional<Type> return_type = resolve_type(*method.return_type, true);
             info.return_type = return_type.value_or(Type::error());
@@ -322,6 +337,20 @@ void TypeChecker::register_interface_members(const InterfaceDecl& decl, int inte
                     break;
                 }
             }
+        }
+        if (method.body != nullptr) {
+            FunctionInfo fn_info;
+            fn_info.name = entry.name + "." + method.name;
+            fn_info.index = static_cast<int>(functions_.size());
+            fn_info.return_type = info.return_type;
+            fn_info.param_types = info.param_types;
+            fn_info.name_span = method.name_span;
+            fn_info.span = method.span;
+            fn_info.kind = FunctionKind::InterfaceDefault;
+            fn_info.interface_index = interface_index;
+            fn_info.interface_decl = &method;
+            info.function_index = fn_info.index;
+            functions_.push_back(std::move(fn_info));
         }
 
         const auto existing = entry.method_index.find(method.name);
@@ -752,6 +781,13 @@ void TypeChecker::finalize_interfaces() {
         return true;
     };
 
+    const auto interface_name = [&](int index) -> std::string {
+        if (index < 0 || index >= count) {
+            return "<unknown>";
+        }
+        return interfaces_[static_cast<std::size_t>(index)].name;
+    };
+
     for (int i : order) {
         InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(i)];
         std::vector<std::string> reported;
@@ -764,11 +800,14 @@ void TypeChecker::finalize_interfaces() {
             const std::vector<MethodInfo> inherited = interfaces_[static_cast<std::size_t>(parent)].methods;
             for (const MethodInfo& method : inherited) {
                 const auto existing = iface.method_index.find(method.name);
-                if (existing != iface.method_index.end()) {
-                    const MethodInfo& current =
-                        iface.methods[static_cast<std::size_t>(existing->second)];
-                    if (!signatures_match(current, method) &&
-                        std::find(reported.begin(), reported.end(), method.name) == reported.end()) {
+                if (existing == iface.method_index.end()) {
+                    iface.method_index.emplace(method.name, static_cast<int>(iface.methods.size()));
+                    iface.methods.push_back(method);
+                    continue;
+                }
+                MethodInfo& current = iface.methods[static_cast<std::size_t>(existing->second)];
+                if (!signatures_match(current, method)) {
+                    if (std::find(reported.begin(), reported.end(), method.name) == reported.end()) {
                         reported.push_back(method.name);
                         diagnostics_.error(
                             "T030", current.name_span,
@@ -777,9 +816,41 @@ void TypeChecker::finalize_interfaces() {
                                 interfaces_[static_cast<std::size_t>(parent)].name +
                                 "' with an incompatible signature");
                     }
-                } else {
-                    iface.method_index.emplace(method.name, static_cast<int>(iface.methods.size()));
-                    iface.methods.push_back(method);
+                    continue;
+                }
+                if (current.declaring_interface == method.declaring_interface) {
+                    continue;
+                }
+                if (current.declaring_interface == i) {
+                    continue; // the interface's own declaration overrides inherited methods
+                }
+                const std::string current_name = interface_name(current.declaring_interface);
+                const std::string method_name = interface_name(method.declaring_interface);
+                const bool current_more_specific =
+                    current.declaring_interface >= 0 && method.declaring_interface >= 0 &&
+                    interface_extends(current_name, method_name);
+                if (current_more_specific) {
+                    continue;
+                }
+                const bool method_more_specific =
+                    current.declaring_interface >= 0 && method.declaring_interface >= 0 &&
+                    interface_extends(method_name, current_name);
+                if (method_more_specific) {
+                    current = method;
+                    continue;
+                }
+                if ((current.has_default || method.has_default) &&
+                    std::find(reported.begin(), reported.end(), method.name) == reported.end()) {
+                    reported.push_back(method.name);
+                    const bool both_default = current.has_default && method.has_default;
+                    diagnostics_.error(
+                        "T039", current.name_span,
+                        "interface '" + iface.name + "' inherits " +
+                            std::string(both_default ? "conflicting default methods"
+                                                     : "abstract and default declarations") +
+                            " for '" + method.name + "' from '" + current_name + "' and '" +
+                            method_name + "'; override '" + method.name + "' in '" + iface.name +
+                            "'");
                 }
             }
         }
@@ -842,6 +913,150 @@ void TypeChecker::finalize_class_hierarchy() {
         }
         return true;
     };
+    const auto binding_matches = [](const DefaultMethodBinding& binding,
+                                    const MethodInfo& required) {
+        if (binding.param_types.size() != required.param_types.size()) {
+            return false;
+        }
+        if (binding.return_type != required.return_type) {
+            return false;
+        }
+        for (std::size_t i = 0; i < required.param_types.size(); ++i) {
+            if (binding.param_types[i] != required.param_types[i]) {
+                return false;
+            }
+        }
+        return true;
+    };
+    const auto iface_display_name = [&](int index) -> std::string {
+        if (index < 0 || static_cast<std::size_t>(index) >= interfaces_.size()) {
+            return "<unknown>";
+        }
+        return interfaces_[static_cast<std::size_t>(index)].name;
+    };
+
+    // Compute effective interface-default fallbacks for each class, parents
+    // first. Class methods (including inherited ones) always take precedence.
+    std::vector<int> default_state(classes_.size(), 0);
+    std::function<void(int)> compute_defaults = [&](int class_index) {
+        if (class_index < 0 || class_index >= count) {
+            return;
+        }
+        if (default_state[static_cast<std::size_t>(class_index)] != 0) {
+            return;
+        }
+        default_state[static_cast<std::size_t>(class_index)] = 1;
+        ClassInfo& cls = classes_[static_cast<std::size_t>(class_index)];
+        if (cls.parent_index >= 0 && cls.parent_index < count) {
+            compute_defaults(cls.parent_index);
+            const ClassInfo& parent = classes_[static_cast<std::size_t>(cls.parent_index)];
+            cls.effective_defaults = parent.effective_defaults;
+            cls.default_conflicts = parent.default_conflicts;
+        }
+
+        std::unordered_map<std::string, std::vector<const MethodInfo*>> candidates;
+        for (const std::string& implemented : cls.implements) {
+            const auto iface_found = interface_index_.find(implemented);
+            if (iface_found == interface_index_.end()) {
+                continue;
+            }
+            const InterfaceInfo& iface = interfaces_[static_cast<std::size_t>(iface_found->second)];
+            for (const MethodInfo& method : iface.methods) {
+                if (lookup_inheritable_method(class_index, method.name).has_value()) {
+                    continue; // a class method overrides interface defaults
+                }
+                if (cls.effective_defaults.find(method.name) != cls.effective_defaults.end()) {
+                    continue; // an inherited superclass default takes precedence
+                }
+                candidates[method.name].push_back(&method);
+            }
+        }
+
+        for (auto& [name, list] : candidates) {
+            std::vector<const MethodInfo*> reduced;
+            for (const MethodInfo* candidate : list) {
+                bool dominated = false;
+                for (const MethodInfo* other : list) {
+                    if (other == candidate || candidate->declaring_interface < 0 ||
+                        other->declaring_interface < 0 ||
+                        candidate->declaring_interface == other->declaring_interface) {
+                        continue;
+                    }
+                    if (interface_extends(iface_display_name(other->declaring_interface),
+                                          iface_display_name(candidate->declaring_interface))) {
+                        dominated = true;
+                        break;
+                    }
+                }
+                if (dominated) {
+                    continue;
+                }
+                bool duplicate = false;
+                for (const MethodInfo* kept : reduced) {
+                    if (kept->declaring_interface == candidate->declaring_interface) {
+                        duplicate = true;
+                        break;
+                    }
+                }
+                if (!duplicate) {
+                    reduced.push_back(candidate);
+                }
+            }
+            if (reduced.empty()) {
+                continue;
+            }
+            if (reduced.size() == 1) {
+                const MethodInfo& method = *reduced.front();
+                if (method.has_default) {
+                    DefaultMethodBinding binding;
+                    binding.info = &method;
+                    binding.function_index = method.function_index;
+                    binding.declaring_interface = method.declaring_interface;
+                    binding.return_type = method.return_type;
+                    binding.param_types = method.param_types;
+                    cls.effective_defaults[name] = std::move(binding);
+                }
+                continue;
+            }
+            const bool any_default =
+                std::any_of(reduced.begin(), reduced.end(),
+                            [](const MethodInfo* method) { return method->has_default; });
+            if (!any_default) {
+                continue; // all abstract: normal missing-implementation checks apply
+            }
+            bool same_signature = true;
+            for (std::size_t k = 1; k < reduced.size(); ++k) {
+                if (!signatures_match(*reduced.front(), *reduced[k])) {
+                    same_signature = false;
+                    break;
+                }
+            }
+            const bool all_default =
+                std::all_of(reduced.begin(), reduced.end(),
+                            [](const MethodInfo* method) { return method->has_default; });
+            std::string source_names;
+            for (std::size_t k = 0; k < reduced.size(); ++k) {
+                if (k != 0) {
+                    source_names += (k + 1 == reduced.size()) ? " and " : ", ";
+                }
+                source_names += "'" + iface_display_name(reduced[k]->declaring_interface) + "'";
+            }
+            const char* description =
+                !same_signature ? "incompatible declarations"
+                                : (all_default ? "conflicting default methods"
+                                               : "abstract and default declarations");
+            if (cls.default_conflicts.insert(name).second) {
+                diagnostics_.error("T039", cls.name_span,
+                                   "class '" + cls.name + "' inherits " + description + " for '" +
+                                       name + "' from " + source_names + "; override '" + name +
+                                       "' in '" + cls.name + "'");
+            }
+        }
+        default_state[static_cast<std::size_t>(class_index)] = 2;
+    };
+    for (int i = 0; i < count; ++i) {
+        compute_defaults(i);
+    }
 
     for (int i = 0; i < count; ++i) {
         ClassInfo& cls = classes_[static_cast<std::size_t>(i)];
@@ -885,9 +1100,23 @@ void TypeChecker::finalize_class_hierarchy() {
                 continue;
             }
             for (const MethodInfo& required : iface->methods) {
+                if (cls.default_conflicts.count(required.name) != 0) {
+                    continue; // already reported as a default-method conflict (T039)
+                }
                 const std::optional<ResolvedMethod> resolved =
                     lookup_inheritable_method(i, required.name);
                 if (!resolved) {
+                    const auto binding = cls.effective_defaults.find(required.name);
+                    if (binding != cls.effective_defaults.end()) {
+                        if (!binding_matches(binding->second, required)) {
+                            diagnostics_.error(
+                                "T028", cls.name_span,
+                                "class '" + cls.name + "' does not implement method '" +
+                                    required.name + "' required by interface '" + iface->name +
+                                    "'");
+                        }
+                        continue;
+                    }
                     diagnostics_.error("T028", cls.name_span,
                                        "class '" + cls.name + "' does not implement method '" +
                                            required.name + "' required by interface '" + iface->name +
@@ -1313,6 +1542,21 @@ std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_method(
     return std::nullopt;
 }
 
+std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_effective_method(
+    int class_index, const std::string& name) const {
+    if (const std::optional<ResolvedMethod> found = lookup_method(class_index, name)) {
+        return found;
+    }
+    if (class_index >= 0 && static_cast<std::size_t>(class_index) < classes_.size()) {
+        const ClassInfo& cls = classes_[static_cast<std::size_t>(class_index)];
+        const auto binding = cls.effective_defaults.find(name);
+        if (binding != cls.effective_defaults.end() && binding->second.info != nullptr) {
+            return ResolvedMethod{binding->second.info, class_index};
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<TypeChecker::ResolvedMethod> TypeChecker::lookup_inheritable_method(
     int class_index, const std::string& name) const {
     int current = class_index;
@@ -1450,6 +1694,7 @@ void TypeChecker::reset_function_state() {
     loop_depth_ = 0;
     current_return_type_ = Type::unit();
     current_class_ = -1;
+    current_interface_ = -1;
     current_is_initializer_ = false;
     checking_parent_args_ = false;
     allowed_fields_ = 0;
@@ -1552,6 +1797,48 @@ HirFunction TypeChecker::check_method_function(const FunctionInfo& info) {
     function.locals = std::move(locals_);
     pop_scope();
     current_class_ = -1;
+    return function;
+}
+
+HirFunction TypeChecker::check_interface_default_function(const FunctionInfo& info) {
+    reset_function_state();
+    const InterfaceInfo& iface =
+        interfaces_[static_cast<std::size_t>(info.interface_index)];
+    const InterfaceMethodDecl& decl = *info.interface_decl;
+
+    current_return_type_ = info.return_type;
+    current_interface_ = info.interface_index;
+    push_scope();
+
+    HirFunction function;
+    function.name = info.name;
+    function.name_span = info.name_span;
+    function.span = info.span;
+    function.return_type = info.return_type;
+
+    const Type this_type = Type::interface_type(iface.name);
+    (void)next_slot_++;
+    locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
+    function.params.push_back(HirParam{"this", this_type, info.name_span});
+
+    for (std::size_t i = 0; i < decl.params.size(); ++i) {
+        const Param& param = decl.params[i];
+        const Type type = info.param_types[i];
+        (void)declare_local(param.name, type, false, param.name_span);
+        function.params.push_back(HirParam{param.name, type, param.span});
+    }
+
+    const bool always_returns = check_statements(decl.body->statements, function.body);
+    if (info.return_type.is_valid() && !info.return_type.is_unit() && !always_returns) {
+        diagnostics_.error("T008", info.name_span,
+                           "function '" + info.name + "' must return a value of type " +
+                               info.return_type.name() + " on all paths");
+    }
+
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+    pop_scope();
+    current_interface_ = -1;
     return function;
 }
 
@@ -2499,16 +2786,22 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             return std::make_unique<HirErrorExpr>(name.span);
         }
         case ExprKind::This: {
-            if (current_class_ < 0) {
-                diagnostics_.error("T021", expr.span, "'this' is only valid inside a class method");
+            if (current_class_ < 0 && current_interface_ < 0) {
+                diagnostics_.error("T021", expr.span, "'this' is only valid inside a method");
                 return std::make_unique<HirErrorExpr>(expr.span);
             }
-            if (current_is_initializer_) {
+            if (current_class_ >= 0 && current_is_initializer_) {
                 diagnostics_.error("T021", expr.span,
                                    checking_parent_args_
                                        ? "'this' cannot be used in a parent constructor call"
                                        : "'this' cannot be used in a field initializer");
                 return std::make_unique<HirErrorExpr>(expr.span);
+            }
+            if (current_interface_ >= 0) {
+                const InterfaceInfo& iface =
+                    interfaces_[static_cast<std::size_t>(current_interface_)];
+                return std::make_unique<HirLocal>(
+                    expr.span, Type::interface_type(iface.name), 0, "this");
             }
             const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
             return std::make_unique<HirLocal>(expr.span, class_type_of(cls), 0, "this");
@@ -2783,7 +3076,8 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
     }
     const auto class_it = class_index_.find(receiver_type.class_name);
     const int class_index = class_it != class_index_.end() ? class_it->second : -1;
-    const std::optional<ResolvedMethod> resolved = lookup_method(class_index, call.name);
+    const std::optional<ResolvedMethod> resolved =
+        lookup_effective_method(class_index, call.name);
     if (!resolved) {
         diagnostics_.error("T024", call.name_span,
                            "type '" + cls->name + "' has no method '" + call.name + "'");
@@ -3294,12 +3588,58 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
     auto args = std::vector<HirExprPtr>{};
     args.reserve(call.args.size());
 
+    // Inside an interface default method, unqualified calls dispatch to the
+    // interface's own/inherited methods via `this`.
+    if (current_interface_ >= 0) {
+        const InterfaceInfo& iface =
+            interfaces_[static_cast<std::size_t>(current_interface_)];
+        const auto found = iface.method_index.find(call.callee);
+        if (found != iface.method_index.end()) {
+            const MethodInfo& method =
+                iface.methods[static_cast<std::size_t>(found->second)];
+            std::vector<HirExprPtr> method_args;
+            method_args.reserve(call.args.size() + 1);
+            method_args.push_back(std::make_unique<HirLocal>(
+                call.callee_span, Type::interface_type(iface.name), 0, "this"));
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const Type expected =
+                    i < method.param_types.size() ? method.param_types[i] : Type::error();
+                method_args.push_back(check_expr(*call.args[i], expected));
+            }
+            const std::string qualified = iface.name + "." + method.name;
+            if (call.args.size() != method.param_types.size()) {
+                diagnostics_.error("T004", call.span,
+                                   "method '" + qualified + "' expects " +
+                                       plural_arguments(method.param_types.size()) + ", found " +
+                                       std::to_string(call.args.size()));
+            } else {
+                for (std::size_t i = 0; i < call.args.size(); ++i) {
+                    const Type& expected = method.param_types[i];
+                    const Type& actual = method_args[i + 1]->type;
+                    if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                        !actual.is_error() && !is_assignable(actual, expected)) {
+                        diagnostics_.error("T001", method_args[i + 1]->span,
+                                           "argument " + std::to_string(i + 1) + " to '" +
+                                               qualified + "' expects " + expected.name() +
+                                               ", found " + actual.name());
+                    }
+                }
+            }
+            auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.callee);
+            hir_call->is_builtin = false;
+            hir_call->virtual_dispatch = true;
+            hir_call->function_index = -1;
+            hir_call->args = std::move(method_args);
+            return hir_call;
+        }
+    }
+
     // Inside a method, an unqualified call prefers a method of the current
     // class over a top-level function (the receiver is implicit `this`).
     if (current_class_ >= 0 && !current_is_initializer_) {
         const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
         if (const std::optional<ResolvedMethod> resolved_method =
-                lookup_method(current_class_, call.callee)) {
+                lookup_effective_method(current_class_, call.callee)) {
             const MethodInfo& method = *resolved_method->info;
             if (method.is_private && !can_access_private(resolved_method->owner_class)) {
                 const ClassInfo& owner =

@@ -121,7 +121,7 @@ TEST_CASE(sema_class_member_errors) {
     CHECK_EQ(count_code(bag, "T023"), 3U);
     CHECK_EQ(count_code(bag, "T024"), 1U);
     CHECK(any_message_contains(bag, "field 'later' is used before it is initialized"));
-    CHECK(any_message_contains(bag, "'this' is only valid inside a class method"));
+    CHECK(any_message_contains(bag, "'this' is only valid inside a method"));
     CHECK(any_message_contains(bag, "'this' cannot be used in a field initializer"));
     CHECK(any_message_contains(bag, "field 'bad_type' initializer type mismatch: expected String, found Int"));
     CHECK(any_message_contains(bag, "cannot assign to immutable field 'value'"));

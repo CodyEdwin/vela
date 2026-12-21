@@ -69,7 +69,7 @@ TEST_CASE(packaging_compile_project_package_tree_and_siblings) {
     TempProject project;
     project.write("src/com/example/util/Math.vela",
                   "package com.example.util;\n"
-                  "Int add(Int a, Int b) {\n"
+                  "public Int add(Int a, Int b) {\n"
                   "    return a + b;\n"
                   "}\n");
     project.write("src/com/example/app/Extra.vela",
@@ -213,10 +213,10 @@ TEST_CASE(packaging_vpk_classpath_source_library_round_trip) {
     const fs::path library_source = project.write(
         "libsrc/com/example/lib/Widget.vela",
         "package com.example.lib;\n"
-        "class Widget(private Int id) {\n"
+        "public class Widget(private Int id) {\n"
         "    Int getId() { return id; }\n"
         "}\n"
-        "Int doubleIt(Int value) {\n"
+        "public Int doubleIt(Int value) {\n"
         "    return value * 2;\n"
         "}\n");
 

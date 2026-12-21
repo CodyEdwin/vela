@@ -374,6 +374,9 @@ struct HirClassInfo {
     std::vector<int> interface_ids; // all interfaces implemented transitively (ids into interfaces_)
     // Own methods: (name, function index). Used to build virtual dispatch tables.
     std::vector<std::pair<std::string, int>> methods;
+    // Interface default implementations inherited by this class when no class
+    // method in its inheritance chain provides the method.
+    std::vector<std::pair<std::string, int>> default_methods;
 };
 
 struct HirEnumInfo {

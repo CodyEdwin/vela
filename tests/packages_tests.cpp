@@ -164,14 +164,14 @@ TEST_CASE(sema_import_resolution_errors) {
         const DiagnosticBag bag = analyze_units({
             {"pa.vela",
              "package p.a;\n"
-             "class Thing { }\n"
-             "class Tool { }\n"
-             "Int value() { return 1; }\n"},
+             "public class Thing { }\n"
+             "public class Tool { }\n"
+             "public Int value() { return 1; }\n"},
             {"pb.vela",
              "package p.b;\n"
-             "class Thing { }\n"
-             "class Tool { }\n"
-             "Int value() { return 2; }\n"},
+             "public class Thing { }\n"
+             "public class Tool { }\n"
+             "public Int value() { return 2; }\n"},
             {"main.vela",
              "package p.main;\n"
              "import p.a.Thing;\n"
@@ -190,7 +190,7 @@ TEST_CASE(sema_import_resolution_errors) {
     }
     {
         const DiagnosticBag bag = analyze_units({
-            {"pa.vela", "package p.a;\nclass Thing { }\n"},
+            {"pa.vela", "package p.a;\npublic class Thing { }\n"},
             {"own.vela",
              "package p.own;\n"
              "import p.a.Thing;\n"
@@ -204,7 +204,7 @@ TEST_CASE(sema_import_resolution_errors) {
     }
     {
         const DiagnosticBag bag = analyze_units({
-            {"pa.vela", "package p.a;\nclass Thing { }\n"},
+            {"pa.vela", "package p.a;\npublic class Thing { }\n"},
             {"main.vela",
              "package p.main;\n"
              "import missing.pkg.Nope;\n"
@@ -237,8 +237,8 @@ TEST_CASE(sema_import_resolution_errors) {
 TEST_CASE(sema_import_precedence_and_cross_package_names) {
     {
         const DiagnosticBag bag = analyze_units({
-            {"pa.vela", "package p.a;\nclass Tool { Int id() { return 1; } }\n"},
-            {"pb.vela", "package p.b;\nclass Tool { Int id() { return 2; } }\n"},
+            {"pa.vela", "package p.a;\npublic class Tool { Int id() { return 1; } }\n"},
+            {"pb.vela", "package p.b;\npublic class Tool { Int id() { return 2; } }\n"},
             {"main.vela",
              "package p.main;\n"
              "import p.b.Tool;\n"
@@ -254,8 +254,8 @@ TEST_CASE(sema_import_precedence_and_cross_package_names) {
     {
         // Same simple names in different packages are distinct declarations.
         const DiagnosticBag bag = analyze_units({
-            {"pa.vela", "package p.a;\nclass Thing { }\n"},
-            {"pb.vela", "package p.b;\nclass Thing { }\n"},
+            {"pa.vela", "package p.a;\npublic class Thing { }\n"},
+            {"pb.vela", "package p.b;\npublic class Thing { }\n"},
             {"main.vela",
              "package p.main;\n"
              "import p.a.Thing;\n"
@@ -279,8 +279,8 @@ TEST_CASE(sema_import_precedence_and_cross_package_names) {
     {
         // Wildcard imports are only ambiguous when the name is actually used.
         const DiagnosticBag bag = analyze_units({
-            {"pa.vela", "package p.a;\nclass OnlyA { }\n"},
-            {"pb.vela", "package p.b;\nclass OnlyB { }\n"},
+            {"pa.vela", "package p.a;\npublic class OnlyA { }\n"},
+            {"pb.vela", "package p.b;\npublic class OnlyB { }\n"},
             {"main.vela",
              "package p.main;\n"
              "import p.a.*;\n"
@@ -298,10 +298,10 @@ TEST_CASE(sema_fully_qualified_extends_and_implements) {
     const DiagnosticBag bag = analyze_units({
         {"base.vela",
          "package p.base;\n"
-         "interface Greeter {\n"
+         "public interface Greeter {\n"
          "    String greet();\n"
          "}\n"
-         "class Base {\n"
+         "public class Base {\n"
          "    String greet() { return \"base\"; }\n"
          "}\n"},
         {"main.vela",
@@ -322,12 +322,12 @@ TEST_CASE(sema_sealed_types_across_packages) {
         const RunResult result = run_units({
             {"base.vela",
              "package p.base;\n"
-             "sealed interface Shape permits p.impl.Circle {\n"
+             "public sealed interface Shape permits p.impl.Circle {\n"
              "}\n"},
             {"impl.vela",
              "package p.impl;\n"
              "import p.base.Shape;\n"
-             "class Circle(final Int radius) implements Shape {\n"
+             "public class Circle(final Int radius) implements Shape {\n"
              "}\n"},
             {"main.vela",
              "package p.main;\n"
@@ -350,7 +350,7 @@ TEST_CASE(sema_sealed_types_across_packages) {
         const DiagnosticBag bag = analyze_units({
             {"base.vela",
              "package p.base;\n"
-             "sealed class Base {\n"
+             "public sealed class Base {\n"
              "}\n"},
             {"sub.vela",
              "package p.sub;\n"
@@ -372,22 +372,22 @@ TEST_CASE(vm_packages_imports_inheritance_and_entry_selection) {
     const RunResult result = run_units({
         {"util.vela",
          "package com.example.util;\n"
-         "enum Level {\n"
+         "public enum Level {\n"
          "    Low,\n"
          "    High,\n"
          "}\n"
-         "record Pair(Int a, Int b);\n"
-         "interface Greeter {\n"
+         "public record Pair(Int a, Int b);\n"
+         "public interface Greeter {\n"
          "    String greet();\n"
          "}\n"
-         "class Base(final String label) implements Greeter {\n"
+         "public class Base(final String label) implements Greeter {\n"
          "    String greet() { return \"base:{label}\"; }\n"
          "}\n"
-         "class Counter(private Int value) {\n"
+         "public class Counter(private Int value) {\n"
          "    Void bump() { value = value + 1; }\n"
          "    Int get() { return value; }\n"
          "}\n"
-         "Int add(Int a, Int b) {\n"
+         "public Int add(Int a, Int b) {\n"
          "    return a + b;\n"
          "}\n"
          "Void main() {\n"
@@ -446,11 +446,11 @@ TEST_CASE(vm_default_package_imports_packaged_library) {
     const RunResult result = run_units({
         {"lib.vela",
          "package a.b.lib;\n"
-         "class Box(private Int value) {\n"
+         "public class Box(private Int value) {\n"
          "    Int get() { return value; }\n"
          "}\n"
-         "enum Color { Red, Blue }\n"
-         "Int twice(Int n) { return n * 2; }\n"},
+         "public enum Color { Red, Blue }\n"
+         "public Int twice(Int n) { return n * 2; }\n"},
         {"main.vela",
          "import a.b.lib.Box;\n"
          "import a.b.lib.twice;\n"

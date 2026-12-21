@@ -140,7 +140,7 @@ if any `P` error occurred.
 | `T019` | `for` iterable is not a `List` | `for-in expects a List, found Int` |
 | `T001` | `for-in` loop variable cannot hold the list element type | `for-in loop variable of type Int cannot hold list element type String` |
 | `T020` | `break` or `continue` outside a loop | `'break' can only be used inside a loop` |
-| `T021` | Invalid use of `this` (outside a method, in a field initializer, or in a parent constructor call) | `'this' is only valid inside a class method` / `'this' cannot be used in a field initializer` / `'this' cannot be used in a parent constructor call` |
+| `T021` | Invalid use of `this` (outside a method, in a field initializer, or in a parent constructor call) | `'this' is only valid inside a method` / `'this' cannot be used in a field initializer` / `'this' cannot be used in a parent constructor call` |
 | `T022` | A field is read in an initializer before it has been initialized | `field 'later' is used before it is initialized` |
 | `T023` | Unknown field, unknown enum constant, or member access on a non-class value | `type 'Point' has no field 'z'` / `enum 'Color' has no value 'Purple'` / `cannot access field 'x' on type Int` |
 | `T024` | Unknown method or method call on a non-class value | `type 'Point' has no method 'foo'` / `cannot call method 'foo' on type Int` |
@@ -157,6 +157,7 @@ if any `P` error occurred.
 | `T036` | `?` applied to a type that cannot be nullable | `type 'Int?' is invalid: only String, List, class, interface, enum, and record types can be nullable` |
 | `T037` | Nullable value used without a null check, or invalid non-null assertion | `cannot access field 'name' on nullable type User?; check for null or use '!'` / `cannot index a nullable value of type List<Int>?; check for null or use '!'` / `cannot apply '!' to null` |
 | `T038` | Invalid sealed type declaration, unpermitted subtype, or direct instantiation of a sealed class | `unknown permitted type 'Nope' in sealed class 'S'` / `class 'B' extends sealed class 'S' but is not permitted; add it to 'permits'` / `sealed class 'Expr' cannot be instantiated directly` |
+| `T039` | Conflicting/ambiguous interface default methods or default/abstract declarations in an interface or class | `interface 'K' inherits conflicting default methods for 'd' from 'I' and 'J'; override 'd' in 'K'` / `class 'C' inherits abstract and default declarations for 'd'` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are
@@ -170,6 +171,7 @@ deterministic.
 | `M002` | Conflicting imports, import/package conflict, or ambiguous wildcard reference | `import of 'Thing' from 'p.b' conflicts with import from 'p.a'` / `imported declaration 'Thing' conflicts with declaration in package 'p.own'` / `reference to 'Tool' is ambiguous between packages 'p.a' and 'p.b'` |
 | `M003` | Source file package declaration does not match its package directory | `package declaration 'wrong.pkg' does not match package directory 'com.example.util' for file '...'` |
 | `M004` | A `.vpk` classpath archive could not be read or validated | `cannot read archive 'broken.vpk': missing ZIP end-of-central-directory record` |
+| `M005` | Reference or import of a package-private top-level declaration from another package | `declaration 'Hidden' in package 'p.lib' is not public and cannot be imported` / `declaration 'Hidden' in package 'p.lib' is not public` |
 
 ## Runtime diagnostics (`R`)
 

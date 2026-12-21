@@ -18,6 +18,7 @@ enum class TypeSymbolKind { Class, Interface, Enum, Record };
 struct Symbol {
     SymbolKind kind = SymbolKind::Function;
     std::string qualified;
+    bool is_public = false;
 };
 
 struct PackageSymbols {
@@ -87,6 +88,7 @@ private:
     struct RewriteContext {
         std::size_t unit = 0;
         std::string current_class;
+        std::string current_interface;
         bool in_initializer = false;
         std::vector<std::unordered_set<std::string>> scopes;
     };
@@ -98,7 +100,7 @@ private:
             PackageSymbols& table = packages_[pkg];
 
             const auto register_type = [&](const std::string& simple, Span name_span,
-                                           const char* what) -> std::string {
+                                           const char* what, bool is_public) -> std::string {
                 const std::string qualified = qualify(pkg, simple);
                 if (!pkg.empty() &&
                     (is_builtin_type_name(simple) || is_builtin_function(simple))) {
@@ -107,29 +109,29 @@ private:
                                            "' conflicts with a built-in name");
                 }
                 if (table.symbols.find(simple) == table.symbols.end()) {
-                    table.symbols.emplace(simple, Symbol{SymbolKind::Type, qualified});
+                    table.symbols.emplace(simple, Symbol{SymbolKind::Type, qualified, is_public});
                 }
                 return qualified;
             };
 
             for (EnumDecl& decl : program.enums) {
                 const std::string simple = decl.name;
-                decl.name = register_type(simple, decl.name_span, "enum");
+                decl.name = register_type(simple, decl.name_span, "enum", decl.is_public);
                 type_kinds_[decl.name] = TypeSymbolKind::Enum;
             }
             for (InterfaceDecl& decl : program.interfaces) {
                 const std::string simple = decl.name;
-                decl.name = register_type(simple, decl.name_span, "interface");
+                decl.name = register_type(simple, decl.name_span, "interface", decl.is_public);
                 type_kinds_[decl.name] = TypeSymbolKind::Interface;
             }
             for (ClassDecl& decl : program.classes) {
                 const std::string simple = decl.name;
-                decl.name = register_type(simple, decl.name_span, "class");
+                decl.name = register_type(simple, decl.name_span, "class", decl.is_public);
                 type_kinds_[decl.name] = TypeSymbolKind::Class;
             }
             for (RecordDecl& decl : program.records) {
                 const std::string simple = decl.name;
-                decl.name = register_type(simple, decl.name_span, "record");
+                decl.name = register_type(simple, decl.name_span, "record", decl.is_public);
                 type_kinds_[decl.name] = TypeSymbolKind::Record;
             }
             for (FunctionDecl& decl : program.functions) {
@@ -140,8 +142,8 @@ private:
                                            "' is reserved for a builtin");
                 }
                 if (table.symbols.find(simple) == table.symbols.end()) {
-                    table.symbols.emplace(simple,
-                                          Symbol{SymbolKind::Function, qualify(pkg, simple)});
+                    table.symbols.emplace(
+                        simple, Symbol{SymbolKind::Function, qualify(pkg, simple), decl.is_public});
                 }
                 decl.name = qualify(pkg, simple);
             }
@@ -194,6 +196,12 @@ private:
                     continue;
                 }
                 const Symbol& symbol = symbol_found->second;
+                if (!symbol.is_public && scope.package != package) {
+                    diagnostics_.error("M005", import.span,
+                                       "declaration '" + member + "' in package '" + package +
+                                           "' is not public and cannot be imported");
+                    continue;
+                }
                 const auto existing = scope.single_imports.find(member);
                 if (existing != scope.single_imports.end() &&
                     existing->second.qualified != symbol.qualified) {
@@ -234,6 +242,13 @@ private:
                 const auto symbol_found = package_found->second.symbols.find(member);
                 if (symbol_found != package_found->second.symbols.end() &&
                     symbol_found->second.qualified == name) {
+                    if (!symbol_found->second.is_public && unit < scopes_.size() &&
+                        scopes_[unit].package != package) {
+                        diagnostics_.error("M005", span,
+                                           "declaration '" + member + "' in package '" + package +
+                                               "' is not public");
+                        return std::nullopt;
+                    }
                     return symbol_found->second;
                 }
             }
@@ -255,6 +270,8 @@ private:
 
         std::optional<Symbol> match;
         std::string match_package;
+        std::optional<Symbol> private_match;
+        std::string private_package;
         for (const std::string& package : scope.wildcard_packages) {
             const auto package_found = packages_.find(package);
             if (package_found == packages_.end()) {
@@ -262,6 +279,13 @@ private:
             }
             const auto found = package_found->second.symbols.find(name);
             if (found == package_found->second.symbols.end()) {
+                continue;
+            }
+            if (!found->second.is_public && scope.package != package) {
+                if (!private_match) {
+                    private_match = found->second;
+                    private_package = package;
+                }
                 continue;
             }
             if (match && match->qualified != found->second.qualified) {
@@ -274,6 +298,12 @@ private:
                 match = found->second;
                 match_package = package;
             }
+        }
+        if (!match && private_match) {
+            diagnostics_.error("M005", span,
+                               "declaration '" + name + "' in package '" + private_package +
+                                   "' is not public");
+            return std::nullopt;
         }
         return match;
     }
@@ -307,12 +337,14 @@ private:
                 }
             }
             for (InterfaceDecl& decl : program.interfaces) {
+                interface_meta_[decl.name] = &decl;
                 for (InterfaceRef& parent : decl.parents) {
                     const std::optional<Symbol> symbol =
                         resolve_symbol(i, parent.name, parent.span);
                     if (symbol && symbol->kind == SymbolKind::Type) {
                         parent.name = symbol->qualified;
                     }
+                    interface_parents_[decl.name].push_back(parent.name);
                 }
                 for (InterfaceRef& permit : decl.permits) {
                     const std::optional<Symbol> symbol =
@@ -326,11 +358,42 @@ private:
     }
 
     void build_type_metadata() {
+        for (const auto& entry : interface_meta_) {
+            compute_interface_methods(entry.first);
+        }
         for (std::size_t i = 0; i < units_.size(); ++i) {
             for (ClassDecl& decl : units_[i].program.classes) {
                 compute_class_info(decl.name);
             }
         }
+    }
+
+    void compute_interface_methods(const std::string& name) {
+        if (interface_info_state_.find(name) != interface_info_state_.end()) {
+            return;
+        }
+        const auto found = interface_meta_.find(name);
+        if (found == interface_meta_.end()) {
+            return;
+        }
+        interface_info_state_[name] = 1;
+        std::unordered_set<std::string>& methods = interface_methods_[name];
+        for (const InterfaceMethodDecl& method : found->second->methods) {
+            methods.insert(method.name);
+        }
+        const auto parents = interface_parents_.find(name);
+        if (parents != interface_parents_.end()) {
+            for (const std::string& parent : parents->second) {
+                if (parent != name && interface_meta_.find(parent) != interface_meta_.end()) {
+                    compute_interface_methods(parent);
+                    const auto parent_methods = interface_methods_.find(parent);
+                    if (parent_methods != interface_methods_.end()) {
+                        methods.insert(parent_methods->second.begin(), parent_methods->second.end());
+                    }
+                }
+            }
+        }
+        interface_info_state_[name] = 2;
     }
 
     void compute_class_info(const std::string& name) {
@@ -366,6 +429,12 @@ private:
             const auto parent_fields = class_fields_.find(parent->second);
             if (parent_fields != class_fields_.end()) {
                 fields.insert(parent_fields->second.begin(), parent_fields->second.end());
+            }
+        }
+        for (const InterfaceRef& implemented : decl.interfaces) {
+            const auto iface_methods = interface_methods_.find(implemented.name);
+            if (iface_methods != interface_methods_.end()) {
+                methods.insert(iface_methods->second.begin(), iface_methods->second.end());
             }
         }
         class_info_state_[name] = 2;
@@ -516,6 +585,12 @@ private:
                         methods->second.find(call.callee) != methods->second.end()) {
                         keep_method = true;
                     }
+                } else if (!ctx.current_interface.empty()) {
+                    const auto methods = interface_methods_.find(ctx.current_interface);
+                    if (methods != interface_methods_.end() &&
+                        methods->second.find(call.callee) != methods->second.end()) {
+                        keep_method = true;
+                    }
                 }
                 if (!keep_method && !is_builtin_function(call.callee)) {
                     const std::optional<Symbol> symbol =
@@ -659,6 +734,16 @@ private:
                     for (Param& param : method.params) {
                         rewrite_type_ref(i, param.type);
                     }
+                    if (method.body) {
+                        RewriteContext ctx;
+                        ctx.unit = i;
+                        ctx.current_interface = decl.name;
+                        ctx.scopes.emplace_back();
+                        for (const Param& param : method.params) {
+                            ctx.scopes.back().insert(param.name);
+                        }
+                        rewrite_block(ctx, *method.body);
+                    }
                 }
             }
             for (RecordDecl& decl : program.records) {
@@ -701,6 +786,10 @@ private:
     std::vector<UnitScope> scopes_;
 
     std::unordered_map<std::string, ClassDecl*> class_meta_;
+    std::unordered_map<std::string, InterfaceDecl*> interface_meta_;
+    std::unordered_map<std::string, std::vector<std::string>> interface_parents_;
+    std::unordered_map<std::string, std::unordered_set<std::string>> interface_methods_;
+    std::unordered_map<std::string, int> interface_info_state_;
     std::unordered_map<std::string, std::string> class_parents_;
     std::unordered_map<std::string, int> class_info_state_;
     std::unordered_map<std::string, std::unordered_set<std::string>> class_methods_;

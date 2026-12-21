@@ -101,6 +101,13 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
                 klass.method_table[static_cast<std::size_t>(found->second)] = method.second;
             }
         }
+        for (const auto& method : info.default_methods) {
+            const auto found = selectors_.find(method.first);
+            if (found != selectors_.end() && method.second >= 0 &&
+                klass.method_table[static_cast<std::size_t>(found->second)] == -1) {
+                klass.method_table[static_cast<std::size_t>(found->second)] = method.second;
+            }
+        }
         bytecode.classes.push_back(std::move(klass));
     }
     bytecode.functions.reserve(program.functions.size());

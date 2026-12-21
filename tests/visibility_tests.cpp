@@ -56,7 +56,7 @@ TEST_CASE(parser_visibility_modifiers) {
     CHECK(parsed.program.classes[0].methods[1].is_private);
 }
 
-TEST_CASE(parser_top_level_visibility_rejected) {
+TEST_CASE(parser_top_level_visibility_rules) {
     const Parsed parsed = parse_source(
         "public Void helper() {\n"
         "}\n"
@@ -64,16 +64,17 @@ TEST_CASE(parser_top_level_visibility_rejected) {
         "}\n"
         "Void main() {\n"
         "}\n");
-    CHECK_EQ(parsed.diagnostics.error_count(), 2U);
-    CHECK_EQ(count_code(parsed.diagnostics, "P001"), 2U);
+    CHECK_EQ(parsed.diagnostics.error_count(), 1U);
+    CHECK_EQ(count_code(parsed.diagnostics, "P001"), 1U);
     CHECK(any_message_contains(parsed.diagnostics,
-                               "'public' visibility is only allowed on class or interface members"));
-    CHECK(any_message_contains(parsed.diagnostics,
-                               "'private' visibility is only allowed on class or interface members"));
+                               "'private' is not allowed on top-level declarations"));
     CHECK_EQ(parsed.program.functions.size(), 3U);
     CHECK_EQ(parsed.program.functions[0].name, std::string("helper"));
+    CHECK(parsed.program.functions[0].is_public);
     CHECK_EQ(parsed.program.functions[1].name, std::string("other"));
+    CHECK(!parsed.program.functions[1].is_public);
     CHECK_EQ(parsed.program.functions[2].name, std::string("main"));
+    CHECK(!parsed.program.functions[2].is_public);
 }
 
 TEST_CASE(parser_duplicate_visibility_modifier) {

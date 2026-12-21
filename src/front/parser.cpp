@@ -256,7 +256,30 @@ Program Parser::parse_program() {
         if (match(TokenKind::Semicolon)) {
             continue; // tolerate empty declarations
         }
-        if (at(TokenKind::KwPackage)) {
+        bool is_public = false;
+        if (match(TokenKind::KwPublic)) {
+            is_public = true;
+        } else if (at(TokenKind::KwPrivate)) {
+            error_at(peek(), "P001",
+                     "'private' is not allowed on top-level declarations; top-level declarations "
+                     "are package-private by default (use 'public' to export)");
+            advance();
+            synchronize_top_level();
+            continue;
+        }
+        if (is_public &&
+            !(at(TokenKind::KwClass) || at(TokenKind::KwInterface) || at(TokenKind::KwEnum) ||
+              at(TokenKind::KwRecord) ||
+              (at(TokenKind::KwSealed) &&
+               (peek(1).kind == TokenKind::KwClass || peek(1).kind == TokenKind::KwInterface)) ||
+              at(TokenKind::Identifier))) {
+            error_at(peek(), "P001",
+                     "expected a top-level declaration after 'public', found " +
+                         describe_token(peek()));
+            synchronize_top_level();
+            continue;
+        }
+        if (!is_public && at(TokenKind::KwPackage)) {
             error_at(peek(), "P001",
                      "package declaration must be the first declaration in the file");
             advance();
@@ -270,6 +293,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<ClassDecl> klass = parse_class();
             if (klass) {
+                klass->is_public = is_public;
                 program.classes.push_back(std::move(*klass));
             } else {
                 if (pos_ == before) {
@@ -281,6 +305,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<InterfaceDecl> iface = parse_interface();
             if (iface) {
+                iface->is_public = is_public;
                 program.interfaces.push_back(std::move(*iface));
             } else {
                 if (pos_ == before) {
@@ -296,6 +321,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<ClassDecl> klass = parse_class();
             if (klass) {
+                klass->is_public = is_public;
                 program.classes.push_back(std::move(*klass));
             } else {
                 if (pos_ == before) {
@@ -307,6 +333,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<InterfaceDecl> iface = parse_interface();
             if (iface) {
+                iface->is_public = is_public;
                 program.interfaces.push_back(std::move(*iface));
             } else {
                 if (pos_ == before) {
@@ -318,6 +345,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<EnumDecl> enum_decl = parse_enum();
             if (enum_decl) {
+                enum_decl->is_public = is_public;
                 program.enums.push_back(std::move(*enum_decl));
             } else {
                 if (pos_ == before) {
@@ -329,6 +357,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<RecordDecl> record_decl = parse_record();
             if (record_decl) {
+                record_decl->is_public = is_public;
                 program.records.push_back(std::move(*record_decl));
             } else {
                 if (pos_ == before) {
@@ -336,12 +365,6 @@ Program Parser::parse_program() {
                 }
                 synchronize_top_level();
             }
-        } else if (at(TokenKind::KwPublic) || at(TokenKind::KwPrivate)) {
-            const std::string word = reserved_word(peek().kind);
-            error_at(peek(), "P001",
-                     "'" + word + "' visibility is only allowed on class or interface members");
-            advance();
-            synchronize_top_level();
         } else if (is_future_reserved(peek().kind)) {
             const std::string word = reserved_word(peek().kind);
             error_at(peek(), "P007",
@@ -352,6 +375,7 @@ Program Parser::parse_program() {
             const std::size_t before = pos_;
             std::optional<FunctionDecl> function = parse_function();
             if (function) {
+                function->is_public = is_public;
                 program.functions.push_back(std::move(*function));
             } else {
                 if (pos_ == before) {
@@ -849,16 +873,18 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
                 synchronize_statement();
                 continue;
             }
+            Span end_span;
             if (at(TokenKind::LBrace)) {
-                error_at(peek(), "P001",
-                         "interface methods cannot have a body; end the signature with ';'");
-                std::unique_ptr<BlockStmt> ignored = parse_block();
-                (void)ignored;
-                match(TokenKind::Semicolon);
+                method.body = parse_block();
+                if (!method.body) {
+                    synchronize_statement();
+                    continue;
+                }
+                end_span = method.body->span;
             } else {
                 expect_semicolon();
+                end_span = tokens_[pos_ > 0 ? pos_ - 1 : 0].span;
             }
-            const Span end_span = tokens_[pos_ > 0 ? pos_ - 1 : 0].span;
             method.span = merge_spans(method_start, end_span);
             decl.methods.push_back(std::move(method));
             continue;

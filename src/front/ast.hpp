@@ -328,6 +328,7 @@ struct FunctionDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_public = false;  // top-level public export; package-private by default
     bool is_private = false; // member visibility; methods are public by default
     std::vector<Param> params;
     std::optional<TypeRef> return_type; // absent means Void
@@ -362,6 +363,7 @@ struct ClassDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_public = false;
     bool is_sealed = false;
     std::vector<InterfaceRef> permits;
     std::vector<ClassCtorParam> ctor_params;
@@ -381,12 +383,14 @@ struct InterfaceMethodDecl {
     bool is_private = false; // rejected by sema; interface methods are public
     std::vector<Param> params;
     std::optional<TypeRef> return_type;
+    std::unique_ptr<BlockStmt> body; // present for default methods
 };
 
 struct InterfaceDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_public = false;
     bool is_sealed = false;
     std::vector<InterfaceRef> parents;
     std::vector<InterfaceRef> permits;
@@ -403,6 +407,7 @@ struct EnumDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_public = false;
     std::vector<EnumValueDecl> values;
 };
 
@@ -417,6 +422,7 @@ struct RecordDecl {
     std::string name;
     Span name_span;
     Span span;
+    bool is_public = false;
     std::vector<RecordComponent> components;
 };
 

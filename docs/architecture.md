@@ -215,8 +215,17 @@ vertical slice small and correct, and defers these without changing the pipeline
   classes carry transitive interface ids (`interface_ids`, `interface_count`,
   encoded in `VELC` v2); class/interface type patterns lower to `IsInstance`
   opcodes (class id or interface id) that walk the runtime class chain, and
-  binding/type patterns store into per-arm local slots. M5/M6 may tune the GC
-  (generational/compaction) if benchmarks justify it.
+  binding/type patterns store into per-arm local slots. Interface default
+  methods are compiled as ordinary functions with the receiver in slot 0;
+  `finalize_interfaces` flattens most-specific defaults, classes resolve
+  `effective_defaults` (class methods always win), and BytecodeCompiler seeds
+  class method tables with inherited default function indices so `CallVirtual`
+  dispatches without new opcodes. Private methods are omitted from virtual
+  selector tables because their calls bind directly. The package resolver also
+  tracks top-level `public` flags per symbol: same-package lookups see every
+  declaration, while cross-package imports, wildcard searches, and qualified
+  type references only resolve `public` symbols (otherwise `M005`). M5/M6 may
+  tune the GC (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

@@ -1,9 +1,12 @@
-(* Vela grammar — Draft 0.11 (M3/M4 in progress)
+(* Vela grammar — Draft 0.13 (M3/M4 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
-program          = [ package_decl ] { import_decl }
-                   { NEWLINE | ";" | function_decl | class_decl | interface_decl | enum_decl | record_decl } EOF ;
+program          = [ package_decl ] { import_decl } { NEWLINE | ";" | top_decl } EOF ;
+
+(* Top-level declarations are package-private by default; "public" exports them. *)
+top_decl         = [ "public" ]
+                   ( function_decl | class_decl | interface_decl | enum_decl | record_decl ) ;
 
 package_decl     = "package" qualified_name ";" ;
 import_decl      = "import" qualified_name [ "." "*" ] ";" ;
@@ -30,7 +33,8 @@ interface_decl   = [ "sealed" ] "interface" IDENT
                    [ "extends" qualified_name { "," qualified_name } ]
                    [ "permits" qualified_name { "," qualified_name } ]
                    "{" { NEWLINE | ";" | interface_method } "}" ;
-interface_method = [ visibility ] type IDENT "(" [ param_list ] ")" ";" ;   (* private rejected by sema *)
+interface_method = [ visibility ] type IDENT "(" [ param_list ] ")"
+                   ( ";" | block ) ;   (* ';' abstract, block default; private rejected by sema *)
 
 enum_decl        = "enum" IDENT "{" { NEWLINE | enum_value ( "," | ";" ) } [ enum_value [ "," | ";" ] ] "}" ;
 enum_value       = IDENT ;

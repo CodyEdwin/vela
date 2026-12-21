@@ -25,6 +25,12 @@ class Main {
 - `import a.b.Name;` imports one top-level declaration (class, interface, enum,
   record, or function) from package `a.b`.
 - `import a.b.*;` imports every top-level declaration of `a.b`.
+- Top-level declarations are package-private by default; prefix them with
+  `public` (`public class Helper`, `public Int add(...)`) to export them to
+  other packages. Imports, fully qualified names, `extends`/`implements`,
+  `permits`, and type patterns from another package require `public`; otherwise
+  `M005`. Same-package access ignores top-level visibility. Top-level `private`
+  is `P001`; member `public`/`private` is separate.
 - Declarations in the same package are visible without imports, including across
   files in the same package directory.
 - The unnamed (default) package cannot be imported by packaged files. Package
@@ -144,7 +150,7 @@ inputs. The archive contains:
 
 ```
 Manifest-Version: 1.0
-Vela-Version: 0.11.0-dev
+Vela-Version: 0.13.0-dev
 Package-Name: com.example.app
 Package-Version: 1.2.3
 Main-Function: com.example.app.main
@@ -201,7 +207,8 @@ executes its embedded `program.velc` without recompiling.
   archives and compile-against-`.velc` linking are future work.
 - There is no remote dependency resolver or repository yet; `vela.toml` has no
   `[dependencies]` section in this version.
-- Top-level declarations do not yet have `public`/`private` visibility; every
-  top-level declaration is importable. Member visibility is implemented.
+- Top-level declarations support `public` vs package-private visibility; there
+  is no file-private top-level modifier. Member visibility is implemented
+  separately.
 - The reserved `module` keyword is still for a future named-module system;
   packages are the current unit of namespacing and packaging.
