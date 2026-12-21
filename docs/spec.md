@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.18 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.19 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -8,7 +8,7 @@ interfaces with multiple interface inheritance, enums, records, sealed types,
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
 propagation, function types (`Func<...>`) with block lambdas and closures,
-built-in test blocks, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+built-in test blocks, the foundational standard library, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -1319,7 +1319,56 @@ trace notes. Output written before the error is kept.
 There is no call-depth or memory limit yet; unbounded recursion can exhaust host
 memory. Sandbox limits arrive with the agent/sandbox milestone.
 
-## 10. Out of scope for this draft
+## 10. Standard library
+
+The standard library is written in Vela under `stdlib/std/` and is resolved
+automatically for `std.*` packages. The loader searches user classpath roots
+and archives first; if a `std.*` package is not found there, it loads the
+package from the standard-library root selected from `VELA_STDLIB` (env path),
+the build-time `VELA_STDLIB_DIR`, or `./stdlib`. A user classpath package with
+the same `std.*` name replaces the bundled package rather than being merged.
+Standard-library files are ordinary Vela packages (`public` declarations,
+normal imports/visibility) and are embedded as `sources/std/...` when a built
+`.vpk` uses them.
+
+Current modules (concrete types because user-defined generics are not
+implemented yet):
+
+- **`std.math`** — `abs(Int)`, `min(Int, Int)`, `max(Int, Int)`,
+  `clamp(Int value, Int low, Int high)` (normalizes reversed bounds),
+  `sign(Int)`, `gcd(Int, Int)`, `lcm(Int, Int)`, `pow(Int base, Int exponent)`
+  (negative exponents return `0`), `checkedDiv(Int, Int)` and
+  `checkedPow(Int, Int)` returning `Result<Int, String>` (`Err("division by
+  zero")`, `Err("negative exponent")`). Arithmetic follows wrapping `Int`
+  semantics, including `abs(INT_MIN) == INT_MIN`.
+- **`std.collections`** — `range(Int start, Int end)` half-open `List<Int>`,
+  `sumInts(List<Int>)`, `minInt(List<Int>)`/`maxInt(List<Int>)` returning
+  `Result<Int, String>` with `Err("empty list")`, `indexOfInt(List<Int>, Int)`
+  (`-1` when absent), `containsInt(List<Int>, Int)`, `reversedInts(List<Int>)`.
+- **`std.strings`** — `repeat(String, Int)` (count `<= 0` yields `""`),
+  `join(List<String>, String separator)`,
+  `surround(String text, String left, String right)`.
+- **`std.testing`** — assertion helpers for `test` blocks: `assertTrue(Bool)`,
+  `assertFalse(Bool)`, `assertEqualInt(Int expected, Int actual)`,
+  `assertEqualString(String expected, String actual)`,
+  `assertEqualBool(Bool expected, Bool actual)`. Failures panic (`R004`) with
+  messages such as `panic: assertEqualInt failed: expected 1, found 2`.
+
+Example:
+
+```
+import std.math.*;
+import std.collections.*;
+import std.strings.*;
+import std.testing.*;
+
+Void main() {
+    List<Int> values = range(1, 6);
+    println("{sumInts(values)} {gcd(48, 18)} {join(["a", "b"], "-")}");
+}
+```
+
+## 11. Out of scope for this draft
 
 Not implemented yet: user-defined generics, a named `module` system beyond
 packages, static members,
@@ -1329,7 +1378,7 @@ flow-narrowing, smart casts, exceptions, concurrency, reflection, test blocks,
 dependency resolution,
 formatter, and metaprogramming.
 
-## 11. Change control
+## 12. Change control
 
 - Diagnostic codes are stable identifiers; messages may improve, codes keep their
   meaning. New checks get new codes.

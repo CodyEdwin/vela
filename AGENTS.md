@@ -9,10 +9,10 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.18.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.19.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
-the README roadmap and spec §10. Do not
+the README roadmap and spec §11. Do not
 pretend unimplemented syntax works; reserved keywords must produce clear errors.
 
 ## Rules
@@ -92,7 +92,9 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
 - `tests/` — framework, helpers, and unit tests per subsystem.
 - `docs/` — spec, grammar, diagnostics, architecture, packaging, GUI/TUI roadmap.
 - `examples/` — runnable sample programs; `scripts/smoke.sh` exercises them.
-- `stdlib/` — reserved for M4 core modules (empty in M1).
+- `stdlib/` — standard library source modules under `stdlib/std/` (`std.math`,
+  `std.collections`, `std.strings`, `std.testing`); auto-resolved for `std.*`
+  packages via `VELA_STDLIB`/`VELA_STDLIB_DIR`/`./stdlib` fallback.
 
 ## Quick language reference
 
@@ -181,3 +183,4 @@ files can be used as classpath libraries. Diagnostics are documented in
 - **0.16.0-dev** — Built-in `Result<T, E>` (`Ok`/`Err`), `Ok`/`Err` match patterns, postfix `?` error propagation (`T041`), GC-traced result payloads, `MakeResult`/`ResultIsOk`/`ResultPayload` opcodes, VELC v4, `examples/result.vela`.
 - **0.17.0-dev** — `Func<..., R>` function types, block lambdas and value-snapshot closures (`capture_count`), captured `this`, named function values, `MakeClosure`/`CallValue` indirect calls (`T042`), GC-traced `ClosureObj`, VELC v5, `examples/closures.vela`.
 - **0.18.0-dev** — Built-in top-level test blocks `test "name" { ... }`, `vela test` runner (isolated VMs, `ok`/`FAIL`/summary, `--json`, `.vpk` support), test metadata in HIR/bytecode, VELC v6, `examples/test_blocks.vela`.
+- **0.19.0-dev** — Foundational standard library (`std.math`, `std.collections`, `std.strings`, `std.testing`), automatic `std.*` source resolution with classpath override, `examples/stdlib.vela`.

@@ -9,7 +9,7 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.18.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.19.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
@@ -22,8 +22,10 @@ no runtime dependencies beyond the C++ standard library. The compiler binary is
 > `Result<T, E>` with `Ok`/`Err` constructors, result patterns, and `?` error
 > propagation, `.vpk` packaging and classpath libraries, `List<T>`, `for` loops,
 > function types with block lambdas and closures, built-in `test "name" { ... }`
-> blocks with a `vela test` runner, string interpolation, and `panic`/`assert`.
-> Generics, the standard library, and the AI/agent tooling are next — see
+> blocks with a `vela test` runner, foundational standard library modules
+> (`std.math`, `std.collections`, `std.strings`, `std.testing`), string
+> interpolation, and `panic`/`assert`. Generics and the AI/agent tooling are
+> next — see
 > [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -166,6 +168,11 @@ Void main() {
   captured `this` fields/methods, named function values, `CallValue` calls with
   left-to-right callee-then-args evaluation, nullable `Func` narrowing/`!`, and
   Result `?` inside lambdas.
+- **Standard library:** importable `std.math`, `std.collections`, `std.strings`,
+  and `std.testing` modules resolved automatically from `stdlib/std/` (with
+  `VELA_STDLIB`/`VELA_STDLIB_DIR`/`./stdlib` discovery and classpath override),
+  including math helpers, concrete `List<Int>` utilities, string helpers, and
+  test assertion helpers.
 - **Tests:** top-level `test "name" { ... }` blocks compiled as hidden
   zero-parameter functions (using `assert`/`panic`), unique names (`T009`),
   checked by `vela check`/`vela run` and executed by `vela test file.vela` or
@@ -228,6 +235,7 @@ vela build --library lib.vela -o lib.vpk  # library package (no main required)
 vela run app.vpk                  # run packaged bytecode
 vela check app.vpk                # validate archive and bytecode
 vela test examples/test_blocks.vela  # compile and run top-level test blocks
+vela run examples/stdlib.vela       # use std.math/collections/strings/testing
 vela test --json app.vpk          # machine-readable test results from a .vpk
 vela list app.vpk                 # list archive entries
 vela check --json bad.vela        # machine-readable diagnostics (stdout)
@@ -251,8 +259,8 @@ More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
 `interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`,
-`pattern_guards`, `result`, `closures`, `test_blocks`, and the `package_demo`
-multi-file project. See
+`pattern_guards`, `result`, `closures`, `test_blocks`, `stdlib`, and the
+`package_demo` multi-file project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -362,6 +370,13 @@ error[R001]: division by zero
   `.vela` and `.vpk` inputs with fresh per-test VMs, captured failure output,
   `ok`/`FAIL` + summary output, `--json`, and no-main test-only compilation;
   VELC v6 test metadata encoding/validation.
+- **Standard library:** `std.math` (abs/min/max/clamp/sign/gcd/lcm/pow and
+  checkedDiv/checkedPow Result helpers), `std.collections` (range/sumInts/
+  minInt/maxInt/indexOfInt/containsInt/reversedInts), `std.strings`
+  (repeat/join/surround), and `std.testing` (assertTrue/assertFalse/
+  assertEqualInt/assertEqualString/assertEqualBool with descriptive panics),
+  resolved automatically from `stdlib/std/` as a fallback after user classpath
+  roots/archives; `.vpk` archives embed loaded stdlib sources.
 - **Sealed types and patterns:** `sealed class`/`sealed interface` with optional
   contextual `permits` lists, direct-subtype validation and same-package implicit
   permits (`T038`), non-instantiable sealed classes, class/interface/record type
@@ -395,8 +410,9 @@ error[R001]: division by zero
 
 User-defined generics, a named `module` system beyond packages, static
 members, secondary constructors, `super`, `Map` and other collections,
-field-level flow narrowing/smart casts, standard library modules, dependency
-resolution/repositories, formatter, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as `module` and `type` produce a clear
+field-level flow narrowing/smart casts, expanded standard library modules,
+dependency resolution/repositories, formatter, capability sandbox, LSP, and
+`vela mcp`. Reserved keywords such as `module` and `type` produce a clear
 "reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
@@ -431,8 +447,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   (done).
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
   compilation, classpath `.vpk` libraries, and closures/first-class functions
-  built-in test blocks (done); user-defined generics and standard library still
-  to come.
+  built-in test blocks and foundational standard library modules (done);
+  user-defined generics and additional library modules still to come.
 - **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
   `vela.toml` project manifest, `vela build`/`list`, and archive validation
   (done); dependency resolution, formatter, JSON AST/docs, and REPL still to
@@ -464,7 +480,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 
 ## Documentation
 
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.18)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.19)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

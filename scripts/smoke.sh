@@ -419,6 +419,39 @@ vpk_tests=$("$VELA" test "$TMP/test_blocks.vpk") || fail "vela test .vpk failed"
 [ "$vpk_tests" = "$tests_expected" ] || fail "unexpected vela test .vpk output"
 echo "ok: vela test handles no tests and .vpk archives"
 
+# ----------------------------------------------------------- standard library
+stdlib_expected=$(cat <<'EOF'
+5 3 7 10 0 -1 6 12 1024
+Ok(5)
+Err(division by zero)
+Ok(81)
+Err(negative exponent)
+[1, 2, 3, 4, 5] 15 Ok(1) Ok(5) 3 false [5, 4, 3, 2, 1]
+Err(empty list)
+Err(empty list)
+a, b, c
+ababab
+[x]
+assertions passed
+EOF
+)
+actual=$("$VELA" run "$ROOT/examples/stdlib.vela") || fail "run stdlib example failed"
+[ "$actual" = "$stdlib_expected" ] || fail "unexpected stdlib example output"
+stdlib_test_expected=$(cat <<'EOF'
+ok stdlib helpers
+1 test, 1 passed, 0 failed
+EOF
+)
+actual=$("$VELA" test "$ROOT/examples/stdlib.vela") || fail "vela test stdlib example failed"
+[ "$actual" = "$stdlib_test_expected" ] || fail "unexpected stdlib test output"
+"$VELA" build "$ROOT/examples/stdlib.vela" -o "$TMP/stdlib.vpk" > /dev/null \
+    || fail "stdlib example .vpk build failed"
+actual=$("$VELA" run "$TMP/stdlib.vpk") || fail "run stdlib .vpk failed"
+[ "$actual" = "$stdlib_expected" ] || fail "unexpected stdlib .vpk output"
+actual=$("$VELA" test "$TMP/stdlib.vpk") || fail "test stdlib .vpk failed"
+[ "$actual" = "$stdlib_test_expected" ] || fail "unexpected stdlib .vpk test output"
+echo "ok: standard library modules resolve, run, test, and package into .vpk"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -496,7 +529,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.18\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.19\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

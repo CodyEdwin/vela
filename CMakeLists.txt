@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.18.0 LANGUAGES CXX)
+project(vela VERSION 0.19.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -58,6 +58,8 @@ add_library(vela_middle STATIC
     src/middle/project.cpp
 )
 vela_configure_target(vela_middle)
+target_compile_definitions(vela_middle PRIVATE
+    VELA_STDLIB_DIR="${CMAKE_CURRENT_SOURCE_DIR}/stdlib")
 target_link_libraries(vela_middle PUBLIC vela_front vela_format)
 
 add_library(vela_vm STATIC
@@ -100,6 +102,7 @@ add_executable(vela_tests
     tests/result_tests.cpp
     tests/closure_tests.cpp
     tests/test_blocks_tests.cpp
+    tests/stdlib_tests.cpp
     tests/type_tests_tests.cpp
 )
 vela_configure_target(vela_tests)

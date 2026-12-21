@@ -155,6 +155,10 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
   followed by declared parameters; `MakeClosure` captures outer stack slots and
   `CallValue` calls the closure in place. `Func` types serialize parameter and
   return types in the function signature.
+- The standard library lives in `stdlib/std/` as ordinary Vela packages. The
+  project loader discovers its root from `VELA_STDLIB`, compile-time
+  `VELA_STDLIB_DIR`, or `./stdlib`, and only falls back to it for `std.*`
+  packages not found in user classpath roots/archives.
 - Top-level test blocks are checked as hidden `<test:name>` functions appended
   after ordinary functions and lambdas; `HirProgram::tests`/`BytecodeProgram::tests`
   carry `{name, function_index}` metadata. The `vela test` runner copies the

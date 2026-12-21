@@ -19,7 +19,7 @@ else
 SHADOW_FLAG := -Wshadow -Wno-shadow-field-in-constructor
 endif
 WARNINGS := -Wall -Wextra -Wpedantic -Wconversion $(SHADOW_FLAG) -Werror -fno-rtti
-CPPFLAGS += -Isrc -MMD -MP
+CPPFLAGS += -Isrc -MMD -MP -DVELA_STDLIB_DIR=\"$(CURDIR)/stdlib\"
 LDFLAGS ?=
 
 ifeq ($(SAN),1)

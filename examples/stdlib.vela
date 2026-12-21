@@ -1,0 +1,37 @@
+import std.math.*;
+import std.collections.*;
+import std.strings.*;
+import std.testing.*;
+
+Void main() {
+    println("{abs(-5)} {min(3, 7)} {max(3, 7)} {clamp(12, 0, 10)} {clamp(-1, 10, 0)} {sign(-9)} {gcd(48, 18)} {lcm(4, 6)} {pow(2, 10)}");
+
+    println(checkedDiv(10, 2));
+    println(checkedDiv(1, 0));
+    println(checkedPow(3, 4));
+    println(checkedPow(3, -1));
+
+    List<Int> nums = range(1, 6);
+    println("{nums} {sumInts(nums)} {minInt(nums)} {maxInt(nums)} {indexOfInt(nums, 4)} {containsInt(nums, 9)} {reversedInts(nums)}");
+    List<Int> empty = [];
+    println(minInt(empty));
+    println(maxInt(empty));
+
+    List<String> words = ["a", "b", "c"];
+    println(join(words, ", "));
+    println(repeat("ab", 3));
+    println(surround("x", "[", "]"));
+
+    assertTrue(true);
+    assertFalse(false);
+    assertEqualInt(4, 2 + 2);
+    assertEqualString("hi", "hi");
+    assertEqualBool(true, true);
+    println("assertions passed");
+}
+
+test "stdlib helpers" {
+    assertEqualInt(gcd(12, 18), 6);
+    assertEqualString(join(["x", "y"], "-"), "x-y");
+    assertEqualInt(sumInts(range(1, 5)), 10);
+}

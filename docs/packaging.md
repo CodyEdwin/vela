@@ -82,6 +82,14 @@ import. When loading an imported package from a package directory, the file's
 `package` declaration must match the directory (`M003`); the default package is
 never auto-scanned for siblings.
 
+## Standard library packages
+
+`std.*` packages are resolved from a standard-library source root after user
+classpath roots and archives; see spec §10. The root is selected from
+`VELA_STDLIB`, the build-time `VELA_STDLIB_DIR`, or `./stdlib`. When an
+application imports standard-library modules, `vela build` embeds the loaded
+stdlib sources under `sources/std/...` alongside the application sources.
+
 ## vela.toml
 
 `vela build` accepts a project directory containing `vela.toml`:
@@ -150,7 +158,7 @@ inputs. The archive contains:
 
 ```
 Manifest-Version: 1.0
-Vela-Version: 0.18.0-dev
+Vela-Version: 0.19.0-dev
 Package-Name: com.example.app
 Package-Version: 1.2.3
 Main-Function: com.example.app.main

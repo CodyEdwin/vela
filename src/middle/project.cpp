@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -65,6 +66,7 @@ public:
 
     ProjectResult run(const ProjectOptions& options) {
         ProjectResult result;
+        initialize_stdlib_root();
 
         if (options.library_scan && options.entry_path.empty()) {
             if (!initialize_library_roots(options)) {
@@ -175,6 +177,30 @@ public:
     }
 
 private:
+    void initialize_stdlib_root() {
+        std::error_code ec;
+        if (const char* env = std::getenv("VELA_STDLIB"); env != nullptr && *env != '\0') {
+            const fs::path path(env);
+            if (fs::is_directory(path, ec)) {
+                stdlib_root_ = path;
+                return;
+            }
+        }
+#ifdef VELA_STDLIB_DIR
+        {
+            const fs::path path(VELA_STDLIB_DIR);
+            if (fs::is_directory(path, ec)) {
+                stdlib_root_ = path;
+                return;
+            }
+        }
+#endif
+        const fs::path fallback("stdlib");
+        if (fs::is_directory(fallback, ec)) {
+            stdlib_root_ = fallback;
+        }
+    }
+
     void initialize_roots(const ProjectOptions& options, const fs::path& entry_path) {
         for (const std::string& entry : options.classpath) {
             std::error_code ec;
@@ -315,6 +341,7 @@ private:
             return true;
         }
         const std::string relative = package_path(package);
+        bool found_in_user_roots = false;
         for (const fs::path& root : roots_) {
             std::error_code ec;
             const fs::path directory = root / relative;
@@ -328,6 +355,9 @@ private:
                 if (entry.is_regular_file(ec) && entry.path().extension() == ".vela") {
                     files.push_back(entry.path());
                 }
+            }
+            if (!files.empty()) {
+                found_in_user_roots = true;
             }
             std::sort(files.begin(), files.end());
             for (const fs::path& file : files) {
@@ -375,6 +405,9 @@ private:
                       [](const ArchiveEntry* a, const ArchiveEntry* b) {
                           return a->name < b->name;
                       });
+            if (!entries.empty()) {
+                found_in_user_roots = true;
+            }
             for (const ArchiveEntry* entry : entries) {
                 const std::string rest = entry->name.substr(prefix.size());
                 const std::string unit_key = "vpk:" + archive_key + "!" + entry->name;
@@ -388,6 +421,31 @@ private:
                 }
             }
         }
+        if (!found_in_user_roots && stdlib_root_ &&
+            package.rfind("std.", 0) == 0) {
+            std::error_code ec;
+            const fs::path directory = *stdlib_root_ / relative;
+            if (fs::is_directory(directory, ec)) {
+                std::vector<fs::path> files;
+                for (fs::directory_iterator it(directory, ec), end; !ec && it != end;
+                     it.increment(ec)) {
+                    const fs::directory_entry& entry = *it;
+                    if (entry.is_regular_file(ec) && entry.path().extension() == ".vela") {
+                        files.push_back(entry.path());
+                    }
+                }
+                std::sort(files.begin(), files.end());
+                for (const fs::path& file : files) {
+                    if (!load_file(file, package)) {
+                        return false;
+                    }
+                    if (diagnostics_.has_errors()) {
+                        load_failed_ = true;
+                        return false;
+                    }
+                }
+            }
+        }
         return true;
     }
 
@@ -398,6 +456,7 @@ private:
     std::size_t entry_unit_ = 0;
     std::vector<fs::path> roots_;
     std::vector<fs::path> archives_;
+    std::optional<fs::path> stdlib_root_;
     std::unordered_map<std::string, Archive> archive_cache_;
     std::unordered_set<std::string> root_keys_;
     std::unordered_map<std::string, std::size_t> by_path_;

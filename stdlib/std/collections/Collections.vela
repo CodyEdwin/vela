@@ -1,0 +1,74 @@
+package std.collections;
+
+// Concrete List helpers. User-defined generics are not implemented yet, so
+// helpers are provided for List<Int> (and List<String> join lives in
+// std.strings).
+
+public List<Int> range(Int start, Int end) {
+    List<Int> values = [];
+    Int i = start;
+    while (i < end) {
+        push(values, i);
+        i = i + 1;
+    }
+    return values;
+}
+
+public Int sumInts(List<Int> values) {
+    Int total = 0;
+    for (Int value in values) {
+        total = total + value;
+    }
+    return total;
+}
+
+public Result<Int, String> minInt(List<Int> values) {
+    if (len(values) == 0) {
+        return Err("empty list");
+    }
+    Int best = values[0];
+    for (Int value in values) {
+        if (value < best) {
+            best = value;
+        }
+    }
+    return Ok(best);
+}
+
+public Result<Int, String> maxInt(List<Int> values) {
+    if (len(values) == 0) {
+        return Err("empty list");
+    }
+    Int best = values[0];
+    for (Int value in values) {
+        if (value > best) {
+            best = value;
+        }
+    }
+    return Ok(best);
+}
+
+public Int indexOfInt(List<Int> values, Int target) {
+    Int i = 0;
+    while (i < len(values)) {
+        if (values[i] == target) {
+            return i;
+        }
+        i = i + 1;
+    }
+    return -1;
+}
+
+public Bool containsInt(List<Int> values, Int target) {
+    return indexOfInt(values, target) >= 0;
+}
+
+public List<Int> reversedInts(List<Int> values) {
+    List<Int> result = [];
+    Int i = len(values) - 1;
+    while (i >= 0) {
+        push(result, values[i]);
+        i = i - 1;
+    }
+    return result;
+}

@@ -4,6 +4,32 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.19.0-dev: foundational standard library
+
+### Added
+
+- **`std.math`** (`stdlib/std/math/Math.vela`): `abs`, `min`, `max`, `clamp`
+  (normalizes reversed bounds), `sign`, `gcd`, `lcm`, `pow` (negative exponents
+  return `0`), plus `checkedDiv`/`checkedPow` returning `Result<Int, String>`
+  for zero divisors and negative exponents. Documented wrapping `Int` behavior
+  including `abs(INT_MIN)`.
+- **`std.collections`** (`stdlib/std/collections/Collections.vela`):
+  `range(start, end)`, `sumInts`, `minInt`/`maxInt` (`Result` with
+  `Err("empty list")`), `indexOfInt`, `containsInt`, `reversedInts` for
+  concrete `List<Int>` until user-defined generics exist.
+- **`std.strings`** (`stdlib/std/strings/Strings.vela`): `repeat`, `join`,
+  `surround`. **`std.testing`** (`stdlib/std/testing/Testing.vela`):
+  `assertTrue`, `assertFalse`, `assertEqualInt`, `assertEqualString`,
+  `assertEqualBool` with descriptive `R004` panic messages.
+- **Automatic resolution:** project loader discovers the stdlib root from
+  `VELA_STDLIB`, compile-time `VELA_STDLIB_DIR` (Make/CMake), or `./stdlib`,
+  loading `std.*` packages only when not found in user classpath roots/archives.
+  Loaded stdlib sources behave like normal packages and are embedded in `.vpk`
+  archives (`sources/std/...`); missing std modules report `M001`.
+- New `tests/stdlib_tests.cpp` (8 tests, 282 total), `examples/stdlib.vela` +
+  smoke checks for run/test/`.vpk`; updated `stdlib/README.md`, spec Draft 0.19
+  §10, packaging, README, AGENTS, architecture; CLI version is now `0.19.0-dev`.
+
 ## [Unreleased] — 0.18.0-dev: built-in test blocks and `vela test`
 
 ### Added

@@ -1,0 +1,34 @@
+package std.testing;
+
+// Assertion helpers for `vela test` blocks. Failures use panic (R004) with
+// expected/found values in the message.
+
+public Void assertTrue(Bool condition) {
+    if (!condition) {
+        panic("assertTrue failed");
+    }
+}
+
+public Void assertFalse(Bool condition) {
+    if (condition) {
+        panic("assertFalse failed");
+    }
+}
+
+public Void assertEqualInt(Int expected, Int actual) {
+    if (expected != actual) {
+        panic("assertEqualInt failed: expected {expected}, found {actual}");
+    }
+}
+
+public Void assertEqualString(String expected, String actual) {
+    if (expected != actual) {
+        panic("assertEqualString failed: expected {expected}, found {actual}");
+    }
+}
+
+public Void assertEqualBool(Bool expected, Bool actual) {
+    if (expected != actual) {
+        panic("assertEqualBool failed: expected {expected}, found {actual}");
+    }
+}

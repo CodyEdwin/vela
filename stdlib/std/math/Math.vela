@@ -1,0 +1,98 @@
+package std.math;
+
+// Integer math helpers. Int arithmetic wraps per the Vela specification;
+// abs(INT_MIN) therefore wraps to INT_MIN.
+
+public Int abs(Int value) {
+    if (value < 0) {
+        return -value;
+    }
+    return value;
+}
+
+public Int min(Int a, Int b) {
+    if (a < b) {
+        return a;
+    }
+    return b;
+}
+
+public Int max(Int a, Int b) {
+    if (a > b) {
+        return a;
+    }
+    return b;
+}
+
+public Int clamp(Int value, Int low, Int high) {
+    Int lo = low;
+    Int hi = high;
+    if (lo > hi) {
+        Int temp = lo;
+        lo = hi;
+        hi = temp;
+    }
+    if (value < lo) {
+        return lo;
+    }
+    if (value > hi) {
+        return hi;
+    }
+    return value;
+}
+
+public Int sign(Int value) {
+    if (value < 0) {
+        return -1;
+    }
+    if (value > 0) {
+        return 1;
+    }
+    return 0;
+}
+
+public Int gcd(Int a, Int b) {
+    Int x = abs(a);
+    Int y = abs(b);
+    while (y != 0) {
+        Int next = x % y;
+        x = y;
+        y = next;
+    }
+    return x;
+}
+
+public Int lcm(Int a, Int b) {
+    if (a == 0 || b == 0) {
+        return 0;
+    }
+    Int g = gcd(a, b);
+    return abs((a / g) * b);
+}
+
+public Int pow(Int base, Int exponent) {
+    if (exponent < 0) {
+        return 0;
+    }
+    Int result = 1;
+    Int i = 0;
+    while (i < exponent) {
+        result = result * base;
+        i = i + 1;
+    }
+    return result;
+}
+
+public Result<Int, String> checkedDiv(Int a, Int b) {
+    if (b == 0) {
+        return Err("division by zero");
+    }
+    return Ok(a / b);
+}
+
+public Result<Int, String> checkedPow(Int base, Int exponent) {
+    if (exponent < 0) {
+        return Err("negative exponent");
+    }
+    return Ok(pow(base, exponent));
+}

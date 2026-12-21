@@ -1,0 +1,30 @@
+package std.strings;
+
+// String helpers that need only concatenation and length.
+
+public String repeat(String text, Int count) {
+    String result = "";
+    Int i = 0;
+    while (i < count) {
+        result = result + text;
+        i = i + 1;
+    }
+    return result;
+}
+
+public String join(List<String> parts, String separator) {
+    String result = "";
+    Int i = 0;
+    while (i < len(parts)) {
+        if (i > 0) {
+            result = result + separator;
+        }
+        result = result + parts[i];
+        i = i + 1;
+    }
+    return result;
+}
+
+public String surround(String text, String left, String right) {
+    return left + text + right;
+}
