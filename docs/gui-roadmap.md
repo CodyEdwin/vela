@@ -1,16 +1,19 @@
-# GUI Applications in Vela — Roadmap
+# GUI and TUI Applications in Vela — Roadmap
 
-GUI support is a first-class goal for Vela, but it does **not** belong in the
-compiler core. The core language stays small and predictable; windows, events,
-rendering, widgets, and platform integration live in modules built on three
-general-purpose primitives:
+GUI and terminal (TUI) support are first-class goals for Vela, but they do
+**not** belong in the compiler core. The core language stays small and
+predictable; windows, terminal screens, events, rendering, widgets, and platform
+integration live in modules built on three general-purpose primitives:
 
 1. classes and interfaces (M3),
 2. modules and package management (M4/M5),
 3. a native-module / FFI boundary (M6, pulled forward if needed for GUI).
 
-This document records the intended architecture so earlier milestones do not
-paint us into a corner.
+Both graphical and terminal interfaces share one state-driven UI model, layout
+engine, widget vocabulary, and event model; only the backend and painter differ
+(pixels vs. a terminal cell grid driven by ANSI/VT escape sequences). This
+document records the intended architecture so earlier milestones do not paint us
+into a corner.
 
 ## What "build a GUI app in Vela" should look like
 
@@ -86,6 +89,8 @@ native modules expose a small C ABI:
 
 ## Backend choice
 
+### Graphical backend
+
 Start with one portable backend that is easy to vendor and test:
 
 - **Windowing/input:** SDL3 (Linux via Wayland/X11, macOS, Windows) behind a
@@ -101,11 +106,37 @@ Start with one portable backend that is easy to vendor and test:
   backends (e.g. a native toolkit wrapper) can implement the same backend
   contract.
 
+### Terminal (TUI) backend
+
+The TUI backend targets any ANSI/VT-compatible terminal and stays lightweight:
+
+- **Terminal I/O:** a small native module (or later, a pure Vela module over a
+  thin I/O builtin) provides raw-mode input, terminal size, resize events, and
+  writing a frame buffer to stdout. No curses/ncurses dependency is required.
+- **Cell-grid painter:** renders the shared layout/widget tree into a grid of
+  cells (grapheme + style: fg/bg color, bold/underline/reverse), diffs against
+  the previous frame, and emits minimal ANSI escape sequences. Alternate-screen
+  and cursor-hide are opt-in per app; cleanup runs on normal exit and signals.
+- **Widgets:** reuse the same Vela-level widget model and layout engine as the
+  GUI backend (`Column`, `Row`, `Label`, `Button`, `TextInput`, `Checkbox`,
+  lists, focus/tab order, scrolling). Focus rings and keyboard shortcuts are
+  first-class.
+- **Input:** keyboard events (including arrows/function keys decoded from
+  escape sequences), mouse events where the terminal supports them, and paste.
+- **Testing:** a headless virtual terminal renders to an in-memory cell grid so
+  TUI snapshot/event tests run anywhere without a TTY, including CI.
+- **Portability:** Unicode width/segmentation needs care; the first milestone
+  can assume single-width ASCII/UTF-8 and degrade wide/combining characters
+  predictably before adding full Unicode width tables.
+- **Capability:** terminal access is gated by an explicit capability (for
+  example `terminal`), so sandboxed/agent apps must request it.
+
 ## UI toolkit architecture (written mostly in Vela)
 
 - **Immediate-mode core:** each frame builds a widget tree from the current
   state; inputs update state; the framework diffs layout and redraws. This keeps
-  state flow one-directional and makes UIs easy to reason about and test.
+  state flow one-directional and makes UIs easy to reason about and test. GUI
+  and TUI backends consume the same tree through different painters.
 - **Retained layout tree:** computed from the declarative description each frame
   (measure → arrange → paint). Widgets are plain Vela classes implementing an
   interface.
@@ -133,6 +164,14 @@ Start with one portable backend that is easy to vendor and test:
   (`vela build` bundles the backend), and snapshot/headless test tooling.
 - **G4 — Beyond CPU 2D:** GPU canvas backend, animation primitives, charts,
   richer text (shaping, bidirectional, emoji), optional native widget bridges.
+- **T1 — Terminal backend (parallel with G1):** terminal I/O native module,
+  cell-grid painter with ANSI diffing, alternate screen/cleanup, keyboard/resize
+  events, and a headless in-memory virtual terminal for tests. Demo:
+  `examples/tui/hello_tui.vela`.
+- **T2 — Shared widgets on TUI (parallel with G2/G3):** layout engine and widget
+  set running on the cell-grid painter, focus/keyboard navigation, text input,
+  scrolling, styling/theming, and snapshot tests. TUI apps are ordinary Vela
+  programs with no GUI dependency; a headless `vela` build can still run them.
 
 ## Non-goals for the core language
 
@@ -142,7 +181,8 @@ Start with one portable backend that is easy to vendor and test:
 - No hidden global "current window" state in the standard library. Window/app
   handles are explicit values; this keeps tests headless and agent-generated code
   predictable.
-- No dependency on a specific desktop toolkit in the compiler or VM binary.
+- No dependency on a specific desktop toolkit or terminal library in the
+  compiler or VM binary.
 
 ## Testing and quality gates for GUI work
 

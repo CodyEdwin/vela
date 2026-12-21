@@ -40,6 +40,7 @@ private:
     std::optional<ClassDecl> parse_class();
     std::optional<InterfaceDecl> parse_interface();
     std::optional<EnumDecl> parse_enum();
+    std::optional<RecordDecl> parse_record();
     bool parse_params(std::vector<Param>& out); // caller consumed '('; consumes ')'
     bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();

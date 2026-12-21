@@ -359,10 +359,10 @@ TEST_CASE(parser_top_level_error_recovery) {
 
 TEST_CASE(parser_reserved_keyword_diagnostics) {
     {
-        const Parsed parsed = parse_source("Void main() {\n    record;\n}\n");
+        const Parsed parsed = parse_source("Void main() {\n    sealed;\n}\n");
         CHECK_EQ(parsed.diagnostics.error_count(), 1U);
         CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-        CHECK(any_message_contains(parsed.diagnostics, "'record' is reserved for a future version of Vela"));
+        CHECK(any_message_contains(parsed.diagnostics, "'sealed' is reserved for a future version of Vela"));
         CHECK(parsed.program.functions[0].body->statements.empty());
     }
     {
@@ -628,6 +628,34 @@ TEST_CASE(parser_class_member_errors_recover) {
     CHECK_EQ(parsed.program.classes[0].fields.size(), 1U);
     CHECK_EQ(parsed.program.classes[0].methods.size(), 1U);
     CHECK_EQ(parsed.program.functions.size(), 1U);
+}
+
+TEST_CASE(parser_record_declaration) {
+    const Parsed parsed = parse_source(
+        "record Point(Int x, Int y,);\n"
+        "record Empty();\n"
+        "Void main() {\n"
+        "    Point p = Point(1, 2);\n"
+        "    println(p.x);\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    CHECK_EQ(parsed.program.records.size(), 2U);
+    CHECK_EQ(parsed.program.records[0].name, std::string("Point"));
+    CHECK_EQ(parsed.program.records[0].components.size(), 2U);
+    CHECK_EQ(parsed.program.records[0].components[0].name, std::string("x"));
+    CHECK_EQ(parsed.program.records[0].components[0].type.name, std::string("Int"));
+    CHECK_EQ(parsed.program.records[0].components[1].name, std::string("y"));
+    CHECK(parsed.program.records[1].components.empty());
+    const auto& body = parsed.program.functions[0].body->statements;
+    const auto& p_decl = static_cast<const VarDeclStmt&>(*body[0]);
+    CHECK_EQ(p_decl.type->name, std::string("Point"));
+    CHECK_EQ(p_decl.init->kind, ExprKind::Call);
+}
+
+TEST_CASE(parser_record_requires_semicolon) {
+    const Parsed parsed = parse_source("record Point(Int x, Int y)\nVoid main() {\n}\n");
+    CHECK(has_diagnostic(parsed.diagnostics, "P006"));
+    CHECK(any_message_contains(parsed.diagnostics, "expected ';' after record declaration"));
 }
 
 TEST_CASE(parser_enum_and_match_syntax) {

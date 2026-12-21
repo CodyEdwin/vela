@@ -370,11 +370,26 @@ struct EnumDecl {
     std::vector<EnumValueDecl> values;
 };
 
+struct RecordComponent {
+    std::string name;
+    Span name_span;
+    TypeRef type;
+    Span span;
+};
+
+struct RecordDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<RecordComponent> components;
+};
+
 struct Program {
     std::vector<FunctionDecl> functions;
     std::vector<ClassDecl> classes;
     std::vector<InterfaceDecl> interfaces;
     std::vector<EnumDecl> enums;
+    std::vector<RecordDecl> records;
 };
 
 } // namespace vela

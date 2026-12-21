@@ -78,7 +78,7 @@ std::string plural_arguments(std::size_t count) {
 }
 
 const char* printable_types() {
-    return "Int, Bool, String, or List";
+    return "Int, Bool, String, List, Enum, or Record";
 }
 
 } // namespace
@@ -95,9 +95,10 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     interface_index_.clear();
     enums_.clear();
     enum_index_.clear();
+    record_class_indices_.clear();
     main_index_ = -1;
 
-    // Pass 1: register enum, interface, and class names so types and
+    // Pass 1: register enum, interface, class, and record names so types and
     // constructors can refer to declarations later in the file.
     for (const EnumDecl& decl : program.enums) {
         register_enum_shell(decl);
@@ -108,11 +109,15 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const ClassDecl& decl : program.classes) {
         register_class_shell(decl);
     }
+    for (const RecordDecl& decl : program.records) {
+        record_class_indices_.push_back(static_cast<int>(classes_.size()));
+        register_record_shell(decl);
+    }
     // Pass 2: top-level functions.
     for (const FunctionDecl& decl : program.functions) {
         register_function(decl);
     }
-    // Pass 3: enum values, interface signatures, then class members.
+    // Pass 3: enum values, interface signatures, then class/record members.
     for (std::size_t i = 0; i < program.enums.size(); ++i) {
         register_enum_values(program.enums[i], static_cast<int>(i));
     }
@@ -121,6 +126,9 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     }
     for (std::size_t i = 0; i < program.classes.size(); ++i) {
         register_class_members(program.classes[i], static_cast<int>(i));
+    }
+    for (std::size_t i = 0; i < program.records.size(); ++i) {
+        register_record_members(program.records[i], record_class_indices_[i]);
     }
     finalize_class_hierarchy();
     check_program_main(require_main);
@@ -144,6 +152,7 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const ClassInfo& cls : classes_) {
         HirClassInfo class_info;
         class_info.name = cls.name;
+        class_info.is_record = cls.is_record;
         class_info.parent_index = cls.parent_index;
         class_info.field_count = cls.field_count();
         class_info.ctor_arity = cls.ctor_arity;
@@ -349,6 +358,86 @@ void TypeChecker::register_class_shell(const ClassDecl& decl) {
         class_index_.emplace(decl.name, index);
     }
     classes_.push_back(std::move(info));
+}
+
+void TypeChecker::register_record_shell(const RecordDecl& decl) {
+    ClassInfo info;
+    info.name = decl.name;
+    info.name_span = decl.name_span;
+    info.span = decl.span;
+    info.record_decl = &decl;
+    info.is_record = true;
+
+    const int index = static_cast<int>(classes_.size());
+    bool conflict = false;
+    if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
+        diagnostics_.error("T009", decl.name_span,
+                           "record name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    if (interface_index_.find(decl.name) != interface_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "record '" + decl.name + "' conflicts with interface '" + decl.name + "'");
+        conflict = true;
+    }
+    if (enum_index_.find(decl.name) != enum_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "record '" + decl.name + "' conflicts with enum '" + decl.name + "'");
+        conflict = true;
+    }
+    const auto existing = class_index_.find(decl.name);
+    if (existing != class_index_.end()) {
+        const ClassInfo& previous = classes_[static_cast<std::size_t>(existing->second)];
+        Diagnostic& diagnostic =
+            previous.is_record
+                ? diagnostics_.error("T009", decl.name_span, "duplicate record '" + decl.name + "'")
+                : diagnostics_.error("T009", decl.name_span,
+                                     "record '" + decl.name + "' conflicts with class '" + decl.name +
+                                         "'");
+        const LineCol where = sources_.has(previous.name_span.file)
+                                  ? sources_.get(previous.name_span.file).line_col(previous.name_span.begin)
+                                  : LineCol{};
+        diagnostic.notes.push_back("previous definition of '" + decl.name + "' was at line " +
+                                   std::to_string(where.line));
+        conflict = true;
+    }
+    if (!conflict) {
+        class_index_.emplace(decl.name, index);
+    }
+    classes_.push_back(std::move(info));
+}
+
+void TypeChecker::register_record_members(const RecordDecl& decl, int class_index) {
+    ClassInfo& entry = classes_[static_cast<std::size_t>(class_index)];
+    for (const RecordComponent& component : decl.components) {
+        std::optional<Type> type = resolve_type(component.type, false);
+        const Type field_type = type.value_or(Type::error());
+        const auto existing = entry.field_index.find(component.name);
+        if (existing != entry.field_index.end()) {
+            diagnostics_.error("T009", component.name_span,
+                               "duplicate record component '" + component.name + "' in record '" +
+                                   entry.name + "'");
+        } else {
+            entry.field_index.emplace(component.name, static_cast<int>(entry.fields.size()));
+        }
+        entry.fields.push_back(
+            FieldInfo{component.name, field_type, false, component.name_span, true, nullptr});
+        entry.ctor_param_types.push_back(field_type);
+    }
+    entry.ctor_arity = static_cast<int>(entry.ctor_param_types.size());
+    entry.primary_field_count = entry.ctor_arity;
+
+    FunctionInfo constructor;
+    constructor.name = entry.name + ".<init>";
+    constructor.name_span = decl.name_span;
+    constructor.span = decl.span;
+    constructor.kind = FunctionKind::Initializer;
+    constructor.class_index = class_index;
+    constructor.return_type = Type::unit();
+    constructor.param_types = entry.ctor_param_types;
+    constructor.index = static_cast<int>(functions_.size());
+    entry.ctor_function_index = constructor.index;
+    functions_.push_back(std::move(constructor));
 }
 
 void TypeChecker::register_function(const FunctionDecl& decl) {
@@ -875,7 +964,7 @@ HirFunction TypeChecker::check_method_function(const FunctionInfo& info) {
     function.return_type = info.return_type;
 
     // Slot 0 is the receiver; bytecode calls pass `this` as the first argument.
-    const Type this_type = Type::class_type(cls.name);
+    const Type this_type = class_type_of(cls);
     (void)next_slot_++;
     locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
     function.params.push_back(HirParam{"this", this_type, info.name_span});
@@ -904,6 +993,9 @@ HirFunction TypeChecker::check_method_function(const FunctionInfo& info) {
 HirFunction TypeChecker::check_constructor_function(const FunctionInfo& info) {
     reset_function_state();
     const ClassInfo& cls = classes_[static_cast<std::size_t>(info.class_index)];
+    if (cls.is_record) {
+        return check_record_constructor_function(info);
+    }
     const ClassDecl& decl = *cls.decl;
     current_return_type_ = Type::unit();
     current_class_ = info.class_index;
@@ -916,7 +1008,7 @@ HirFunction TypeChecker::check_constructor_function(const FunctionInfo& info) {
     function.span = info.span;
     function.return_type = Type::unit();
 
-    const Type this_type = Type::class_type(cls.name);
+    const Type this_type = class_type_of(cls);
     (void)next_slot_++;
     locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
     function.params.push_back(HirParam{"this", this_type, info.name_span});
@@ -1017,6 +1109,56 @@ HirFunction TypeChecker::check_constructor_function(const FunctionInfo& info) {
     return function;
 }
 
+HirFunction TypeChecker::check_record_constructor_function(const FunctionInfo& info) {
+    reset_function_state();
+    const ClassInfo& cls = classes_[static_cast<std::size_t>(info.class_index)];
+    const RecordDecl& decl = *cls.record_decl;
+    current_return_type_ = Type::unit();
+    current_class_ = info.class_index;
+    current_is_initializer_ = true;
+    push_scope();
+
+    HirFunction function;
+    function.name = info.name;
+    function.name_span = info.name_span;
+    function.span = info.span;
+    function.return_type = Type::unit();
+
+    const Type this_type = class_type_of(cls);
+    (void)next_slot_++;
+    locals_.push_back(LocalInfo{"this", this_type, false, info.name_span});
+    function.params.push_back(HirParam{"this", this_type, info.name_span});
+
+    for (std::size_t i = 0; i < decl.components.size(); ++i) {
+        const RecordComponent& component = decl.components[i];
+        const Type type = cls.ctor_param_types[i];
+        // Component names were validated for duplicates during registration;
+        // constructor parameters only need slots, not a lookup scope.
+        (void)next_slot_++;
+        locals_.push_back(LocalInfo{component.name, type, false, component.name_span});
+        function.params.push_back(HirParam{component.name, type, component.span});
+    }
+
+    for (std::size_t i = 0; i < decl.components.size(); ++i) {
+        const RecordComponent& component = decl.components[i];
+        const Type type = cls.ctor_param_types[i];
+        auto receiver = std::make_unique<HirLocal>(component.name_span, this_type, 0, "this");
+        auto value = std::make_unique<HirLocal>(component.name_span, type,
+                                                static_cast<int>(i) + 1, component.name);
+        function.body.push_back(std::make_unique<HirFieldSet>(
+            component.span, std::move(receiver), cls.base_offset + static_cast<int>(i),
+            component.name, std::move(value)));
+    }
+
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+    pop_scope();
+    current_class_ = -1;
+    current_is_initializer_ = false;
+    allowed_fields_ = 0;
+    return function;
+}
+
 std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_void) {
     const auto reject_args = [&](const char* type_name) -> bool {
         if (ref.args.empty()) {
@@ -1059,13 +1201,14 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         return Type::list_of(*element);
     }
-    if (class_index_.find(ref.name) != class_index_.end()) {
+    const auto class_found = class_index_.find(ref.name);
+    if (class_found != class_index_.end()) {
         if (!ref.args.empty()) {
             diagnostics_.error("T003", ref.span,
                                "type '" + ref.name + "' does not take type arguments");
             return std::nullopt;
         }
-        return Type::class_type(ref.name);
+        return class_type_of(classes_[static_cast<std::size_t>(class_found->second)]);
     }
     if (interface_index_.find(ref.name) != interface_index_.end()) {
         if (!ref.args.empty()) {
@@ -1297,7 +1440,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                                ", found " + value->type.name());
                     }
                     auto receiver = std::make_unique<HirLocal>(
-                        assign.name_span, Type::class_type(cls.name), 0, "this");
+                        assign.name_span, class_type_of(cls), 0, "this");
                     out.push_back(std::make_unique<HirFieldSet>(
                         assign.span, std::move(receiver), resolved->absolute_index, field.name,
                         std::move(value)));
@@ -1618,7 +1761,7 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                     }
                     const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
                     auto receiver = std::make_unique<HirLocal>(
-                        name.span, Type::class_type(cls.name), 0, "this");
+                        name.span, class_type_of(cls), 0, "this");
                     return std::make_unique<HirFieldGet>(
                         name.span, field.type, std::move(receiver), resolved->absolute_index,
                         field.name);
@@ -1649,7 +1792,7 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                 return std::make_unique<HirErrorExpr>(expr.span);
             }
             const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
-            return std::make_unique<HirLocal>(expr.span, Type::class_type(cls.name), 0, "this");
+            return std::make_unique<HirLocal>(expr.span, class_type_of(cls), 0, "this");
         }
         case ExprKind::Unary:
             return check_unary(static_cast<const UnaryExpr&>(expr));
@@ -2279,7 +2422,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
             std::vector<HirExprPtr> method_args;
             method_args.reserve(call.args.size() + 1);
             method_args.push_back(std::make_unique<HirLocal>(
-                call.callee_span, Type::class_type(cls.name), 0, "this"));
+                call.callee_span, class_type_of(cls), 0, "this"));
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 const Type expected =
                     i < method.param_types.size() ? method.param_types[i] : Type::error();
@@ -2343,7 +2486,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
                     }
                 }
             }
-            return std::make_unique<HirNewObject>(call.span, Type::class_type(cls.name),
+            return std::make_unique<HirNewObject>(call.span, class_type_of(cls),
                                                   static_cast<int>(class_it->second),
                                                   std::move(constructor_args));
         }

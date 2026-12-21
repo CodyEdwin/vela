@@ -87,6 +87,7 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
     for (const HirClassInfo& info : program.classes) {
         ClassBytecode klass;
         klass.name = info.name;
+        klass.is_record = info.is_record;
         klass.parent_index = info.parent_index;
         klass.field_count = info.field_count;
         klass.ctor_arity = info.ctor_arity;

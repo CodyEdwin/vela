@@ -4,6 +4,25 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.6.0-dev: records
+
+### Added
+
+- **Record declarations:** `record Point(Int x, Int y);` (trailing comma
+  allowed; `record Empty();` allowed). Record names share the top-level
+  namespace (`T009`), components must have unique names (`T009`), and the
+  declaration requires a terminating semicolon (`P006`).
+- **Record values:** constructor-call syntax `Point(1, 2)`, immutable component
+  reads `p.x` (`T025` on assignment), structural `==`/`!=` recursing through
+  nested records, and `Name(component, ...)` formatting in `print`/`println`/
+  `toString`/interpolation. Records work in variables, fields, parameters,
+  returns, and `List<Record>`.
+- New `examples/records.vela` and `tests/record_tests.cpp`; CLI version is now
+  `0.6.0-dev`. `print`/`toString` type-error messages now list
+  `Int, Bool, String, List, Enum, or Record`.
+- Roadmap expanded to cover **TUI applications** alongside GUI
+  (`docs/gui-roadmap.md`).
+
 ## [Unreleased] — 0.5.0-dev: enums and match expressions
 
 ### Added

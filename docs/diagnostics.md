@@ -114,7 +114,7 @@ if any `P` error occurred.
 | `T001` | Type mismatch | `type mismatch: expected Int, found String` |
 | `T001` | Assignment type mismatch | `type mismatch in assignment: expected Int, found String` |
 | `T001` | Argument type mismatch | `argument 2 to 'add' expects Int, found String` |
-| `T001` | Builtin argument type | `print expects Int, Bool, String, or List, found Void` |
+| `T001` | Builtin argument type | `print expects Int, Bool, String, List, Enum, or Record, found Void` |
 | `T001` | List element mismatch | `list element type mismatch: expected Int, found String` |
 | `T001` | Push type mismatch / non-list first argument | `cannot push String to List<Int>` / `push expects a List as its first argument, found Int` |
 | `T001` | `len` argument type | `len expects a List or String, found Int` |

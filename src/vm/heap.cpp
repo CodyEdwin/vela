@@ -25,8 +25,10 @@ ListObj* Heap::allocate_list() {
     return raw;
 }
 
-InstanceObj* Heap::allocate_instance(int class_id, std::size_t field_count) {
-    auto object = std::make_unique<InstanceObj>(class_id, field_count);
+InstanceObj* Heap::allocate_instance(int class_id, std::size_t field_count, std::string type_name,
+                                     bool is_record) {
+    auto object =
+        std::make_unique<InstanceObj>(class_id, field_count, std::move(type_name), is_record);
     InstanceObj* raw = object.get();
     bytes_allocated_ += object_size(*raw);
     objects_.push_back(std::move(object));
@@ -53,7 +55,8 @@ std::size_t Heap::object_size(const GcObject& object) {
         }
         case GcKind::Instance: {
             const auto& instance = static_cast<const InstanceObj&>(object);
-            return sizeof(InstanceObj) + instance.fields.capacity() * sizeof(Value);
+            return sizeof(InstanceObj) + instance.type_name.capacity() +
+                   instance.fields.capacity() * sizeof(Value);
         }
         case GcKind::Enum: {
             const auto& enum_value = static_cast<const EnumObj&>(object);
@@ -181,8 +184,26 @@ std::string format_value(const Value& value, int depth) {
         out += "]";
         return out;
     }
-    if (std::holds_alternative<InstanceObj*>(value)) {
-        return "<instance>";
+    if (const auto* instance = std::get_if<InstanceObj*>(&value)) {
+        InstanceObj* object = *instance;
+        if (object == nullptr) {
+            return "<instance>";
+        }
+        if (!object->is_record) {
+            return "<instance>";
+        }
+        if (depth >= 8) {
+            return object->type_name + "(...)";
+        }
+        std::string out = object->type_name + "(";
+        for (std::size_t i = 0; i < object->fields.size(); ++i) {
+            if (i != 0) {
+                out += ", ";
+            }
+            out += format_value(object->fields[i], depth + 1);
+        }
+        out += ")";
+        return out;
     }
     if (const auto* enum_value = std::get_if<EnumObj*>(&value)) {
         return *enum_value == nullptr ? std::string("<enum>") : (*enum_value)->display;
@@ -190,13 +211,7 @@ std::string format_value(const Value& value, int depth) {
     return {};
 }
 
-} // namespace
-
-std::string value_to_string(const Value& value) {
-    return format_value(value, 0);
-}
-
-bool runtime_values_equal(const Value& lhs, const Value& rhs) {
+bool values_equal_at(const Value& lhs, const Value& rhs, int depth) {
     if (lhs.index() != rhs.index()) {
         return false;
     }
@@ -209,12 +224,31 @@ bool runtime_values_equal(const Value& lhs, const Value& rhs) {
         return left_obj->data == right_obj->data;
     }
     if (const auto* left = std::get_if<ListObj*>(&lhs)) {
-        // Lists compare by identity; structural equality is not part of the
-        // language yet.
+        // Lists compare by identity; structural list equality is not exposed.
         return *left == std::get<ListObj*>(rhs);
     }
     if (const auto* left = std::get_if<InstanceObj*>(&lhs)) {
-        return *left == std::get<InstanceObj*>(rhs);
+        InstanceObj* left_obj = *left;
+        InstanceObj* right_obj = std::get<InstanceObj*>(rhs);
+        if (left_obj == right_obj) {
+            return true;
+        }
+        if (left_obj == nullptr || right_obj == nullptr) {
+            return false;
+        }
+        if (!left_obj->is_record || !right_obj->is_record ||
+            left_obj->class_id != right_obj->class_id) {
+            return false; // non-record instances keep identity semantics
+        }
+        if (depth >= 64 || left_obj->fields.size() != right_obj->fields.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < left_obj->fields.size(); ++i) {
+            if (!values_equal_at(left_obj->fields[i], right_obj->fields[i], depth + 1)) {
+                return false;
+            }
+        }
+        return true;
     }
     if (const auto* left = std::get_if<EnumObj*>(&lhs)) {
         EnumObj* right = std::get<EnumObj*>(rhs);
@@ -225,6 +259,16 @@ bool runtime_values_equal(const Value& lhs, const Value& rhs) {
                (*left)->value_index == right->value_index;
     }
     return lhs == rhs;
+}
+
+} // namespace
+
+std::string value_to_string(const Value& value) {
+    return format_value(value, 0);
+}
+
+bool runtime_values_equal(const Value& lhs, const Value& rhs) {
+    return values_equal_at(lhs, rhs, 0);
 }
 
 } // namespace vela

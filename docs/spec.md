@@ -1,9 +1,9 @@
-# Vela Language Specification — Draft 0.4 (M3 in progress)
+# Vela Language Specification — Draft 0.6 (M3 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
-`fun` keyword, classes with inheritance and interfaces, lists, loops, and the
-built-in error primitives. It is the normative reference for what `vela` accepts
+`fun` keyword, classes with inheritance and interfaces, enums, records, `match`
+expressions, lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -25,11 +25,11 @@ The grammar is summarised in [`grammar.ebnf`](grammar.ebnf).
 - Keywords are reserved and cannot be used as identifiers:
 
   Implemented: `break`, `class`, `continue`, `else`, `enum`, `extends`, `false`,
-  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `return`,
-  `this`, `true`, `while`.
+  `final`, `for`, `if`, `implements`, `in`, `interface`, `match`, `record`,
+  `return`, `this`, `true`, `while`.
 
   Reserved for future milestones: `as`, `import`, `is`, `module`, `null`,
-  `private`, `public`, `record`, `sealed`, `type`.
+  `private`, `public`, `sealed`, `type`.
 
   Reserved keywords produce `P007` when used where a statement, class member, or
   top-level declaration is expected, and `P002` in expression position.
@@ -57,7 +57,8 @@ Strings are immutable UTF-8 byte sequences.
 - An unescaped `}` outside an interpolation is `L006`; the character is kept.
 - Semantics: `"a{x}b"` is exactly `"a" + toString(x) + "b"` (left-associative
   string concatenation, empty literal segments omitted). Every interpolated
-  expression must have a printable type (`Int`, `Bool`, `String`, or `List<...>`).
+  expression must have a printable type (`Int`, `Bool`, `String`, `List<...>`,
+  enum, or record).
 - Inside an interpolation, nested strings are written without escaping:
   `"outer {"inner"}"` prints `outer inner`.
 - Empty interpolations (`"{}"`) and trailing tokens inside an interpolation are
@@ -88,6 +89,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf).
 | class type | Nominal type named by a `class` declaration. Values are references to GC-managed instances. |
 | interface type | Nominal type named by an `interface` declaration. Values reference implementing class instances. |
 | enum type | Nominal type named by an `enum` declaration. Values are the enum's named constants. See §4.5. |
+| record type | Nominal value type named by a `record` declaration. Values are immutable GC-managed tuples with structural equality and printing. See §4.6. |
 | `Void` | No-value return type of functions and builtins. Only allowed as a function return type. |
 
 Rules:
@@ -102,18 +104,19 @@ Rules:
   written in source. A `Never` expression is assignable to every type, and an
   expression statement whose expression has type `Never` counts as a return path
   for return-path checking.
-- Printable types are `Int`, `Bool`, `String`, `List<T>`, and enum types (lists
-  print their elements recursively; enum values print as `Enum.Value`). `==`/`!=`
-  are defined for `Int`, `Bool`, `String`, and enum types only; lists and
+- Printable types are `Int`, `Bool`, `String`, `List<T>`, enum types, and record
+  types (lists print their elements recursively; enum values print as
+  `Enum.Value`; records print as `Name(field, ...)`). `==`/`!=` are defined for
+  `Int`, `Bool`, `String`, enum types, and record types only; lists and
   class/interface instances reject equality (`T005`).
 - Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`. `List` requires
   exactly one type argument (`List<Int>`); other built-in types take none; class,
-  interface, and enum types take none (`T003`). Type names can nest:
-  `List<List<Int>>`, `List<Shape>`, `List<Color>`.
-- A class, interface, or enum name becomes a type name. Top-level names
-  (classes, interfaces, enums, functions, builtins, built-in type names) share one
-  namespace: duplicates/collisions are `T009`. Classes/interfaces/enums may refer
-  to themselves and to types declared later in the file.
+  interface, enum, and record types take none (`T003`). Type names can nest:
+  `List<List<Int>>`, `List<Shape>`, `List<Color>`, `List<Point>`.
+- A class, interface, enum, or record name becomes a type name. Top-level names
+  (classes, interfaces, enums, records, functions, builtins, built-in type names)
+  share one namespace: duplicates/collisions are `T009`. Classes/interfaces/enums/
+  records may refer to themselves and to types declared later in the file.
 
 ### 3.1 Assignability
 
@@ -369,6 +372,36 @@ enum Color {
 - Enum values can be used anywhere a value of the enum type is expected:
   variables, fields, parameters, returns, list elements, and `match`.
 
+### 4.6 Records
+
+```
+record Point(Int x, Int y);
+record Line(Point start, Point end);
+
+Point p = Point(1, 2);
+println(p);             // Point(1, 2)
+println(p.x);           // 1
+println(p == Point(1, 2)); // true
+```
+
+- `record Name(Type component, ...);` declares an immutable product type at top
+  level. Components are `Type name`, comma-separated, with an optional trailing
+  comma; `record Empty();` is allowed. The declaration ends with `;` (`P006`).
+- Record names follow top-level naming rules (`T009`) and may not collide with
+  builtins, built-in type names, functions, classes, interfaces, or enums.
+  Component names must be unique within the record (`T009`).
+- `Name(args...)` constructs a record value. Argument count and types are checked
+  like class constructors (`T004`, `T001`); components are stored in field order.
+- Components are read with `value.component` (`T023` if missing). Because
+  components are immutable, assigning `value.component = ...` is `T025`.
+- Records have **structural equality**: two values of the same record type are
+  `==` iff every component is equal (`==` recursively), and `!=` is its negation.
+  Comparing records of different types is `T005`. Records are printable as
+  `Name(c1, c2, ...)` using the display form of each component; lists of records
+  format each element in the same way.
+- Record values are GC-managed `InstanceObj`s flagged as records; they cannot
+  extend classes, implement interfaces, or declare methods in this milestone.
+
 ## 5. Expressions
 
 ### 5.1 Precedence
@@ -392,8 +425,10 @@ Lowest to highest:
 - `-`, `*`, `/`, `%` accept `(Int, Int) -> Int`. Unary `-`: `Int -> Int`.
   Unary `!`: `Bool -> Bool`.
 - `<`, `<=`, `>`, `>=`: `(Int, Int) -> Bool`.
-- `==`, `!=` accept two operands of the same printable primitive type (`Int`,
-  `Bool`, `String`) and return `Bool`.
+- `==`, `!=` accept two operands of the same type and return `Bool`, where the
+  type is `Int`, `Bool`, `String`, an enum type, or a record type (§3, §4.5,
+  §4.6). Comparing values of different types, lists, or class/interface instances
+  is `T005`.
 - `&&`, `||`: `(Bool, Bool) -> Bool`.
 - Any other operand combination is `T005`.
 
@@ -419,9 +454,10 @@ Integer semantics (64-bit two's complement, wrapping):
   method), or a field of `this`; otherwise `T002`.
 - Calls have the form `callee(arg1, arg2, ...)` where `callee` is a name. A call
   resolves in order: builtins, methods of the enclosing class/ancestors (inside a
-  method, implicit `this`), top-level functions, class constructors.
-- Calling a class name invokes its constructor: `Point(3, 4)`. Argument counts
-  and types are checked (`T004`, `T001`); the result is a fresh instance.
+  method, implicit `this`), top-level functions, class or record constructors.
+- Calling a class or record name invokes its constructor: `Point(3, 4)`.
+  Argument counts and types are checked (`T004`, `T001`); the result is a fresh
+  instance (for records, an immutable record value).
 - Undefined function/class calls are `T002` with deterministic "did you mean"
   suggestions over functions, builtins, and classes.
 - Method calls with a receiver are described in §5.6.
@@ -472,8 +508,8 @@ List<Int> xs = [1, 2, 3];
   `p.with_label("P").describe()`, `a.b.c`, `make_point().x`.
 - `this.field` / `this.method(...)` are member accesses on `this`.
 - Class/interface instances are not printable (`T001`) and do not support
-  `==`/`!=` (`T005`). Printing a list containing instances renders each as
-  `<instance>` at runtime.
+  `==`/`!=` (`T005`). Printing a list containing class instances renders each as
+  `<instance>` at runtime. Record values print and compare structurally (§4.6).
 
 ### 5.7 Match expressions
 
@@ -564,7 +600,8 @@ String classify(Int n) {
 - **Block:** `{ statements }` introduces a new scope; no semicolon after `}`.
 - **Empty statement:** a stray `;` is accepted and does nothing.
 
-There is no `match`, `switch`, `do-while`, labeled loop, or exception handling.
+There is no `switch`, `do-while`, labeled loop, or exception handling (`match` is
+an expression; see §5.7).
 
 ## 7. Builtins
 
@@ -586,9 +623,10 @@ There is no `match`, `switch`, `do-while`, labeled loop, or exception handling.
   `T001`.
 - Formatting: `Int` decimal with `-` for negatives; `Bool` `true`/`false`;
   `String` raw without quotes; `List` as `[elem, elem, ...]` recursively; enum
-  values as `EnumName.Value`.
-- Reserved builtin names (cannot be user function/class/interface names;
-  `T009`): `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
+  values as `EnumName.Value`; records as `Name(component, ...)` recursively.
+- Reserved builtin names (cannot be user function/class/interface/enum/record
+  names; `T009`): `print`, `println`, `toString`, `len`, `push`, `panic`,
+  `assert`.
 
 ## 8. Program entry point
 
@@ -617,7 +655,7 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 
 ## 10. Out of scope for this draft
 
-Not implemented yet: `record`, `sealed`, interface inheritance and default
+Not implemented yet: `sealed`, interface inheritance and default
 methods, class/type patterns and variable-binding patterns in `match`, type
 tests/casts, user-defined generics, modules and imports, visibility modifiers
 (`public`/`private`), static members, secondary constructors, method

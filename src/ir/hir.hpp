@@ -351,6 +351,7 @@ struct HirFunction {
 
 struct HirClassInfo {
     std::string name;
+    bool is_record = false;
     int parent_index = -1;
     int field_count = 0; // total fields including inherited ones
     int ctor_arity = 0;  // own constructor parameters

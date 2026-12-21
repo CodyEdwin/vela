@@ -50,10 +50,16 @@ public:
 class InstanceObj final : public GcObject {
 public:
     int class_id = -1;
+    bool is_record = false;
+    std::string type_name;
     std::vector<Value> fields;
 
-    InstanceObj(int class_id, std::size_t field_count)
-        : GcObject(GcKind::Instance), class_id(class_id), fields(field_count, Value{Unit{}}) {}
+    InstanceObj(int class_id, std::size_t field_count, std::string type_name, bool is_record)
+        : GcObject(GcKind::Instance),
+          class_id(class_id),
+          is_record(is_record),
+          type_name(std::move(type_name)),
+          fields(field_count, Value{Unit{}}) {}
 };
 
 // An enum constant value. Equality is structural by (enum_index, value_index),
@@ -88,7 +94,8 @@ public:
 
     StringObj* allocate_string(std::string data);
     ListObj* allocate_list();
-    InstanceObj* allocate_instance(int class_id, std::size_t field_count);
+    InstanceObj* allocate_instance(int class_id, std::size_t field_count, std::string type_name,
+                                   bool is_record);
     EnumObj* allocate_enum(int enum_index, int value_index, std::string display);
 
     // Marks everything reachable from the roots visited by `visit_roots`, then

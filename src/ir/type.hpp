@@ -41,29 +41,30 @@ struct Type {
     TypeKind kind = TypeKind::Error;
     std::shared_ptr<const Type> element; // only meaningful when kind == List
     std::string class_name;              // class or interface name for nominal types
+    bool record = false;                 // true when kind == Class names a record
 
-    static Type error() { return Type{TypeKind::Error, {}, {}}; }
-    static Type unit() { return Type{TypeKind::Unit, {}, {}}; }
-    static Type int_type() { return Type{TypeKind::Int, {}, {}}; }
-    static Type bool_type() { return Type{TypeKind::Bool, {}, {}}; }
-    static Type string_type() { return Type{TypeKind::String, {}, {}}; }
+    static Type error() { return Type{TypeKind::Error, {}, {}, false}; }
+    static Type unit() { return Type{TypeKind::Unit, {}, {}, false}; }
+    static Type int_type() { return Type{TypeKind::Int, {}, {}, false}; }
+    static Type bool_type() { return Type{TypeKind::Bool, {}, {}, false}; }
+    static Type string_type() { return Type{TypeKind::String, {}, {}, false}; }
     // The bottom type of expressions that never produce a value (e.g. panic).
-    static Type never() { return Type{TypeKind::Never, {}, {}}; }
+    static Type never() { return Type{TypeKind::Never, {}, {}, false}; }
 
     static Type list_of(const Type& element_type) {
-        return Type{TypeKind::List, std::make_shared<Type>(element_type), {}};
+        return Type{TypeKind::List, std::make_shared<Type>(element_type), {}, false};
     }
 
-    static Type class_type(std::string name) {
-        return Type{TypeKind::Class, {}, std::move(name)};
+    static Type class_type(std::string name, bool is_record = false) {
+        return Type{TypeKind::Class, {}, std::move(name), is_record};
     }
 
     static Type interface_type(std::string name) {
-        return Type{TypeKind::Interface, {}, std::move(name)};
+        return Type{TypeKind::Interface, {}, std::move(name), false};
     }
 
     static Type enum_type(std::string name) {
-        return Type{TypeKind::Enum, {}, std::move(name)};
+        return Type{TypeKind::Enum, {}, std::move(name), false};
     }
 
     Type element_type() const {
@@ -75,6 +76,7 @@ struct Type {
     bool is_valid() const { return kind != TypeKind::Error; }
     bool is_list() const { return kind == TypeKind::List; }
     bool is_class() const { return kind == TypeKind::Class; }
+    bool is_record() const { return kind == TypeKind::Class && record; }
     bool is_interface() const { return kind == TypeKind::Interface; }
     bool is_enum() const { return kind == TypeKind::Enum; }
     bool is_never() const { return kind == TypeKind::Never; }
@@ -86,7 +88,8 @@ struct Type {
     // interpolation.
     bool is_printable() const {
         return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String ||
-               kind == TypeKind::List || kind == TypeKind::Enum;
+               kind == TypeKind::List || kind == TypeKind::Enum ||
+               (kind == TypeKind::Class && record);
     }
 
     // Types that support == and !=. Lists and class instances compare by
@@ -94,7 +97,7 @@ struct Type {
     // until its semantics are fixed.
     bool is_equality_comparable() const {
         return kind == TypeKind::Int || kind == TypeKind::Bool || kind == TypeKind::String ||
-               kind == TypeKind::Enum;
+               kind == TypeKind::Enum || (kind == TypeKind::Class && record);
     }
 
     std::string name() const {

@@ -138,6 +138,7 @@ struct FunctionBytecode {
 
 struct ClassBytecode {
     std::string name;
+    bool is_record = false;
     int parent_index = -1;
     int field_count = 0;
     int ctor_arity = 0;

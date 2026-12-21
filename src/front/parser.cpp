@@ -16,7 +16,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwIn:
         case TokenKind::KwExtends:
         case TokenKind::KwImplements:
-        case TokenKind::KwRecord:
         case TokenKind::KwSealed:
         case TokenKind::KwImport:
         case TokenKind::KwModule:
@@ -160,7 +159,8 @@ void Parser::synchronize_top_level() {
     while (!at(TokenKind::EndOfFile)) {
         if (brace_depth == 0) {
             if (at(TokenKind::KwClass) || at(TokenKind::KwInterface) || at(TokenKind::KwEnum) ||
-                is_future_reserved(peek().kind) || looks_like_function_start(pos_)) {
+                at(TokenKind::KwRecord) || is_future_reserved(peek().kind) ||
+                looks_like_function_start(pos_)) {
                 return;
             }
         }
@@ -206,6 +206,17 @@ Program Parser::parse_program() {
             std::optional<EnumDecl> enum_decl = parse_enum();
             if (enum_decl) {
                 program.enums.push_back(std::move(*enum_decl));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
+        } else if (at(TokenKind::KwRecord)) {
+            const std::size_t before = pos_;
+            std::optional<RecordDecl> record_decl = parse_record();
+            if (record_decl) {
+                program.records.push_back(std::move(*record_decl));
             } else {
                 if (pos_ == before) {
                     advance();
@@ -614,6 +625,61 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
         decl.span = merge_spans(kw.span, last.span);
     }
+    return decl;
+}
+
+std::optional<RecordDecl> Parser::parse_record() {
+    const Token& kw = advance(); // 'record'
+    const Token* name =
+        expect_token(TokenKind::Identifier, "P001", "expected a record name after 'record'");
+    if (name == nullptr) {
+        return std::nullopt;
+    }
+    RecordDecl decl;
+    decl.name = name->text;
+    decl.name_span = name->span;
+    decl.span = kw.span;
+
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after the record name")) {
+        return std::nullopt;
+    }
+    if (!at(TokenKind::RParen)) {
+        while (true) {
+            const Span component_start = peek().span;
+            std::optional<TypeRef> type = parse_type_ref();
+            if (!type) {
+                return std::nullopt;
+            }
+            const Token* component_name =
+                expect_token(TokenKind::Identifier, "P001", "expected a component name");
+            if (component_name == nullptr) {
+                return std::nullopt;
+            }
+            RecordComponent component;
+            component.name = component_name->text;
+            component.name_span = component_name->span;
+            component.type = std::move(*type);
+            component.span = merge_spans(component_start, component_name->span);
+            decl.components.push_back(std::move(component));
+            if (match(TokenKind::Comma)) {
+                if (at(TokenKind::RParen)) {
+                    break; // trailing comma
+                }
+                continue;
+            }
+            break;
+        }
+    }
+    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after record components")) {
+        return std::nullopt;
+    }
+    const Token* semi = expect_token(TokenKind::Semicolon, "P006",
+                                     "expected ';' after record declaration");
+    if (semi == nullptr) {
+        return std::nullopt;
+    }
+    decl.span = merge_spans(kw.span, semi->span);
+    decl.span.end = semi->span.end;
     return decl;
 }
 

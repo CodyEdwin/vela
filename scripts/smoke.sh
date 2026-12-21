@@ -144,6 +144,26 @@ EOF
 )
 check_output "$ROOT/examples/enums.vela" "$enums_expected"
 
+records_expected=$(cat <<'EOF'
+Point(1, 2)
+p=Point(1, 2), x=1, y=2
+true
+true
+false
+Line(Point(1, 2), Point(3, 4))
+line=Line(Point(1, 2), Point(3, 4))
+true
+true
+point Point(0, 0)
+point Point(1, 2)
+point Point(3, 4)
+Labeled(home, Point(1, 2))
+Labeled(home, Point(1, 2))
+true
+EOF
+)
+check_output "$ROOT/examples/records.vela" "$records_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 Void main() {
@@ -231,7 +251,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.5\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.6\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

@@ -66,6 +66,8 @@ private:
         Span name_span;
         Span span;
         const ClassDecl* decl = nullptr;
+        const RecordDecl* record_decl = nullptr;
+        bool is_record = false;
         bool has_parent = false;
         std::string parent_name;
         Span parent_span;
@@ -116,18 +118,24 @@ private:
     void register_interface_shell(const InterfaceDecl& decl);
     void register_interface_members(const InterfaceDecl& decl, int interface_index);
     void register_class_shell(const ClassDecl& decl);
+    void register_record_shell(const RecordDecl& decl);
     void register_function(const FunctionDecl& decl);
     void register_class_members(const ClassDecl& decl, int class_index);
+    void register_record_members(const RecordDecl& decl, int class_index);
     void finalize_class_hierarchy();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
     HirFunction check_method_function(const FunctionInfo& info);
     HirFunction check_constructor_function(const FunctionInfo& info);
+    HirFunction check_record_constructor_function(const FunctionInfo& info);
     void reset_function_state();
     const ClassInfo* find_class(const std::string& name) const;
     const InterfaceInfo* find_interface(const std::string& name) const;
     const EnumInfo* find_enum(const std::string& name) const;
     const ClassInfo* class_at(int class_index) const;
+    Type class_type_of(const ClassInfo& cls) const {
+        return Type::class_type(cls.name, cls.is_record);
+    }
     std::optional<ResolvedField> lookup_field(int class_index, const std::string& name) const;
     std::optional<ResolvedMethod> lookup_method(int class_index, const std::string& name) const;
     bool class_derives_from(const std::string& derived, const std::string& base) const;
@@ -174,6 +182,7 @@ private:
     std::unordered_map<std::string, int> interface_index_;
     std::vector<EnumInfo> enums_;
     std::unordered_map<std::string, int> enum_index_;
+    std::vector<int> record_class_indices_; // program.records[i] -> class/record index
     int main_index_ = -1;
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;

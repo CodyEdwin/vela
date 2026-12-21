@@ -9,10 +9,10 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M1 vertical slice** (v0.1.0). The compiler handles the M1
-subset end to end; planned features are listed in the README roadmap and spec §10.
-Do not pretend unimplemented syntax works; reserved keywords must produce clear
-errors.
+Current milestone: **M3-dev** (v0.6.0-dev). The compiler supports the M1/M2
+subset plus classes, inheritance, interfaces, enums, `match`, and records end to
+end; planned features are listed in the README roadmap and spec §10. Do not
+pretend unimplemented syntax works; reserved keywords must produce clear errors.
 
 ## Rules
 
@@ -72,16 +72,17 @@ errors.
 - `src/common/` — source manager (newline/BOM normalisation, line index), spans,
   diagnostics, text/JSON renderers, version.
 - `src/ir/` — `builtins.hpp`, `operators.hpp`, `type.hpp` (primitive/List/class/
-  interface/enum/Never), `hir.hpp` (includes enum values and match arms),
-  `bytecode.hpp`, `value.hpp` (runtime `Value` pointers + `ConstantValue` with
-  `EnumConstant`).
+  interface/enum/record/Never), `hir.hpp` (includes enum values, match arms,
+  record flags), `bytecode.hpp`, `value.hpp` (runtime `Value` pointers +
+  `ConstantValue` with `EnumConstant`).
 - `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
 - `src/middle/` — `bytecode_compiler.*`, `pipeline.*` (`compile_program`).
 - `src/vm/` — `heap.*` (GC heap: `GcObject`, `StringObj`, `ListObj`,
-  `InstanceObj`), `vm.*` (interpreter, runtime errors, stack traces).
+  `InstanceObj` including records with structural equality/printing), `vm.*`
+  (interpreter, runtime errors, stack traces).
 - `src/cli/` — `main.cpp` (`vela run|check|version|help`, `--json`).
 - `tests/` — framework, helpers, and unit tests per subsystem.
-- `docs/` — spec, grammar, diagnostics, architecture.
+- `docs/` — spec, grammar, diagnostics, architecture, GUI/TUI roadmap.
 - `examples/` — runnable sample programs; `scripts/smoke.sh` exercises them.
 - `stdlib/` — reserved for M4 core modules (empty in M1).
 
@@ -106,21 +107,26 @@ Void main() {
 ```
 
 Types: `Int` (wrapping 64-bit), `Bool`, `String`, `List<T>` (mutable, GC-managed),
-class types, interface types, enum types, `Void` (return-only), internal bottom
-type `Never`. Builtins: `print(x)`, `println()`, `println(x)`, `toString(x)`,
-`len(x)`, `push(list, value)`, `panic(message)`, `assert(condition)`. Statements
-end with semicolons. Declarations are type-first: `final Int x = 1;`,
-`Int add(Int a, Int b) { ... }`, `Void main() { ... }`. Classes have primary
-constructor fields (`final` = immutable, plain = mutable), body fields, methods,
-`this`, single inheritance (`extends Parent(args)`), and interfaces
-(`implements I`) with virtual dispatch. Enums: `enum Color { Red, Green, Blue }`;
-constants `Color.Red`; `match (value) { pattern => expression, ... }` with
-literals, enum constants, and `_`, exhaustiveness checking. No visibility,
-interfaces extending interfaces, or default methods yet. Diagnostics are
-documented in `docs/diagnostics.md`.
+class types, interface types, enum types, record types, `Void` (return-only),
+internal bottom type `Never`. Builtins: `print(x)`, `println()`, `println(x)`,
+`toString(x)`, `len(x)`, `push(list, value)`, `panic(message)`,
+`assert(condition)`. Statements end with semicolons. Declarations are type-first:
+`final Int x = 1;`, `Int add(Int a, Int b) { ... }`, `Void main() { ... }`.
+Classes have primary constructor fields (`final` = immutable, plain = mutable),
+body fields, methods, `this`, single inheritance (`extends Parent(args)`), and
+interfaces (`implements I`) with virtual dispatch. Enums:
+`enum Color { Red, Green, Blue }`; constants `Color.Red`; `match (value)
+{ pattern => expression, ... }` with literals, enum constants, and `_`,
+exhaustiveness checking. Records: `record Point(Int x, Int y);` with immutable
+components, structural `==`/`!=`, and `Name(component, ...)` printing. No
+visibility, interfaces extending interfaces, or default methods yet. Diagnostics
+are documented in `docs/diagnostics.md`.
 
 ## History
 
 - **0.1.0** — M1 vertical slice: lexer, parser, type checker/HIR, bytecode compiler,
   stack VM, diagnostics (text/JSON), CLI (`run`, `check`), unit + smoke tests,
   specification/grammar/diagnostics/architecture docs.
+- **0.4.0-dev** — Type-first Java-style syntax overhaul and single inheritance.
+- **0.5.0-dev** — Enums and exhaustive `match` expressions.
+- **0.6.0-dev** — Records with structural equality and printing.

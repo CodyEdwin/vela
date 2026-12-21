@@ -9,14 +9,15 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.5.0-dev (M3 in progress).** The full pipeline works end to end:
+> **Status: 0.6.0-dev (M3 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with virtual dispatch, enums with exhaustive `match`
-> expressions, `List<T>`, `for` loops, string interpolation, and
-> `panic`/`assert`. Records/sealed types, null safety, visibility, closures,
-> `Result`, modules, the standard library, and the AI/agent tooling are next —
-> see [Roadmap](#roadmap).
+> expressions, records with structural equality, `List<T>`, `for` loops, string
+> interpolation, and `panic`/`assert`. Sealed types, null safety, visibility,
+> closures, `Result`, modules, the standard library, and the AI/agent tooling
+> are next — see [Roadmap](#roadmap). GUI and terminal (TUI) applications are
+> first-class long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
 ## A taste of Vela
 
@@ -85,6 +86,7 @@ Void main() {
   - `Int add(Int a, Int b) { return a + b; }`
   - `Void main() { ... }`
   - `class Point(final Int x, Int y) { ... }`
+  - `record Point(Int x, Int y);`
   - `for (Int i in 0..5) { ... }` / `for (Shape s in shapes) { ... }`
 - **Semicolons are required** after statements, fields, and interface method
   signatures. Newlines are ordinary whitespace.
@@ -106,6 +108,9 @@ Void main() {
   `Color.Red`; `match (value) { pattern => expression, ... }` with literal,
   enum-constant, and `_` wildcard patterns; exhaustive checking for enums and
   `Bool`; required wildcard for `Int`/`String`; arm result type checking.
+- **Records:** `record Point(Int x, Int y);` creates immutable tuple values with
+  component access (`p.x`), structural equality (`p == Point(1, 2)`), and
+  `Name(x, y)` printing, usable in lists/fields/returns.
 
 ## Quick start
 
@@ -157,7 +162,7 @@ Void main() {
 
 More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
-`inheritance`, and `enums`.
+`inheritance`, `enums`, and `records`.
 
 ### Diagnostics
 
@@ -195,9 +200,9 @@ error[R001]: division by zero
 - **Syntax:** type-first declarations, `final`, required semicolons, comments
   (`//`, `/* */`), integer separators, string escapes/interpolation/nesting.
 - **Types:** `Int` (wrapping 64-bit), `Bool`, `String` (UTF-8 bytes),
-  `List<T>`, `Void`, classes, interfaces, enums, internal bottom type `Never`.
-  Assignability covers class-to-interface, class-to-enum is rejected,
-  subclass-to-superclass, and enum equality; lists are invariant.
+  `List<T>`, `Void`, classes, interfaces, enums, records, internal bottom type
+  `Never`. Assignability covers class-to-interface, subclass-to-superclass, and
+  exact nominal matches for enums/records; lists are invariant.
 - **Functions:** top-level functions, recursion, forward references, return-path
   checking, no overloading.
 - **Control flow:** `if`/`else if`/`else`, `while`, typed `for` over lists and
@@ -212,25 +217,28 @@ error[R001]: division by zero
   constants, `Enum.Value` access, printing/equality, and `match` expressions with
   literal/enum/wildcard patterns, exhaustiveness checks, duplicate/unreachable arm
   checks, and common result typing.
+- **Records:** top-level `record` declarations with immutable components,
+  constructor-call syntax, field reads, structural `==`/`!=`, and
+  `Name(component, ...)` printing (including nested records and lists).
 - **Builtins:** `print`, `println`, `toString`, `len`, `push`, `panic`, `assert`.
-- **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, instances,
-  and enum values; stack traces; malformed-bytecode checks (`R090`/`R091`).
+- **Runtime:** precise non-moving mark-and-sweep GC for strings, lists, class
+  instances, records, and enum values; stack traces; malformed-bytecode checks
+  (`R090`/`R091`).
 - **CLI:** `run`, `check`, `version`, `help`, `--json`.
 - **Quality:** unit tests per subsystem, smoke tests through the real CLI,
   UBSan-clean test run, CMake + Make builds, warnings-as-errors, `-fno-rtti`.
 
 ### Not implemented yet
 
-Records and sealed types, class/type/variable-binding patterns in `match`,
-interface inheritance and default methods, type tests/casts, user-defined
-generics, modules/imports, visibility modifiers, static members, secondary
-constructors, `super`, closures/first-class functions, `Map` and other
-collections, `Result`/`?`, null safety, standard library modules, formatter,
-package manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved
-keywords such as `record`, `sealed`, and `import` produce a clear "reserved for
-a future version" error.
+Sealed types, class/type/variable-binding patterns in `match`, interface
+inheritance and default methods, type tests/casts, user-defined generics,
+modules/imports, visibility modifiers, static members, secondary constructors,
+`super`, closures/first-class functions, `Map` and other collections,
+`Result`/`?`, null safety, standard library modules, formatter, package manager,
+test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
+`sealed` and `import` produce a clear "reserved for a future version" error.
 
-GUI applications are a planned first-class use case; see
+GUI and terminal (TUI) applications are planned first-class use cases; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
 ## Design decisions (locked for v0.x)
@@ -253,15 +261,15 @@ GUI applications are a planned first-class use case; see
 - **M2 — Real programs (done):** GC heap, strings/interpolation, `List<T>`,
   loops/ranges, `break`/`continue`, `toString`/`len`/`push`/`panic`/`assert`.
 - **M3 — OOP and safety (in progress):** classes, inheritance, interfaces,
-  virtual dispatch, field hiding, constructors, enums, and `match` (done);
-  records/sealed types, richer patterns, null safety, visibility still to come.
+  virtual dispatch, field hiding, constructors, enums, `match`, and records
+  (done); sealed types, richer patterns, null safety, visibility still to come.
 - **M4 — Scale:** closures/first-class functions, `Result`/`?`, user-defined
   generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON
   AST/docs, REPL.
 - **M6 — Agent layer + native modules:** capability manifests, sandbox limits,
-  bytecode verifier, C-ABI native modules, `vela mcp`; GUI groundwork per
-  `docs/gui-roadmap.md`.
+  bytecode verifier, C-ABI native modules, `vela mcp`; GUI and TUI groundwork
+  per `docs/gui-roadmap.md`.
 - **M7 — Later:** LSP, debugger, structured concurrency, optional native backend.
 
 ## Project layout
@@ -276,7 +284,7 @@ src/
   cli/      vela executable
 stdlib/     planned core modules (partly written in Vela itself)
 tests/      unit, conformance, diagnostic goldens, fuzz targets
-docs/       specification, grammar, diagnostics, architecture, GUI roadmap
+docs/       specification, grammar, diagnostics, architecture, GUI/TUI roadmap
 examples/   sample programs
 scripts/    smoke test runner
 ```
@@ -289,7 +297,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design
-- [`docs/gui-roadmap.md`](docs/gui-roadmap.md) — GUI plan
+- [`docs/gui-roadmap.md`](docs/gui-roadmap.md) — GUI and TUI plan
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 
 ## License

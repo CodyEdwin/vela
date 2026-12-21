@@ -1,0 +1,37 @@
+record Point(Int x, Int y);
+
+record Line(Point start, Point end);
+
+record Labeled(String label, Point at);
+
+String show(Line line) {
+    return "line={line}";
+}
+
+Void main() {
+    Point p = Point(1, 2);
+    Point q = Point(1, 2);
+    Point r = Point(3, 4);
+
+    println(p);
+    println("p={p}, x={p.x}, y={p.y}");
+    println(p == q);
+    println(p != r);
+    println(p == r);
+
+    Line line = Line(p, r);
+    println(line);
+    println(show(line));
+    println(line.start == Point(1, 2));
+    println(Line(Point(1, 2), Point(3, 4)) == line);
+
+    List<Point> points = [Point(0, 0), p, r];
+    for (Point item in points) {
+        println("point {item}");
+    }
+
+    Labeled labeled = Labeled("home", p);
+    println(labeled);
+    println("{labeled}");
+    println(labeled == Labeled("home", Point(1, 2)));
+}

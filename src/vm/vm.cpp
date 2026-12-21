@@ -492,8 +492,9 @@ std::expected<void, RuntimeError> Vm::run() {
                 if (klass.field_count < 0) {
                     return invalid("negative field count for class '" + klass.name + "'");
                 }
-                InstanceObj* instance =
-                    heap_.allocate_instance(class_index, static_cast<std::size_t>(klass.field_count));
+                InstanceObj* instance = heap_.allocate_instance(
+                    class_index, static_cast<std::size_t>(klass.field_count), klass.name,
+                    klass.is_record);
                 stack_.push_back(Value{instance});
                 break;
             }

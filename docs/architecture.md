@@ -193,8 +193,10 @@ vertical slice small and correct, and defers these without changing the pipeline
   no special loop opcodes. Enums are represented by `EnumObj` constants
   (`enum_index`, `value_index`, display string) materialized from
   `ConstantValue::EnumConstant`; `match` compiles to a hidden scrutinee slot,
-  equality tests against pattern constants, jumps, and a typed fallback. M5/M6
-  may tune the GC (generational/compaction) if benchmarks justify it.
+  equality tests against pattern constants, jumps, and a typed fallback. Records
+  reuse `InstanceObj` with a `is_record` flag and type-name metadata, giving
+  structural equality and `Name(...)` printing without new opcodes. M5/M6 may
+  tune the GC (generational/compaction) if benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

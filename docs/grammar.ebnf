@@ -1,8 +1,8 @@
-(* Vela grammar — Draft 0.4 (M3 in progress)
+(* Vela grammar — Draft 0.6 (M3 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
-program          = { NEWLINE | ";" | function_decl | class_decl | interface_decl | enum_decl } EOF ;
+program          = { NEWLINE | ";" | function_decl | class_decl | interface_decl | enum_decl | record_decl } EOF ;
 
 (* Declarations are type-first: no `fun`, no `->`, no `val`/`var`. *)
 
@@ -25,8 +25,11 @@ interface_method = type IDENT "(" [ param_list ] ")" ";" ;
 enum_decl        = "enum" IDENT "{" { NEWLINE | enum_value ( "," | ";" ) } [ enum_value [ "," | ";" ] ] "}" ;
 enum_value       = IDENT ;
 
-(* Only built-in type names and declared classes/interfaces exist; sema validates
-   arity and rejects unknown names. *)
+record_decl      = "record" IDENT "(" [ record_component { "," record_component } [ "," ] ] ")" ";" ;
+record_component = type IDENT ;
+
+(* Only built-in type names and declared classes/interfaces/enums/records exist;
+   sema validates arity and rejects unknown names. *)
 type             = IDENT [ "<" type { "," type } ">" ] ;
 
 block            = "{" { NEWLINE | ";" | statement } "}" ;
@@ -114,7 +117,7 @@ NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normal
 
 (* Keywords — implemented in this draft:
      break class continue else enum extends false final for if implements in
-     interface match return this true while
+     interface match record return this true while
    Reserved for future milestones (P007 in declaration/statement position):
-     as import is module null private public record sealed type
+     as import is module null private public sealed type
    `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)
