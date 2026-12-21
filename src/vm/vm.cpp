@@ -749,7 +749,9 @@ std::expected<void, RuntimeError> Vm::run() {
                 if (result == nullptr) {
                     return invalid("ResultPayload on a non-Result value");
                 }
-                stack_.push_back(std::move(result->payload));
+                // Results are immutable values; copy the payload so aliases of
+                // the same Result object remain intact for later matches/? uses.
+                stack_.push_back(result->payload);
                 break;
             }
             case OpCode::CallBuiltin: {
