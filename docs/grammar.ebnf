@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.17 (M3/M4 in progress)
+(* Vela grammar — Draft 0.18 (M3/M4 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -6,7 +6,9 @@ program          = [ package_decl ] { import_decl } { NEWLINE | ";" | top_decl }
 
 (* Top-level declarations are package-private by default; "public" exports them. *)
 top_decl         = [ "public" ]
-                   ( function_decl | class_decl | interface_decl | enum_decl | record_decl ) ;
+                   ( function_decl | class_decl | interface_decl | enum_decl | record_decl
+                   | test_decl ) ;
+test_decl        = "test" STRING block ;   (* contextual 'test'; simple non-empty name *)
 
 package_decl     = "package" qualified_name ";" ;
 import_decl      = "import" qualified_name [ "." "*" ] ";" ;

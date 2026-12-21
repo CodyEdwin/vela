@@ -10,7 +10,7 @@ namespace vela {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 5;
+constexpr std::uint32_t kVersion = 6;
 constexpr unsigned char kMagic[4] = {'V', 'E', 'L', 'C'};
 constexpr std::uint32_t kMaxItems = 10000000U;
 constexpr int kMaxTypeDepth = 64;
@@ -287,7 +287,7 @@ bool encode_artifact(const CompiledArtifact& artifact, std::string& out, std::st
     const BytecodeProgram& program = artifact.program;
     if (program.functions.size() > kMaxItems || program.classes.size() > kMaxItems ||
         program.enums.size() > kMaxItems || program.selectors.size() > kMaxItems ||
-        artifact.sources.size() > kMaxItems) {
+        program.tests.size() > kMaxItems || artifact.sources.size() > kMaxItems) {
         error = "compiled artifact is too large";
         return false;
     }
@@ -346,6 +346,12 @@ bool encode_artifact(const CompiledArtifact& artifact, std::string& out, std::st
     }
     put_i32(out, program.interface_count);
     put_i32(out, program.main_index);
+
+    put_u32(out, static_cast<std::uint32_t>(program.tests.size()));
+    for (const TestInfo& test : program.tests) {
+        put_string(out, test.name);
+        put_i32(out, test.function_index);
+    }
 
     put_u32(out, static_cast<std::uint32_t>(artifact.sources.size()));
     for (const SourceSnapshot& source : artifact.sources) {
@@ -467,6 +473,23 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
         body.fail("invalid interface count in bytecode");
     }
     program.main_index = body.i32();
+
+    const std::uint32_t test_count = body.count(1);
+    program.tests.reserve(test_count);
+    for (std::uint32_t i = 0; i < test_count && body.ok(); ++i) {
+        TestInfo test;
+        test.name = body.str();
+        test.function_index = body.i32();
+        if (!body.ok()) {
+            break;
+        }
+        if (test.function_index < 0 ||
+            static_cast<std::size_t>(test.function_index) >= program.functions.size()) {
+            body.fail("test function index out of range in bytecode");
+            break;
+        }
+        program.tests.push_back(std::move(test));
+    }
 
     const std::uint32_t source_count = body.count(1);
     artifact.sources.reserve(source_count);

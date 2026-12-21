@@ -458,8 +458,15 @@ struct HirEnumInfo {
     std::vector<std::string> values;
 };
 
+struct HirTest {
+    std::string name;
+    int function_index = -1;
+    Span span;
+};
+
 struct HirProgram {
     std::vector<HirFunction> functions;
+    std::vector<HirTest> tests;
     std::vector<HirClassInfo> classes;
     std::vector<HirEnumInfo> enums;
     std::vector<std::string> interface_methods;

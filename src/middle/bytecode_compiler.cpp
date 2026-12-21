@@ -56,6 +56,10 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
     hir_ = &program;
     BytecodeProgram bytecode;
     bytecode.main_index = program.main_index;
+    bytecode.tests.reserve(program.tests.size());
+    for (const HirTest& test : program.tests) {
+        bytecode.tests.push_back(TestInfo{test.name, test.function_index});
+    }
 
     selectors_.clear();
     const auto intern_selector = [&](const std::string& name) {

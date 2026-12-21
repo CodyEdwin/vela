@@ -810,6 +810,13 @@ private:
                     rewrite_type_ref(i, component.type);
                 }
             }
+            for (TestDecl& test : program.tests) {
+                RewriteContext ctx;
+                ctx.unit = i;
+                if (test.body) {
+                    rewrite_block(ctx, *test.body);
+                }
+            }
         }
     }
 
@@ -831,6 +838,9 @@ private:
             }
             for (RecordDecl& record : program.records) {
                 merged.records.push_back(std::move(record));
+            }
+            for (TestDecl& test : program.tests) {
+                merged.tests.push_back(std::move(test));
             }
         }
         return merged;

@@ -4,6 +4,38 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.18.0-dev: built-in test blocks and `vela test`
+
+### Added
+
+- **Test declarations:** contextual top-level `test "name" { statements }`
+  blocks with non-empty plain string names (`P001`/`P002` on missing/empty/
+  interpolated names, missing body, or `public`), unique across the compiled
+  program (`T009`). `test` remains usable as an ordinary identifier elsewhere.
+- **Test semantics:** each test body is type-checked as a hidden zero-parameter
+  `Void` function in its package/import scope with its own locals (`return;`
+  allowed, `break`/`continue` restricted to loops, `this` restricted to class/
+  interface contexts, values rejected from `return`); normal diagnostics apply.
+  Tests are compiled as `<test:name>` functions appended after regular
+  functions and lambdas and are not callable from Vela. `assert` (`R005`) and
+  `panic` (`R004`) fail tests.
+- **CLI runner:** `vela test <file.vela|file.vpk>` compiles source with
+  `require_main=false` (so test-only files work), runs every test in a fresh VM,
+  captures output, and reports `ok <name>` / `FAIL <name>` plus `N tests,
+  P passed, F failed` (failure diagnostics and captured output on stderr).
+  Prints `no tests found` and exits 0 when there are no tests; exits 1 on
+  compile/test failure and 2 on usage/I/O/archive errors. `--json` emits
+  `{"ok":...,"passed":N,"failed":N,"tests":[{"name":...,"status":"pass"|"fail",
+  "error":{...}?}]}`. `.vpk` archives carry tests so `vela test app.vpk` works.
+- **Metadata/codec:** `HirProgram::tests` and `BytecodeProgram::tests`
+  `{name, function_index}` metadata; `VELC` bumped to version 6 with tests
+  encoded after `main_index` and validated on decode (out-of-range test indices
+  rejected).
+- New `tests/test_blocks_tests.cpp` (19 tests, 274 total), `examples/test_blocks.vela`
+  + smoke coverage for pass/fail/JSON/no-tests/`.vpk`; updated spec Draft 0.18
+  §4.8, grammar, diagnostics (`P001`/`P002`/`T009`), packaging VELC v6, README,
+  AGENTS, architecture, and help; CLI version is now `0.18.0-dev`.
+
 ## [Unreleased] — 0.17.0-dev: closures and first-class functions
 
 ### Added

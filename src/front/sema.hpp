@@ -155,6 +155,7 @@ private:
     void finalize_sealed_types();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
+    HirFunction check_test_function(const TestDecl& test);
     HirFunction check_method_function(const FunctionInfo& info);
     HirFunction check_interface_default_function(const FunctionInfo& info);
     HirFunction check_constructor_function(const FunctionInfo& info);

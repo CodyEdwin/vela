@@ -38,6 +38,7 @@ private:
     bool looks_like_lambda() const;
 
     std::optional<FunctionDecl> parse_function();
+    std::optional<TestDecl> parse_test();
     std::optional<ClassDecl> parse_class();
     std::optional<InterfaceDecl> parse_interface();
     std::optional<EnumDecl> parse_enum();

@@ -373,6 +373,13 @@ struct LambdaExpr final : Expr {
     explicit LambdaExpr(Span span) : Expr(ExprKind::Lambda, span) {}
 };
 
+struct TestDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::unique_ptr<BlockStmt> body;
+};
+
 struct FunctionDecl {
     std::string name;
     Span name_span;
@@ -483,6 +490,7 @@ struct Program {
     std::vector<InterfaceDecl> interfaces;
     std::vector<EnumDecl> enums;
     std::vector<RecordDecl> records;
+    std::vector<TestDecl> tests;
 };
 
 } // namespace vela

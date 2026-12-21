@@ -170,9 +170,31 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
                 break;
         }
     }
-    hir.functions.reserve(functions_.size() + lambda_functions_.size());
+    struct PendingTest {
+        const TestDecl* decl = nullptr;
+        HirFunction function;
+    };
+    std::unordered_set<std::string> test_names;
+    std::vector<PendingTest> pending_tests;
+    pending_tests.reserve(program.tests.size());
+    for (const TestDecl& test : program.tests) {
+        if (!test_names.insert(test.name).second) {
+            diagnostics_.error("T009", test.name_span, "duplicate test '" + test.name + "'");
+        }
+        pending_tests.push_back(PendingTest{&test, check_test_function(test)});
+    }
+    hir.functions.reserve(functions_.size() + lambda_functions_.size() +
+                          pending_tests.size());
     for (HirFunction& lambda_function : lambda_functions_) {
         hir.functions.push_back(std::move(lambda_function));
+    }
+    const int test_base = static_cast<int>(hir.functions.size());
+    hir.tests.reserve(pending_tests.size());
+    for (std::size_t i = 0; i < pending_tests.size(); ++i) {
+        const int function_index = test_base + static_cast<int>(i);
+        hir.tests.push_back(HirTest{pending_tests[i].decl->name, function_index,
+                                    pending_tests[i].decl->span});
+        hir.functions.push_back(std::move(pending_tests[i].function));
     }
     hir.classes.reserve(classes_.size());
     for (const ClassInfo& cls : classes_) {
@@ -1820,6 +1842,27 @@ HirFunction TypeChecker::check_function(const FunctionDecl& decl, int function_i
         diagnostics_.error("T008", info.name_span,
                            "function '" + info.name + "' must return a value of type " +
                                info.return_type.name() + " on all paths");
+    }
+
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+    pop_scope();
+    return function;
+}
+
+HirFunction TypeChecker::check_test_function(const TestDecl& test) {
+    reset_function_state();
+    current_return_type_ = Type::unit();
+    push_scope();
+
+    HirFunction function;
+    function.name = "<test:" + test.name + ">";
+    function.name_span = test.name_span;
+    function.span = test.span;
+    function.return_type = Type::unit();
+
+    if (test.body) {
+        (void)check_statements(test.body->statements, function.body);
     }
 
     function.local_count = next_slot_;

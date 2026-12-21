@@ -94,8 +94,8 @@ Lexing always continues after an error. The token stream always ends with
 
 | Code | Meaning |
 |---|---|
-| `P001` | Expected a specific token (missing name, `(`, `)`, `=`, `{`, `,`, etc.) |
-| `P002` | Expected an expression |
+| `P001` | Expected a specific token (missing name, `(`, `)`, `=`, `{`, `,`, etc.), including malformed `test` declarations (missing/empty name, missing body, public test) |
+| `P002` | Expected an expression, including interpolated test names in `test` declarations |
 | `P003` | Expected `}` to close a block |
 | `P004` | Expected a type name |
 | `P006` | Missing semicolon after a statement or signature | `expected ';' after statement, found '}'` |
@@ -129,7 +129,7 @@ if any `P` error occurred.
 | `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `final` and parameters; loop variables are immutable) |
 | `T007` | Condition (including a `match` guard) is not `Bool` | `condition must be Bool, found Int` / `match guard must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
-| `T009` | Duplicate declaration (class, function, field, method, parameter, local), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `function 'Empty' conflicts with class 'Empty'` |
+| `T009` | Duplicate declaration (class, function, field, method, parameter, local, test name), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `duplicate test 'same'` |
 | `T010` | Missing or invalid `main` | `program must define 'Void main()'` |
 | `T011` | A `Void` expression used where a value is required (list element, push, index assignment, `Ok`/`Err` payload) | `cannot store a Void value in a list` / `cannot store a Void value in a Result` |
 | `T013` | `Void` used as a variable, parameter, or list element type | `type Void is only allowed as a function return type` |

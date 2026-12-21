@@ -9,7 +9,7 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.17.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.18.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
@@ -21,9 +21,9 @@ no runtime dependencies beyond the C++ standard library. The compiler binary is
 > top-level `public`/package-private visibility, `is`/`as` type tests and casts,
 > `Result<T, E>` with `Ok`/`Err` constructors, result patterns, and `?` error
 > propagation, `.vpk` packaging and classpath libraries, `List<T>`, `for` loops,
-> function types with block lambdas and closures, string interpolation, and
-> `panic`/`assert`. Generics, the standard library, and the AI/agent tooling are
-> next — see
+> function types with block lambdas and closures, built-in `test "name" { ... }`
+> blocks with a `vela test` runner, string interpolation, and `panic`/`assert`.
+> Generics, the standard library, and the AI/agent tooling are next — see
 > [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -166,6 +166,11 @@ Void main() {
   captured `this` fields/methods, named function values, `CallValue` calls with
   left-to-right callee-then-args evaluation, nullable `Func` narrowing/`!`, and
   Result `?` inside lambdas.
+- **Tests:** top-level `test "name" { ... }` blocks compiled as hidden
+  zero-parameter functions (using `assert`/`panic`), unique names (`T009`),
+  checked by `vela check`/`vela run` and executed by `vela test file.vela` or
+  `vela test app.vpk` in isolated VMs with `ok`/`FAIL` output, summaries,
+  `--json`, and failure diagnostics. Tests are embedded in `.vpk` metadata.
 - **Sealed types and patterns:** `sealed class Expr permits Num, Add`, `sealed
   interface Shape permits Circle, Rect, Group`; sealed classes are
   non-instantiable sum roots; `match` supports `Circle c => ...` type patterns,
@@ -222,6 +227,8 @@ vela build Main.vela -o app.vpk   # single source tree build
 vela build --library lib.vela -o lib.vpk  # library package (no main required)
 vela run app.vpk                  # run packaged bytecode
 vela check app.vpk                # validate archive and bytecode
+vela test examples/test_blocks.vela  # compile and run top-level test blocks
+vela test --json app.vpk          # machine-readable test results from a .vpk
 vela list app.vpk                 # list archive entries
 vela check --json bad.vela        # machine-readable diagnostics (stdout)
 vela run --json broken.vela       # JSON diagnostics on stderr, program output on stdout
@@ -229,8 +236,8 @@ vela version
 vela help
 ```
 
-Exit codes: `0` success, `1` compile or runtime error, `2` usage/I/O/archive
-error.
+Exit codes: `0` success/all tests passed/no tests found, `1` compile or test
+failure, `2` usage/I/O/archive error.
 
 ### Hello, Vela
 
@@ -244,8 +251,8 @@ More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
 `interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`,
-`pattern_guards`, `result`, `closures`, and the `package_demo` multi-file
-project. See
+`pattern_guards`, `result`, `closures`, `test_blocks`, and the `package_demo`
+multi-file project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -349,6 +356,12 @@ error[R001]: division by zero
   indirect `CallValue` calls with callee-then-args evaluation, GC-traced
   `ClosureObj` captures, `R090` malformed `MakeClosure`/`CallValue` checks, and
   VELC v5 serialization with function `capture_count` and `Func` types.
+- **Test blocks and runner:** contextual top-level `test "name" { ... }` blocks
+  compiled as hidden `<test:name>` functions with metadata `{name,
+  function_index}` in HIR/bytecode; duplicate names `T009`; `vela test` for
+  `.vela` and `.vpk` inputs with fresh per-test VMs, captured failure output,
+  `ok`/`FAIL` + summary output, `--json`, and no-main test-only compilation;
+  VELC v6 test metadata encoding/validation.
 - **Sealed types and patterns:** `sealed class`/`sealed interface` with optional
   contextual `permits` lists, direct-subtype validation and same-package implicit
   permits (`T038`), non-instantiable sealed classes, class/interface/record type
@@ -365,7 +378,7 @@ error[R001]: division by zero
   names/`extends`/`implements`.
 - **Packaging/toolchain:** `vela build` (source file or `vela.toml` project,
   `--library`, `-o`), deterministic stored-only ZIP `.vpk` writer/reader,
-  `META-INF/MANIFEST.MF`, `VELC` v5 bytecode codec with validation and embedded
+  `META-INF/MANIFEST.MF`, `VELC` v6 bytecode codec with validation and embedded
   source snapshots, `vela run app.vpk`, `vela check app.vpk`, `vela list`, and
   `.vpk` classpath libraries.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists,
@@ -373,7 +386,7 @@ error[R001]: division by zero
   traces;
   malformed-bytecode checks
   (`R090`/`R091`).
-- **CLI:** `run`, `check`, `build`, `list`, `version`, `help`, `--json`,
+- **CLI:** `run`, `check`, `test`, `build`, `list`, `version`, `help`, `--json`,
   `-cp`/`--classpath`, `-o`/`--output`, `--library`.
 - **Quality:** unit tests per subsystem, smoke tests through the real CLI,
   UBSan-clean test run, CMake + Make builds, warnings-as-errors, `-fno-rtti`.
@@ -383,8 +396,7 @@ error[R001]: division by zero
 User-defined generics, a named `module` system beyond packages, static
 members, secondary constructors, `super`, `Map` and other collections,
 field-level flow narrowing/smart casts, standard library modules, dependency
-resolution/repositories, formatter, test blocks, capability sandbox, LSP, and
-`vela mcp`. Reserved keywords such as `module` and `type` produce a clear
+resolution/repositories, formatter, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as `module` and `type` produce a clear
 "reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
@@ -419,8 +431,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   (done).
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
   compilation, classpath `.vpk` libraries, and closures/first-class functions
-  (done); user-defined generics, standard library, and built-in test blocks
-  still to come.
+  built-in test blocks (done); user-defined generics and standard library still
+  to come.
 - **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
   `vela.toml` project manifest, `vela build`/`list`, and archive validation
   (done); dependency resolution, formatter, JSON AST/docs, and REPL still to
@@ -452,7 +464,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 
 ## Documentation
 
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.17)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.18)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

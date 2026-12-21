@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.17 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.18 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -8,7 +8,7 @@ interfaces with multiple interface inheritance, enums, records, sealed types,
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
 propagation, function types (`Func<...>`) with block lambdas and closures,
-flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+built-in test blocks, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -616,6 +616,56 @@ class Rect(final Int width, final Int height) implements Shape { }
   (§5.7). Permitted non-sealed classes may still be extended further, but their
   descendants remain values of the permitted subtype and are covered by a
   pattern for that subtype.
+
+### 4.8 Test blocks
+
+```
+test "addition works" {
+    assert(1 + 2 == 3);
+}
+
+test "closures capture values" {
+    Int base = 10;
+    Func<Int, Int> add = (Int x) { return x + base; };
+    assert(add(5) == 15);
+}
+```
+
+- A **test declaration** is a top-level declaration `test "name" { statements }`.
+  `test` is a contextual identifier: it is recognized only at top level when
+  followed by a string literal (or `{` for a malformed declaration), so it
+  remains usable as a function, variable, or type name elsewhere.
+- The test name must be a non-empty simple string literal without interpolation
+  (`P002` for interpolation, `P001` for an empty/missing name). Test blocks cannot
+  be marked `public` (`P001`) and must have a block body (`P001`).
+- Test names must be unique across the compiled program (`T009`, including
+  tests from multiple packages/units). Duplicate local names inside different
+  tests are fine because each test has its own function scope.
+- A test body is checked like a zero-parameter `Void` function in its file's
+  package/import scope: it can call top-level functions, classes, closures,
+  `Result`, etc., may use `return;` to stop early, and may not use `break`/
+  `continue` outside a loop (`T020`), `this` outside a class/interface context
+  (`T021`), or return a value (`T008`). All normal diagnostics apply. Test
+  functions have synthetic hidden names (`<test:name>`) and are not callable
+  from Vela code; they do not affect `main` or normal `vela run` execution.
+- `assert(condition)` (`R005`) and `panic(message)` (`R004`) are the assertion
+  primitives inside tests: a failing assertion aborts that test and marks it as
+  failed.
+- **Compilation/runner:** test declarations are compiled into hidden functions
+  and recorded as test metadata `{name, function_index}` in HIR and bytecode
+  (`VELC` version 6). `vela test <file.vela|file.vpk>` compiles with no `main`
+  requirement (`require_main = false`) and runs each test in a fresh VM (heap
+  and state isolated between tests), using the test function as the entry
+  point. `vela check`/`vela run` still require `Void main()`.
+- **Runner output:** plain mode prints `ok <name>` for each passing test and
+  `FAIL <name>` for a failure, then the runtime diagnostic and captured test
+  output on stderr, followed by `N tests, P passed, F failed` (singular `test`
+  for one). A run with no test blocks prints `no tests found` and exits `0`.
+  `--json` emits `{"ok":bool,"passed":N,"failed":N,"tests":[{"name":...,
+  "status":"pass"|"fail","error":{"code":...,"message":...}?}]}` to stdout.
+  Exit codes: `0` all passed or no tests, `1` compile error or any test failure,
+  `2` usage/I/O/archive error. Test blocks embedded in `.vpk` archives via
+  `vela build`/`--library` are runnable with `vela test app.vpk`.
 
 ## 5. Expressions
 
@@ -1240,7 +1290,8 @@ an expression; see §5.7).
 
 ## 8. Program entry point
 
-The compiler driver requires a top-level function named `main` declared as
+For normal `run`/`check`/`build` (non-library) compilation, the compiler driver
+requires a top-level function named `main` declared as
 `Void main()` with no parameters and return type `Void`, in the package of the
 explicitly compiled entry file. Missing or malformed entry `main` is `T010`.
 Other packages may define `main`; those functions are ordinary package functions

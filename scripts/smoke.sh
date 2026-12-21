@@ -371,6 +371,54 @@ EOF
 )
 check_output "$ROOT/examples/closures.vela" "$closures_expected"
 
+# ------------------------------------------------------------ test blocks
+tests_expected=$(cat <<'EOF'
+ok addition works
+ok closures capture values
+ok result patterns work
+3 tests, 3 passed, 0 failed
+EOF
+)
+actual=$("$VELA" test "$ROOT/examples/test_blocks.vela") || fail "vela test example failed"
+[ "$actual" = "$tests_expected" ] || fail "unexpected vela test output"
+tests_json=$("$VELA" test --json "$ROOT/examples/test_blocks.vela") || fail "vela test --json failed"
+printf '%s\n' "$tests_json" | grep -q '"ok":true,"passed":3,"failed":0' || fail "unexpected test JSON output"
+echo "ok: vela test runs passing test blocks and emits JSON"
+
+cat > "$TMP/failing_tests.vela" <<'EOF'
+test "passes first" {
+    assert(true);
+}
+
+test "fails second" {
+    println("test output before failure");
+    assert(1 == 2);
+}
+EOF
+set +e
+"$VELA" test "$TMP/failing_tests.vela" > "$TMP/test_fail.out" 2> "$TMP/test_fail.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "failing vela test returned $status (expected 1)"
+grep -q '^ok passes first$' "$TMP/test_fail.out" || fail "missing passing test line"
+grep -q '^FAIL fails second$' "$TMP/test_fail.out" || fail "missing failing test line"
+grep -q '^2 tests, 1 passed, 1 failed$' "$TMP/test_fail.out" || fail "missing test summary"
+grep -q 'error\[R005\]' "$TMP/test_fail.err" || fail "missing failing test diagnostic"
+grep -q 'test output before failure' "$TMP/test_fail.err" || fail "missing captured test output"
+fail_json=$("$VELA" test --json "$TMP/failing_tests.vela" || true)
+printf '%s\n' "$fail_json" | grep -q '"status":"fail","error":{"code":"R005","message":"assertion failed"}' || fail "unexpected failing test JSON"
+echo "ok: vela test reports failures, captures output, and exits 1"
+
+printf 'Void main() {}\n' > "$TMP/no_tests.vela"
+no_tests=$("$VELA" test "$TMP/no_tests.vela") || fail "vela test no-tests failed"
+[ "$no_tests" = "no tests found" ] || fail "unexpected no-tests output"
+
+"$VELA" build --library "$ROOT/examples/test_blocks.vela" -o "$TMP/test_blocks.vpk" > /dev/null \
+    || fail "test block library build failed"
+vpk_tests=$("$VELA" test "$TMP/test_blocks.vpk") || fail "vela test .vpk failed"
+[ "$vpk_tests" = "$tests_expected" ] || fail "unexpected vela test .vpk output"
+echo "ok: vela test handles no tests and .vpk archives"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -448,7 +496,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.17\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.18\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

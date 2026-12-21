@@ -1,0 +1,24 @@
+test "addition works" {
+    assert(1 + 2 == 3);
+}
+
+test "closures capture values" {
+    Int base = 10;
+    Func<Int, Int> add = (Int x) { return x + base; };
+    assert(add(5) == 15);
+}
+
+test "result patterns work" {
+    Result<Int, String> good = Ok(4);
+    Result<Int, String> bad = Err("no");
+    Int value = match (good) {
+        Ok(v) => v,
+        Err(e) => -1,
+    };
+    String message = match (bad) {
+        Ok(v) => "ok",
+        Err(e) => e,
+    };
+    assert(value == 4);
+    assert(message == "no");
+}

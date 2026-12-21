@@ -265,6 +265,15 @@ Program Parser::parse_program() {
             synchronize_top_level();
             continue;
         }
+        const bool is_test_start =
+            at(TokenKind::Identifier) && peek().text == "test" &&
+            (peek(1).kind == TokenKind::StringLiteral || peek(1).kind == TokenKind::LBrace);
+        if (is_public && is_test_start) {
+            error_at(peek(), "P001", "test blocks cannot be marked public");
+            advance();
+            synchronize_top_level();
+            continue;
+        }
         if (is_public &&
             !(at(TokenKind::KwClass) || at(TokenKind::KwInterface) || at(TokenKind::KwEnum) ||
               at(TokenKind::KwRecord) ||
@@ -369,6 +378,17 @@ Program Parser::parse_program() {
                      "'" + word + "' is reserved for a future version of Vela and is not supported yet");
             advance();
             synchronize_top_level();
+        } else if (is_test_start) {
+            const std::size_t before = pos_;
+            std::optional<TestDecl> test = parse_test();
+            if (test) {
+                program.tests.push_back(std::move(*test));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
         } else if (at(TokenKind::Identifier)) {
             const std::size_t before = pos_;
             std::optional<FunctionDecl> function = parse_function();
@@ -508,6 +528,41 @@ bool Parser::parse_params(std::vector<Param>& out) {
             return false;
         }
     }
+}
+
+std::optional<TestDecl> Parser::parse_test() {
+    const Token& kw = advance(); // contextual 'test'
+    if (!at(TokenKind::StringLiteral)) {
+        error_at(peek(), "P001",
+                 "expected a test name string literal after 'test', found " +
+                     describe_token(peek()));
+        return std::nullopt;
+    }
+    const Token& name = advance();
+    if (!name.pieces.empty()) {
+        error_at(name, "P002", "test name must be a simple string literal without interpolation");
+        if (at(TokenKind::LBrace)) {
+            std::unique_ptr<BlockStmt> ignored = parse_block();
+        }
+        return std::nullopt;
+    }
+    if (name.text.empty()) {
+        error_at(name, "P001", "test name cannot be empty");
+        if (at(TokenKind::LBrace)) {
+            std::unique_ptr<BlockStmt> ignored = parse_block();
+        }
+        return std::nullopt;
+    }
+    std::unique_ptr<BlockStmt> body = parse_block();
+    if (!body) {
+        return std::nullopt;
+    }
+    TestDecl test;
+    test.name = name.text;
+    test.name_span = name.span;
+    test.span = merge_spans(kw.span, body->span);
+    test.body = std::move(body);
+    return test;
 }
 
 std::optional<FunctionDecl> Parser::parse_function() {

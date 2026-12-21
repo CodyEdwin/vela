@@ -26,7 +26,7 @@ vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
 - `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
   lowering).
 - `src/format`: `archive` (stored ZIP `.vpk` reader/writer), `bytecode_codec`
-  (`VELC` v5 artifact encode/decode plus source snapshots), `manifest`
+  (`VELC` v6 artifact encode/decode plus source snapshots), `manifest`
   (`META-INF/MANIFEST.MF` and `vela.toml` parsers).
 - `src/middle`: `packages` (package/import resolution and qualified-name
   rewriting), `project` (source/classpath/.vpk loader with package validation),
@@ -146,14 +146,20 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
   `ResultIsOk` tests the variant, and `ResultPayload` extracts the payload.
   Postfix `?` compiles to `Dup`, `ResultIsOk`, `JumpIfFalse` to an early `Return`
   of the original `Err` result object, `ResultPayload` on the success path, and
-  a jump around the early-return branch. VELC v5 adds `capture_count` to
-  functions, serializes `Func` signatures, and validates the
-  `MakeClosure`/`CallValue` opcode numbers.
+  a jump around the early-return branch. VELC v5 added `capture_count` to
+  functions, serialized `Func` signatures, and validated the
+  `MakeClosure`/`CallValue` opcode numbers. VELC v6 adds top-level test metadata
+  `{name, function_index}` and validates test function indices on decode.
 - Lambdas are compiled as hidden functions appended after ordinary functions.
   Their leading parameters are captured values (`HirFunction::capture_count`),
   followed by declared parameters; `MakeClosure` captures outer stack slots and
   `CallValue` calls the closure in place. `Func` types serialize parameter and
   return types in the function signature.
+- Top-level test blocks are checked as hidden `<test:name>` functions appended
+  after ordinary functions and lambdas; `HirProgram::tests`/`BytecodeProgram::tests`
+  carry `{name, function_index}` metadata. The `vela test` runner copies the
+  bytecode program per test and points `main_index` at the test function so each
+  test runs in a fresh VM.
 - Every function ends with a default value of its return type and `Return`, so even
   paths sema proved unreachable leave the stack balanced.
 - Constants are deduplicated within a function via `values_equal`.

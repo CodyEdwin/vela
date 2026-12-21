@@ -35,6 +35,7 @@ void print_usage(std::ostream& out) {
         << "Commands:\n"
         << "  run <file.vela|file.vpk>    Compile and run a program or run a package\n"
         << "  check <file.vela|file.vpk>  Type-check/validate without running\n"
+        << "  test <file.vela|file.vpk>   Compile and run top-level test blocks\n"
         << "  build [file.vela|dir]       Compile and package into a .vpk archive\n"
         << "  list <file.vpk>             List the entries in a .vpk archive\n"
         << "  version                     Print the version\n"
@@ -335,6 +336,165 @@ int command_build(const std::vector<std::string>& args,
     return 0;
 }
 
+std::string json_quote(const std::string& value) {
+    std::string out = "\"";
+    const char* hex = "0123456789abcdef";
+    for (const unsigned char ch : value) {
+        switch (ch) {
+            case '"':
+                out += "\\\"";
+                break;
+            case '\\':
+                out += "\\\\";
+                break;
+            case '\n':
+                out += "\\n";
+                break;
+            case '\r':
+                out += "\\r";
+                break;
+            case '\t':
+                out += "\\t";
+                break;
+            default:
+                if (ch < 0x20) {
+                    out += "\\u00";
+                    out.push_back(hex[(ch >> 4) & 0xF]);
+                    out.push_back(hex[ch & 0xF]);
+                } else {
+                    out.push_back(static_cast<char>(ch));
+                }
+                break;
+        }
+    }
+    out += "\"";
+    return out;
+}
+
+int command_test(const std::string& path,
+                 const std::vector<std::string>& classpath_entries, bool json) {
+    vela::SourceManager sources;
+    vela::CompiledArtifact artifact;
+    vela::ProjectResult project_result;
+    const vela::BytecodeProgram* program = nullptr;
+
+    if (has_suffix(path, ".vpk")) {
+        std::string load_error;
+        if (!load_vpk(path, sources, artifact, load_error)) {
+            std::cerr << "vela: cannot load '" << path << "': " << load_error << "\n";
+            return 2;
+        }
+        program = &artifact.program;
+    } else {
+        vela::DiagnosticBag diagnostics;
+        vela::ProjectOptions options;
+        options.entry_path = path;
+        options.classpath = classpath_entries;
+        options.require_main = false;
+        project_result = vela::compile_project(sources, options, diagnostics);
+        if (project_result.io_error) {
+            std::cerr << "vela: cannot read '" << path << "': " << project_result.io_message
+                      << "\n";
+            return 2;
+        }
+        if (!project_result.compiled.ok() || diagnostics.has_errors()) {
+            emit_diagnostics(std::cerr, sources, diagnostics, json);
+            return 1;
+        }
+        program = &*project_result.compiled.bytecode;
+    }
+
+    struct Outcome {
+        std::string name;
+        bool passed = true;
+        std::string output;
+        std::string error_code;
+        std::string error_message;
+        std::optional<vela::Diagnostic> diagnostic;
+    };
+    std::vector<Outcome> outcomes;
+    outcomes.reserve(program->tests.size());
+    int passed = 0;
+    int failed = 0;
+
+    for (const vela::TestInfo& test : program->tests) {
+        Outcome outcome;
+        outcome.name = test.name;
+        if (test.function_index < 0 ||
+            static_cast<std::size_t>(test.function_index) >= program->functions.size()) {
+            outcome.passed = false;
+            outcome.error_code = "R091";
+            outcome.error_message = "invalid test function index";
+            vela::Diagnostic diagnostic;
+            diagnostic.code = outcome.error_code;
+            diagnostic.severity = vela::Severity::Error;
+            diagnostic.message = outcome.error_message;
+            outcome.diagnostic = diagnostic;
+            ++failed;
+            outcomes.push_back(std::move(outcome));
+            continue;
+        }
+        vela::BytecodeProgram single = *program;
+        single.main_index = test.function_index;
+        std::ostringstream captured;
+        vela::Vm vm(single, captured);
+        std::expected<void, vela::RuntimeError> result = vm.run();
+        outcome.output = captured.str();
+        if (!result) {
+            outcome.passed = false;
+            outcome.error_code = result.error().code;
+            outcome.error_message = result.error().message;
+            outcome.diagnostic = runtime_to_diagnostic(result.error(), sources);
+            ++failed;
+        } else {
+            ++passed;
+        }
+        outcomes.push_back(std::move(outcome));
+    }
+
+    if (json) {
+        std::cout << "{\"ok\":" << (failed == 0 ? "true" : "false")
+                  << ",\"passed\":" << passed << ",\"failed\":" << failed
+                  << ",\"tests\":[";
+        for (std::size_t i = 0; i < outcomes.size(); ++i) {
+            if (i != 0) {
+                std::cout << ",";
+            }
+            const Outcome& outcome = outcomes[i];
+            std::cout << "{\"name\":" << json_quote(outcome.name) << ",\"status\":"
+                      << (outcome.passed ? "\"pass\"" : "\"fail\"");
+            if (!outcome.passed) {
+                std::cout << ",\"error\":{\"code\":" << json_quote(outcome.error_code)
+                          << ",\"message\":" << json_quote(outcome.error_message) << "}";
+            }
+            std::cout << "}";
+        }
+        std::cout << "]}\n";
+        return failed == 0 ? 0 : 1;
+    }
+
+    if (outcomes.empty()) {
+        std::cout << "no tests found\n";
+        return 0;
+    }
+    for (const Outcome& outcome : outcomes) {
+        std::cout << (outcome.passed ? "ok " : "FAIL ") << outcome.name << "\n";
+        if (!outcome.passed) {
+            if (!outcome.output.empty()) {
+                std::cerr << outcome.output;
+            }
+            if (outcome.diagnostic) {
+                vela::render_diagnostics_text(std::cerr, sources,
+                                              std::vector<vela::Diagnostic>{*outcome.diagnostic});
+            }
+        }
+    }
+    const std::size_t total = outcomes.size();
+    std::cout << total << (total == 1 ? " test, " : " tests, ") << passed << " passed, "
+              << failed << " failed\n";
+    return failed == 0 ? 0 : 1;
+}
+
 int command_list(const std::vector<std::string>& args) {
     const std::string& path = args[1];
     std::string error;
@@ -439,6 +599,12 @@ int main(int argc, char** argv) {
             return usage_error("'list' expects exactly one .vpk archive");
         }
         return command_list(args);
+    }
+    if (command == "test") {
+        if (args.size() != 2) {
+            return usage_error("'test' expects exactly one source file or .vpk archive");
+        }
+        return command_test(args[1], classpath_entries, json);
     }
     if (command != "run" && command != "check") {
         return usage_error("unknown command '" + command + "'");
