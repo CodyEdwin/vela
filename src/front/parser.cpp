@@ -456,6 +456,27 @@ std::optional<TypeRef> Parser::parse_type_ref() {
     return ref;
 }
 
+bool Parser::looks_like_lambda() const {
+    if (peek().kind != TokenKind::LParen) {
+        return false;
+    }
+    int depth = 0;
+    for (std::size_t i = 0; ; ++i) {
+        const Token& token = peek(i);
+        if (token.kind == TokenKind::EndOfFile) {
+            return false;
+        }
+        if (token.kind == TokenKind::LParen) {
+            ++depth;
+        } else if (token.kind == TokenKind::RParen) {
+            --depth;
+            if (depth == 0) {
+                return peek(i + 1).kind == TokenKind::LBrace;
+            }
+        }
+    }
+}
+
 bool Parser::parse_params(std::vector<Param>& out) {
     // Caller already consumed '('.
     if (match(TokenKind::RParen)) {
@@ -1466,6 +1487,16 @@ ExprPtr Parser::parse_postfix() {
         return nullptr;
     }
     while (true) {
+        if (at(TokenKind::LParen)) {
+            std::vector<ExprPtr> args;
+            Span close_span;
+            if (!parse_call_arguments(args, close_span)) {
+                return nullptr;
+            }
+            Span span = merge_spans(expr->span, close_span);
+            expr = std::make_unique<CallValueExpr>(span, std::move(expr), std::move(args));
+            continue;
+        }
         if (match(TokenKind::Bang)) {
             const Span span = merge_spans(expr->span, tokens_[pos_ - 1].span);
             expr = std::make_unique<NonNullExpr>(span, std::move(expr));
@@ -1579,6 +1610,9 @@ ExprPtr Parser::parse_primary() {
             advance();
             return std::make_unique<NameExpr>(token.span, token.text);
         case TokenKind::LParen: {
+            if (looks_like_lambda()) {
+                return parse_lambda();
+            }
             advance();
             ExprPtr expr = parse_expression();
             if (!expr) {
@@ -1600,6 +1634,48 @@ ExprPtr Parser::parse_primary() {
             error_at(token, "P002", "expected an expression, found " + describe_token(token));
             return nullptr;
     }
+}
+
+ExprPtr Parser::parse_lambda() {
+    const Token& open = advance(); // '('
+    auto lambda = std::make_unique<LambdaExpr>(open.span);
+    if (!at(TokenKind::RParen)) {
+        while (true) {
+            const Span start_span = peek().span;
+            std::optional<TypeRef> type = parse_type_ref();
+            if (!type) {
+                return nullptr;
+            }
+            const Token* name = expect_token(TokenKind::Identifier, "P001",
+                                             "expected a parameter name in the lambda");
+            if (name == nullptr) {
+                return nullptr;
+            }
+            LambdaParam param;
+            param.name = name->text;
+            param.name_span = name->span;
+            param.type = std::move(*type);
+            param.span = merge_spans(start_span, name->span);
+            lambda->params.push_back(std::move(param));
+            if (match(TokenKind::RParen)) {
+                break;
+            }
+            if (!match(TokenKind::Comma)) {
+                error_at(peek(), "P001",
+                         "expected ',' or ')' after lambda parameter, found " +
+                             describe_token(peek()));
+                return nullptr;
+            }
+        }
+    } else {
+        advance(); // ')'
+    }
+    lambda->body = parse_block();
+    if (!lambda->body) {
+        return nullptr;
+    }
+    lambda->span = merge_spans(open.span, lambda->body->span);
+    return lambda;
 }
 
 ExprPtr Parser::parse_list_literal() {

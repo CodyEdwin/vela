@@ -55,7 +55,9 @@ enum class ExprKind {
     NonNull,
     Is,
     As,
-    Try
+    Try,
+    Lambda,
+    CallValue
 };
 
 struct Expr {
@@ -143,6 +145,15 @@ struct CallExpr final : Expr {
     std::vector<ExprPtr> args;
     CallExpr(Span span, std::string callee, Span callee_span)
         : Expr(ExprKind::Call, span), callee(std::move(callee)), callee_span(callee_span) {}
+};
+
+struct CallValueExpr final : Expr {
+    ExprPtr target;
+    std::vector<ExprPtr> args;
+    CallValueExpr(Span span, ExprPtr target, std::vector<ExprPtr> args)
+        : Expr(ExprKind::CallValue, span),
+          target(std::move(target)),
+          args(std::move(args)) {}
 };
 
 struct ListLitExpr final : Expr {
@@ -346,6 +357,20 @@ struct Param {
     Span name_span;
     TypeRef type;
     Span span;
+};
+
+struct LambdaParam {
+    std::string name;
+    Span name_span;
+    TypeRef type;
+    Span span;
+};
+
+struct LambdaExpr final : Expr {
+    std::vector<LambdaParam> params;
+    std::unique_ptr<BlockStmt> body;
+
+    explicit LambdaExpr(Span span) : Expr(ExprKind::Lambda, span) {}
 };
 
 struct FunctionDecl {

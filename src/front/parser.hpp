@@ -35,6 +35,7 @@ private:
     std::size_t skip_type_speculation(std::size_t position) const;
     bool looks_like_var_decl() const;
     bool looks_like_function_start(std::size_t position) const;
+    bool looks_like_lambda() const;
 
     std::optional<FunctionDecl> parse_function();
     std::optional<ClassDecl> parse_class();
@@ -67,6 +68,7 @@ private:
     ExprPtr parse_postfix();
     ExprPtr parse_primary();
     ExprPtr parse_call();
+    ExprPtr parse_lambda();
     ExprPtr parse_list_literal();
     ExprPtr parse_match();
     std::optional<Pattern> parse_pattern();

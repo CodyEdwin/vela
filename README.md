@@ -9,7 +9,7 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.16.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.17.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
@@ -21,8 +21,9 @@ no runtime dependencies beyond the C++ standard library. The compiler binary is
 > top-level `public`/package-private visibility, `is`/`as` type tests and casts,
 > `Result<T, E>` with `Ok`/`Err` constructors, result patterns, and `?` error
 > propagation, `.vpk` packaging and classpath libraries, `List<T>`, `for` loops,
-> string interpolation, and `panic`/`assert`. Generics, closures, the standard
-> library, and the AI/agent tooling are next — see
+> function types with block lambdas and closures, string interpolation, and
+> `panic`/`assert`. Generics, the standard library, and the AI/agent tooling are
+> next — see
 > [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -105,6 +106,11 @@ Void main() {
 - **No `new`:** constructors are called like functions, `Point(3, 4)`.
 - **String interpolation:** `"Hello, {name}! sum = {1 + 2}"`, with `{{`/`}}` for
   literal braces. `+` only concatenates `String + String`.
+- **Functions and closures:** `Func<Int, String>` function types, block
+  lambdas `(Int x) { return x + 1; }` / `() { ... }`, target-typed closures
+  capturing visible locals by value snapshot, captured `this` for live
+  field/method access, named top-level functions as values, and indirect calls
+  `f(args)` / `maker(1)(2)`.
 - **Error handling:** `Result<T, E>` with `Ok(value)`/`Err(error)`, `match`
   patterns `Ok(v)`/`Err(e)` (including guards), postfix `?` propagation inside
   `Result`-returning functions, plus `panic("message")` (`Never`, `R004`) and
@@ -154,6 +160,12 @@ Void main() {
   `Ok(v if ...)`/`Err(e)` patterns, postfix `?` (`Int x = parse(s)?;`) in
   `Result`-returning functions that returns the original `Err` early, and
   `T041` diagnostics for invalid `Result` contexts or `?` usage.
+- **Closures:** `Func<P..., R>` function types, block lambdas with explicit typed
+  parameters, target typing and contravariant parameter assignability, snapshot
+  captures of visible locals (immutable inside the lambda), nested closures,
+  captured `this` fields/methods, named function values, `CallValue` calls with
+  left-to-right callee-then-args evaluation, nullable `Func` narrowing/`!`, and
+  Result `?` inside lambdas.
 - **Sealed types and patterns:** `sealed class Expr permits Num, Add`, `sealed
   interface Shape permits Circle, Rect, Group`; sealed classes are
   non-instantiable sum roots; `match` supports `Circle c => ...` type patterns,
@@ -232,7 +244,8 @@ More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
 `interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`,
-`pattern_guards`, `result`, and the `package_demo` multi-file project. See
+`pattern_guards`, `result`, `closures`, and the `package_demo` multi-file
+project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -329,6 +342,13 @@ error[R001]: division by zero
   with error-type checking, GC-traced payload objects, `R090` malformed
   bytecode checks, and VELC v4 `MakeResult`/`ResultIsOk`/`ResultPayload`
   opcodes.
+- **Closures and function values:** `Func<P..., R>` types (nullable,
+  contravariant params/covariant return), block lambdas `(Type x) { ... }`,
+  target typing and `T042`/`T008`/`T037` validation, snapshot captures of
+  visible locals and captured `this`, nested lambdas, named function references,
+  indirect `CallValue` calls with callee-then-args evaluation, GC-traced
+  `ClosureObj` captures, `R090` malformed `MakeClosure`/`CallValue` checks, and
+  VELC v5 serialization with function `capture_count` and `Func` types.
 - **Sealed types and patterns:** `sealed class`/`sealed interface` with optional
   contextual `permits` lists, direct-subtype validation and same-package implicit
   permits (`T038`), non-instantiable sealed classes, class/interface/record type
@@ -345,11 +365,12 @@ error[R001]: division by zero
   names/`extends`/`implements`.
 - **Packaging/toolchain:** `vela build` (source file or `vela.toml` project,
   `--library`, `-o`), deterministic stored-only ZIP `.vpk` writer/reader,
-  `META-INF/MANIFEST.MF`, `VELC` v4 bytecode codec with validation and embedded
+  `META-INF/MANIFEST.MF`, `VELC` v5 bytecode codec with validation and embedded
   source snapshots, `vela run app.vpk`, `vela check app.vpk`, `vela list`, and
   `.vpk` classpath libraries.
 - **Runtime:** precise non-moving mark-and-sweep GC for strings, lists,
-  `Result` values, class instances, records, and enum values; stack traces;
+  `Result` values, closures, class instances, records, and enum values; stack
+  traces;
   malformed-bytecode checks
   (`R090`/`R091`).
 - **CLI:** `run`, `check`, `build`, `list`, `version`, `help`, `--json`,
@@ -360,11 +381,11 @@ error[R001]: division by zero
 ### Not implemented yet
 
 User-defined generics, a named `module` system beyond packages, static
-members, secondary constructors, `super`, closures/first-class functions, `Map`
-and other collections, field-level flow narrowing/smart casts, standard library
-modules, dependency resolution/repositories, formatter, test blocks, capability
-sandbox, LSP, and `vela mcp`. Reserved keywords such as `module` and `type`
-produce a clear "reserved for a future version" error.
+members, secondary constructors, `super`, `Map` and other collections,
+field-level flow narrowing/smart casts, standard library modules, dependency
+resolution/repositories, formatter, test blocks, capability sandbox, LSP, and
+`vela mcp`. Reserved keywords such as `module` and `type` produce a clear
+"reserved for a future version" error.
 
 GUI and terminal (TUI) applications are planned first-class use cases; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
@@ -397,8 +418,8 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   null safety, error handling (`Result`/`?`), and interface default methods
   (done).
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
-  compilation, and classpath `.vpk` libraries (done); closures/first-class
-  functions, user-defined generics, standard library, and built-in test blocks
+  compilation, classpath `.vpk` libraries, and closures/first-class functions
+  (done); user-defined generics, standard library, and built-in test blocks
   still to come.
 - **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
   `vela.toml` project manifest, `vela build`/`list`, and archive validation
@@ -431,7 +452,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 
 ## Documentation
 
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.16)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.17)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

@@ -10,7 +10,7 @@ namespace vela {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 4;
+constexpr std::uint32_t kVersion = 5;
 constexpr unsigned char kMagic[4] = {'V', 'E', 'L', 'C'};
 constexpr std::uint32_t kMaxItems = 10000000U;
 constexpr int kMaxTypeDepth = 64;
@@ -51,6 +51,13 @@ void put_type(std::string& out, const Type& type) {
     } else if (type.kind == TypeKind::Result) {
         put_type(out, type.result_value_type());
         put_type(out, type.result_error_type());
+    } else if (type.kind == TypeKind::Function) {
+        const std::vector<Type> params = type.function_param_types();
+        put_u32(out, static_cast<std::uint32_t>(params.size()));
+        for (const Type& param : params) {
+            put_type(out, param);
+        }
+        put_type(out, type.function_return_type());
     }
 }
 
@@ -194,6 +201,23 @@ Type read_type(Reader& reader, int depth) {
         }
         type.element = std::make_shared<Type>(std::move(success));
         type.error_element = std::make_shared<Type>(std::move(error));
+    } else if (type.kind == TypeKind::Function) {
+        const std::uint32_t param_count = reader.count(1);
+        if (!reader.ok()) {
+            return Type::error();
+        }
+        std::vector<Type> params;
+        params.reserve(param_count);
+        for (std::uint32_t i = 0; i < param_count && reader.ok(); ++i) {
+            params.push_back(read_type(reader, depth + 1));
+        }
+        Type return_type = read_type(reader, depth + 1);
+        if (!reader.ok()) {
+            return Type::error();
+        }
+        Type function_type = Type::function_of(std::move(params), return_type);
+        function_type.nullable = nullable;
+        return function_type;
     }
     return type;
 }
@@ -273,6 +297,7 @@ bool encode_artifact(const CompiledArtifact& artifact, std::string& out, std::st
         put_string(out, function.name);
         put_i32(out, function.arity);
         put_i32(out, function.local_count);
+        put_i32(out, function.capture_count);
         put_u32(out, function.file);
         put_type(out, function.return_type);
         put_u32(out, static_cast<std::uint32_t>(function.constants.size()));
@@ -366,6 +391,7 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
         function.name = body.str();
         function.arity = body.i32();
         function.local_count = body.i32();
+        function.capture_count = body.i32();
         function.file = body.u32();
         function.return_type = read_type(body, 0);
         const std::uint32_t constant_count = body.count(1);
@@ -381,7 +407,7 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
             if (!body.ok()) {
                 break;
             }
-            if (op > static_cast<std::uint8_t>(OpCode::ResultPayload)) {
+            if (op > static_cast<std::uint8_t>(OpCode::CallValue)) {
                 body.fail("invalid opcode in bytecode");
                 break;
             }

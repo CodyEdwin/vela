@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <functional>
+#include <map>
 #include <optional>
 #include <set>
 #include <unordered_set>
@@ -110,6 +111,8 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     enums_.clear();
     enum_index_.clear();
     record_class_indices_.clear();
+    lambda_functions_.clear();
+    next_lambda_id_ = 0;
     main_index_ = -1;
 
     // Pass 1: register enum, interface, class, and record names so types and
@@ -167,6 +170,10 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
                 break;
         }
     }
+    hir.functions.reserve(functions_.size() + lambda_functions_.size());
+    for (HirFunction& lambda_function : lambda_functions_) {
+        hir.functions.push_back(std::move(lambda_function));
+    }
     hir.classes.reserve(classes_.size());
     for (const ClassInfo& cls : classes_) {
         HirClassInfo class_info;
@@ -222,7 +229,7 @@ namespace {
 
 bool is_builtin_type_name(const std::string& name) {
     return name == "Int" || name == "Bool" || name == "String" || name == "Void" ||
-           name == "List" || name == "Result";
+           name == "List" || name == "Result" || name == "Func";
 }
 
 } // namespace
@@ -514,6 +521,9 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
     if (builtin_kind(decl.name)) {
         diagnostics_.error("T009", decl.name_span,
                            "function name '" + decl.name + "' is reserved for a builtin");
+    } else if (is_builtin_type_name(decl.name)) {
+        diagnostics_.error("T009", decl.name_span,
+                           "function name '" + decl.name + "' conflicts with a built-in name");
     } else if (class_index_.find(decl.name) != class_index_.end()) {
         diagnostics_.error("T009", decl.name_span,
                            "function '" + decl.name + "' conflicts with class '" + decl.name + "'");
@@ -1720,6 +1730,19 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
         return is_assignable(from.result_value_type(), to.result_value_type()) &&
                is_assignable(from.result_error_type(), to.result_error_type());
     }
+    if (to.kind == TypeKind::Function && from.kind == TypeKind::Function) {
+        const std::vector<Type> from_params = from.function_param_types();
+        const std::vector<Type> to_params = to.function_param_types();
+        if (from_params.size() != to_params.size()) {
+            return false;
+        }
+        for (std::size_t i = 0; i < from_params.size(); ++i) {
+            if (!is_assignable(to_params[i], from_params[i])) {
+                return false; // parameters are contravariant
+            }
+        }
+        return is_assignable(from.function_return_type(), to.function_return_type());
+    }
     if (to.is_interface() && from.is_interface()) {
         return interface_extends(from.class_name, to.class_name);
     }
@@ -1740,6 +1763,7 @@ void TypeChecker::reset_function_state() {
     next_slot_ = 0;
     loop_depth_ = 0;
     current_return_type_ = Type::unit();
+    current_this_slot_ = 0;
     current_class_ = -1;
     current_interface_ = -1;
     current_is_initializer_ = false;
@@ -2108,6 +2132,27 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
             return std::nullopt;
         }
         resolved = Type::result_of(*success, *error);
+    } else if (ref.name == "Func") {
+        if (ref.args.empty()) {
+            diagnostics_.error("T003", ref.span,
+                               "type 'Func' requires at least one type argument (parameters..., return "
+                               "type), e.g. Func<Int, String>");
+            return std::nullopt;
+        }
+        std::vector<Type> params;
+        params.reserve(ref.args.size() - 1);
+        for (std::size_t i = 0; i + 1 < ref.args.size(); ++i) {
+            std::optional<Type> param = resolve_type(ref.args[i], false);
+            if (!param) {
+                return std::nullopt;
+            }
+            params.push_back(*param);
+        }
+        std::optional<Type> return_type = resolve_type(ref.args.back(), true);
+        if (!return_type) {
+            return std::nullopt;
+        }
+        resolved = Type::function_of(std::move(params), *return_type);
     } else if (const auto class_found = class_index_.find(ref.name);
                class_found != class_index_.end()) {
         if (!ref.args.empty()) {
@@ -2131,7 +2176,7 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         resolved = Type::enum_type(ref.name);
     } else {
-        std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List", "Result"};
+        std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List", "Result", "Func"};
         for (const std::string& class_name : class_names()) {
             candidates.push_back(class_name);
         }
@@ -2154,8 +2199,8 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         if (!resolved.can_be_nullable()) {
             diagnostics_.error("T036", ref.span,
                                "type '" + resolved.name() +
-                                   "?' is invalid: only String, List, Result, class, interface, enum, and "
-                                   "record types can be nullable");
+                                   "?' is invalid: only String, List, Result, Func, class, interface, "
+                                   "enum, and record types can be nullable");
             return std::nullopt;
         }
         return resolved.as_nullable();
@@ -2464,7 +2509,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                                ", found " + value->type.name());
                     }
                     auto receiver = std::make_unique<HirLocal>(
-                        assign.name_span, class_type_of(cls), 0, "this");
+                        assign.name_span, class_type_of(cls), current_this_slot_, "this");
                     out.push_back(std::make_unique<HirFieldSet>(
                         assign.span, std::move(receiver), resolved->absolute_index, field.name,
                         std::move(value)));
@@ -2970,16 +3015,23 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                     }
                     const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
                     auto receiver = std::make_unique<HirLocal>(
-                        name.span, class_type_of(cls), 0, "this");
+                        name.span, class_type_of(cls), current_this_slot_, "this");
                     return std::make_unique<HirFieldGet>(
                         name.span, field.type, std::move(receiver), resolved->absolute_index,
                         field.name);
                 }
             }
+            const auto function_found = function_index_.find(name.name);
+            if (function_found != function_index_.end()) {
+                const FunctionInfo& info =
+                    functions_[static_cast<std::size_t>(function_found->second)];
+                const Type function_type =
+                    Type::function_of(info.param_types, info.return_type);
+                return std::make_unique<HirLambda>(name.span, function_type, info.index,
+                                                   std::vector<int>{});
+            }
             std::string message = "undefined variable '" + name.name + "'";
-            if (function_index_.find(name.name) != function_index_.end()) {
-                message += "; '" + name.name + "' is a function — did you mean '" + name.name + "()'?";
-            } else {
+            {
                 const std::string candidate = suggest(name.name, visible_local_names());
                 if (!candidate.empty()) {
                     message += "; did you mean '" + candidate + "'?";
@@ -3004,10 +3056,10 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
                 const InterfaceInfo& iface =
                     interfaces_[static_cast<std::size_t>(current_interface_)];
                 return std::make_unique<HirLocal>(
-                    expr.span, Type::interface_type(iface.name), 0, "this");
+                    expr.span, Type::interface_type(iface.name), current_this_slot_, "this");
             }
             const ClassInfo& cls = classes_[static_cast<std::size_t>(current_class_)];
-            return std::make_unique<HirLocal>(expr.span, class_type_of(cls), 0, "this");
+            return std::make_unique<HirLocal>(expr.span, class_type_of(cls), current_this_slot_, "this");
         }
         case ExprKind::Unary:
             return check_unary(static_cast<const UnaryExpr&>(expr));
@@ -3015,6 +3067,10 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             return check_binary(static_cast<const BinaryExpr&>(expr));
         case ExprKind::Call:
             return check_call(static_cast<const CallExpr&>(expr), expected);
+        case ExprKind::CallValue:
+            return check_call_value(static_cast<const CallValueExpr&>(expr));
+        case ExprKind::Lambda:
+            return check_lambda(static_cast<const LambdaExpr&>(expr), expected);
         case ExprKind::Try:
             return check_try(static_cast<const TryExpr&>(expr));
         case ExprKind::ListLit:
@@ -3868,6 +3924,13 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expe
     auto args = std::vector<HirExprPtr>{};
     args.reserve(call.args.size());
 
+    if (const LocalVar* local = lookup_local(call.callee)) {
+        const Type effective = effective_local_type(*local);
+        auto callee = std::make_unique<HirLocal>(call.callee_span, effective, local->slot,
+                                                 local->name);
+        return check_indirect_call(std::move(callee), call.callee_span, call.args, call.span);
+    }
+
     // Inside an interface default method, unqualified calls dispatch to the
     // interface's own/inherited methods via `this`.
     if (current_interface_ >= 0) {
@@ -3880,7 +3943,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expe
             std::vector<HirExprPtr> method_args;
             method_args.reserve(call.args.size() + 1);
             method_args.push_back(std::make_unique<HirLocal>(
-                call.callee_span, Type::interface_type(iface.name), 0, "this"));
+                call.callee_span, Type::interface_type(iface.name), current_this_slot_, "this"));
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 const Type expected =
                     i < method.param_types.size() ? method.param_types[i] : Type::error();
@@ -3931,7 +3994,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expe
             std::vector<HirExprPtr> method_args;
             method_args.reserve(call.args.size() + 1);
             method_args.push_back(std::make_unique<HirLocal>(
-                call.callee_span, class_type_of(cls), 0, "this"));
+                call.callee_span, class_type_of(cls), current_this_slot_, "this"));
             for (std::size_t i = 0; i < call.args.size(); ++i) {
                 const Type expected =
                     i < method.param_types.size() ? method.param_types[i] : Type::error();
@@ -4062,6 +4125,228 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expe
     hir_call->function_index = info.index;
     hir_call->args = std::move(args);
     return hir_call;
+}
+
+HirExprPtr TypeChecker::check_indirect_call(HirExprPtr callee, Span callee_span,
+                                            const std::vector<ExprPtr>& arg_exprs, Span span) {
+    const Type callee_type = callee->type;
+    if (!callee_type.is_valid() || callee_type.is_error()) {
+        for (const ExprPtr& arg : arg_exprs) {
+            (void)check_expr(*arg);
+        }
+        return std::make_unique<HirErrorExpr>(span);
+    }
+    if (callee_type.nullable && callee_type.kind == TypeKind::Function) {
+        diagnostics_.error("T037", callee_span,
+                           "cannot call a value of nullable type " + callee_type.name() +
+                               "; narrow it or unwrap it with '!' first");
+        for (const ExprPtr& arg : arg_exprs) {
+            (void)check_expr(*arg);
+        }
+        return std::make_unique<HirErrorExpr>(span);
+    }
+    if (!callee_type.is_function()) {
+        diagnostics_.error("T042", callee_span,
+                           "cannot call a value of type " + callee_type.name() +
+                               "; only Func values are callable");
+        for (const ExprPtr& arg : arg_exprs) {
+            (void)check_expr(*arg);
+        }
+        return std::make_unique<HirErrorExpr>(span);
+    }
+    const std::vector<Type> params = callee_type.function_param_types();
+    const Type return_type = callee_type.function_return_type();
+    std::vector<HirExprPtr> args;
+    args.reserve(arg_exprs.size());
+    for (std::size_t i = 0; i < arg_exprs.size(); ++i) {
+        const Type expected = i < params.size() ? params[i] : Type::error();
+        args.push_back(check_expr(*arg_exprs[i], expected));
+    }
+    if (args.size() != params.size()) {
+        diagnostics_.error("T004", span,
+                           "function value expects " + plural_arguments(params.size()) +
+                               ", found " + std::to_string(args.size()));
+    } else {
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            const Type& expected = params[i];
+            const Type& actual = args[i]->type;
+            if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                !actual.is_error() && !is_assignable(actual, expected)) {
+                diagnostics_.error("T001", args[i]->span,
+                                   "argument " + std::to_string(i + 1) +
+                                       " to function value expects " + expected.name() +
+                                       ", found " + actual.name());
+            }
+        }
+    }
+    return std::make_unique<HirCallValue>(span, return_type, std::move(callee),
+                                          std::move(args));
+}
+
+HirExprPtr TypeChecker::check_call_value(const CallValueExpr& call) {
+    HirExprPtr callee = check_expr(*call.target);
+    return check_indirect_call(std::move(callee), call.target->span, call.args, call.span);
+}
+
+HirExprPtr TypeChecker::check_lambda(const LambdaExpr& lambda, const Type& expected) {
+    const bool expected_known = expected.is_valid() && !expected.is_error();
+    if (!expected_known || expected.kind != TypeKind::Function) {
+        if (expected_known) {
+            diagnostics_.error("T042", lambda.span,
+                               "lambda cannot be used where " + expected.name() +
+                                   " is expected; add a Func<..., R> context");
+        } else {
+            diagnostics_.error("T042", lambda.span,
+                               "cannot infer the type of a lambda; add a Func<..., R> annotation");
+        }
+        return std::make_unique<HirErrorExpr>(lambda.span);
+    }
+    if (current_is_initializer_ && current_class_ >= 0) {
+        diagnostics_.error("T042", lambda.span,
+                           "lambdas are not allowed in field initializers");
+        return std::make_unique<HirErrorExpr>(lambda.span);
+    }
+
+    const Type function_type = expected.non_nullable();
+    const std::vector<Type> expected_params = function_type.function_param_types();
+    const Type return_type = function_type.function_return_type();
+
+    std::vector<Type> declared_param_types;
+    declared_param_types.reserve(lambda.params.size());
+    bool signature_ok = true;
+    if (lambda.params.size() != expected_params.size()) {
+        diagnostics_.error("T042", lambda.span,
+                           "lambda has " + std::to_string(lambda.params.size()) +
+                               (lambda.params.size() == 1 ? " parameter" : " parameters") +
+                               " but the expected " + function_type.name() + " has " +
+                               std::to_string(expected_params.size()));
+        signature_ok = false;
+    }
+    for (std::size_t i = 0; i < lambda.params.size(); ++i) {
+        std::optional<Type> declared = resolve_type(lambda.params[i].type, false);
+        if (!declared) {
+            declared_param_types.push_back(Type::error());
+            signature_ok = false;
+            continue;
+        }
+        if (i < expected_params.size() &&
+            !is_assignable(expected_params[i], *declared)) {
+            diagnostics_.error("T042", lambda.params[i].span,
+                               "lambda parameter '" + lambda.params[i].name + "' of type " +
+                                   declared->name() +
+                                   " cannot accept expected parameter type " +
+                                   expected_params[i].name());
+            signature_ok = false;
+        }
+        declared_param_types.push_back(*declared);
+    }
+    (void)signature_ok;
+
+    // Snapshot every visible named local in deterministic (alphabetical) order.
+    struct CaptureEntry {
+        std::string name;
+        Type type;
+        int outer_slot = -1;
+    };
+    std::map<std::string, LocalVar> visible;
+    for (const auto& scope : scopes_) {
+        for (const auto& entry : scope) {
+            visible[entry.first] = entry.second;
+        }
+    }
+    std::vector<CaptureEntry> captures;
+    captures.reserve(visible.size() + 1);
+    for (const auto& entry : visible) {
+        captures.push_back(CaptureEntry{entry.first, effective_local_type(entry.second),
+                                        entry.second.slot});
+    }
+    const bool has_this = current_class_ >= 0 || current_interface_ >= 0;
+    Type this_type = Type::error();
+    const int outer_this_slot = current_this_slot_;
+    if (current_class_ >= 0) {
+        this_type = class_type_of(classes_[static_cast<std::size_t>(current_class_)]);
+    } else if (current_interface_ >= 0) {
+        this_type =
+            Type::interface_type(interfaces_[static_cast<std::size_t>(current_interface_)].name);
+    }
+
+    auto saved_scopes = std::move(scopes_);
+    scopes_.clear();
+    auto saved_locals = std::move(locals_);
+    locals_.clear();
+    auto saved_narrowed = std::move(narrowed_);
+    narrowed_.clear();
+    const int saved_next_slot = next_slot_;
+    const int saved_loop_depth = loop_depth_;
+    const Type saved_return_type = current_return_type_;
+    const int saved_this_slot = current_this_slot_;
+    next_slot_ = 0;
+    loop_depth_ = 0;
+    current_return_type_ = return_type;
+
+    HirFunction function;
+    function.name = "<lambda#" + std::to_string(++next_lambda_id_) + ">";
+    function.name_span = lambda.span;
+    function.span = lambda.span;
+    function.return_type = return_type;
+
+    push_scope(); // capture parameters
+    std::vector<int> capture_slots;
+    capture_slots.reserve(captures.size() + (has_this ? 1 : 0));
+    for (const CaptureEntry& capture : captures) {
+        (void)declare_local(capture.name, capture.type, false, lambda.span);
+        function.params.push_back(HirParam{capture.name, capture.type, lambda.span});
+        capture_slots.push_back(capture.outer_slot);
+    }
+    if (has_this) {
+        const int this_slot = next_slot_++;
+        locals_.push_back(LocalInfo{"this", this_type, false, lambda.span});
+        function.params.push_back(HirParam{"this", this_type, lambda.span});
+        capture_slots.push_back(outer_this_slot);
+        current_this_slot_ = this_slot;
+    } else {
+        current_this_slot_ = 0;
+    }
+    function.capture_count = static_cast<int>(capture_slots.size());
+
+    push_scope(); // declared lambda parameters
+    for (std::size_t i = 0; i < lambda.params.size(); ++i) {
+        const Type param_type =
+            i < declared_param_types.size() ? declared_param_types[i] : Type::error();
+        (void)declare_local(lambda.params[i].name, param_type, false,
+                            lambda.params[i].name_span);
+        function.params.push_back(
+            HirParam{lambda.params[i].name, param_type, lambda.params[i].span});
+    }
+
+    bool always_returns = false;
+    if (lambda.body) {
+        always_returns = check_statements(lambda.body->statements, function.body);
+    }
+    if (return_type.is_valid() && !return_type.is_error() && !return_type.is_unit() &&
+        !always_returns) {
+        diagnostics_.error("T008", lambda.span,
+                           "lambda must return a value of type " + return_type.name() +
+                               " on all paths");
+    }
+    pop_scope();
+    pop_scope();
+    function.local_count = next_slot_;
+    function.locals = std::move(locals_);
+
+    scopes_ = std::move(saved_scopes);
+    locals_ = std::move(saved_locals);
+    narrowed_ = std::move(saved_narrowed);
+    next_slot_ = saved_next_slot;
+    loop_depth_ = saved_loop_depth;
+    current_return_type_ = saved_return_type;
+    current_this_slot_ = saved_this_slot;
+
+    const int function_index =
+        static_cast<int>(functions_.size() + lambda_functions_.size());
+    lambda_functions_.push_back(std::move(function));
+    return std::make_unique<HirLambda>(lambda.span, function_type, function_index,
+                                       std::move(capture_slots));
 }
 
 HirExprPtr TypeChecker::check_result_construct(const CallExpr& call, bool is_ok,

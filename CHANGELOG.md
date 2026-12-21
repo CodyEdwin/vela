@@ -4,6 +4,43 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.17.0-dev: closures and first-class functions
+
+### Added
+
+- **Function types:** built-in `Func<P1, ..., Pn, R>` types (last type argument
+  is the return type; at least one argument required; `Void` allowed only as
+  the final return type), nullable `Func<...>?`, nested function types,
+  contravariant parameter / covariant return assignability, non-printable
+  (`T001`), non-equality (`T005`), non-matchable (`T031`), and reserved `Func`
+  type name (`T009`).
+- **Lambdas and target typing:** block lambdas `(Type p, ...) { ... }` and
+  `() { ... }` with explicit parameter types and no arrows. Expected `Func`
+  contexts type-check parameter counts and contravariant parameter types,
+  expected return types, and return paths (`T042`/`T008`/`T037`); `T042` covers
+  missing target types, signature mismatches, non-callable values, and lambdas
+  in field initializers. `break`/`continue` cannot target outer loops (`T020`).
+- **Closures and captures:** lambdas snapshot all visible named locals by value
+  in deterministic alphabetical order as immutable hidden parameters (`T006` on
+  assignment inside the lambda); nested lambdas recursively snapshot enclosing
+  lambda locals; lambdas in class/interface methods capture `this` after named
+  captures so fields/methods stay live. Named top-level functions can be used
+  as zero-capture function values.
+- **Indirect calls:** local function values (`f(args)`), chained/expression
+  calls (`maker(1)(2)`, `(obj.callback)(args)`), functions returning functions,
+  higher-order functions, nullable `Func` narrowing/`!`, and `Result` `?`
+  propagation inside `Result`-returning lambdas. Calls evaluate the callee then
+  arguments left to right; arity/type mismatches are `T004`/`T001`.
+- **Runtime/bytecode/codec:** GC-managed `ClosureObj` with traced captures,
+  `MakeClosure`/`CallValue` opcodes with `R090` validation of function indices,
+  capture counts, stack depth, arity, and non-Func values, lambda functions
+  appended with hidden names `<lambda#N>` and `capture_count`, and `VELC`
+  artifact version bumped to 5 with `Func` type and `capture_count`
+  serialization.
+- New `tests/closure_tests.cpp`, `examples/closures.vela` + smoke coverage;
+  updated spec Draft 0.17, grammar, diagnostics (`T042`, `T036`/`T037`/`R090`),
+  packaging, README, AGENTS, architecture; CLI version is now `0.17.0-dev`.
+
 ## [Unreleased] — 0.16.0-dev: `Result<T, E>` and `?` error propagation
 
 ### Added

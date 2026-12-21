@@ -26,7 +26,7 @@ vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
 - `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
   lowering).
 - `src/format`: `archive` (stored ZIP `.vpk` reader/writer), `bytecode_codec`
-  (`VELC` v4 artifact encode/decode plus source snapshots), `manifest`
+  (`VELC` v5 artifact encode/decode plus source snapshots), `manifest`
   (`META-INF/MANIFEST.MF` and `vela.toml` parsers).
 - `src/middle`: `packages` (package/import resolution and qualified-name
   rewriting), `project` (source/classpath/.vpk loader with package validation),
@@ -136,13 +136,24 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
   `ResultIsOk`) followed by binding slots and an optional guard jump: a failing
   pattern or guard jumps to the next arm, and only a passing arm evaluates its
   value. Guarded catch-alls do not stop arm compilation; unguarded catch-alls do.
+- `ClosureObj` holds a function index and a vector of captured `Value`s; the GC
+  traces every capture. `CallValue` validates the closure, capture count, and
+  arity, then rewrites the stack region `[closure, args...]` into
+  `[captures..., args...]` so the closure function's normal frame layout and
+  `GetLocal` accesses work unchanged.
 - `Result<T, E>` values are GC-managed objects with a variant bool and one
   payload `Value`; the GC traces the payload. `MakeResult` constructs `Ok`/`Err`,
   `ResultIsOk` tests the variant, and `ResultPayload` extracts the payload.
   Postfix `?` compiles to `Dup`, `ResultIsOk`, `JumpIfFalse` to an early `Return`
   of the original `Err` result object, `ResultPayload` on the success path, and
-  a jump around the early-return branch. VELC v4 serializes both result payload
-  types and validates the new opcode numbers.
+  a jump around the early-return branch. VELC v5 adds `capture_count` to
+  functions, serializes `Func` signatures, and validates the
+  `MakeClosure`/`CallValue` opcode numbers.
+- Lambdas are compiled as hidden functions appended after ordinary functions.
+  Their leading parameters are captured values (`HirFunction::capture_count`),
+  followed by declared parameters; `MakeClosure` captures outer stack slots and
+  `CallValue` calls the closure in place. `Func` types serialize parameter and
+  return types in the function signature.
 - Every function ends with a default value of its return type and `Return`, so even
   paths sema proved unreachable leave the stack balanced.
 - Constants are deduplicated within a function via `values_equal`.
@@ -283,8 +294,8 @@ work. Field slots are indices in the instance's `fields` vector.
 
 ## Roadmap hooks
 
-- Remaining M2 (closures) extends `ir/value.hpp` with callable objects and
-  HIR/opcodes for closures; the compiler pipeline stays the same.
+- Closures (`Func`, lambdas, `ClosureObj`, `MakeClosure`/`CallValue`) are
+  implemented in 0.17; user-defined generics/modules remain future work.
 - Remaining M3 (interfaces, inheritance, records/enums, pattern matching, null
   safety) adds virtual dispatch/interface tables, nominal subtyping, and nullable
   reference types to `Type` and the runtime class descriptors.

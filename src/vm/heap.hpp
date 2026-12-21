@@ -11,7 +11,7 @@
 
 namespace vela {
 
-enum class GcKind : std::uint8_t { String, List, Instance, Enum, Result };
+enum class GcKind : std::uint8_t { String, List, Instance, Enum, Result, Closure };
 
 // Base class for every heap object. Objects are owned by Heap and addressed by
 // non-owning pointers inside Values; the collector frees unreachable objects.
@@ -88,6 +88,19 @@ public:
         : GcObject(GcKind::Result), ok(ok), payload(std::move(payload)) {}
 };
 
+// A first-class function value: a reference to a compiled function plus the
+// captured values passed as that function's leading parameters.
+class ClosureObj final : public GcObject {
+public:
+    int function_index = -1;
+    std::vector<Value> captures;
+
+    ClosureObj(int function_index, std::vector<Value> captures)
+        : GcObject(GcKind::Closure),
+          function_index(function_index),
+          captures(std::move(captures)) {}
+};
+
 // A precise, non-moving mark-and-sweep heap.
 //
 // Collection is driven by the VM at instruction boundaries: the VM calls
@@ -109,6 +122,7 @@ public:
                                    bool is_record);
     EnumObj* allocate_enum(int enum_index, int value_index, std::string display);
     ResultObj* allocate_result(bool ok, Value payload);
+    ClosureObj* allocate_closure(int function_index, std::vector<Value> captures);
 
     // Marks everything reachable from the roots visited by `visit_roots`, then
     // frees unmarked objects. `visit_roots` must call `mark()` for every root.
@@ -181,6 +195,15 @@ inline ResultObj* as_result(const Value& value) {
 
 inline bool is_result(const Value& value) {
     return as_result(value) != nullptr;
+}
+
+inline ClosureObj* as_closure(const Value& value) {
+    auto* slot = std::get_if<ClosureObj*>(&value);
+    return slot == nullptr ? nullptr : *slot;
+}
+
+inline bool is_closure(const Value& value) {
+    return as_closure(value) != nullptr;
 }
 
 // Value formatting for print/println and string interpolation.

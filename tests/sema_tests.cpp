@@ -72,16 +72,15 @@ TEST_CASE(sema_suggests_undefined_variable) {
     CHECK(any_message_contains(bag, "did you mean 'length'?"));
 }
 
-TEST_CASE(sema_explains_function_used_as_value) {
+TEST_CASE(sema_function_value_type_mismatch) {
     const DiagnosticBag bag = analyze_source(
         "Void helper() {\n"
         "}\n"
         "Void main() {\n"
         "    Int x = helper;\n"
         "}\n");
-    CHECK_EQ(count_code(bag, "T002"), 1U);
-    CHECK(any_message_contains(bag, "'helper' is a function"));
-    CHECK(any_message_contains(bag, "helper()"));
+    CHECK_EQ(count_code(bag, "T001"), 1U);
+    CHECK(any_message_contains(bag, "expected Int, found Func<Void>"));
 }
 
 TEST_CASE(sema_reports_unknown_types) {

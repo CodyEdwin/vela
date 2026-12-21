@@ -836,7 +836,7 @@ Void main() {
     std::string encoded;
     std::string error;
     CHECK(encode_artifact(artifact, encoded, error));
-    CHECK_EQ(static_cast<unsigned char>(encoded[4]), 4);
+    CHECK_EQ(static_cast<unsigned char>(encoded[4]), 5);
     std::optional<CompiledArtifact> decoded = decode_artifact(encoded, error);
     CHECK(decoded.has_value());
     if (!decoded) {

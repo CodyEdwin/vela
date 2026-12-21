@@ -41,7 +41,9 @@ enum class HirExprKind {
     Is,
     As,
     ResultConstruct,
-    Try
+    Try,
+    Lambda,
+    CallValue
 };
 
 struct HirExpr {
@@ -94,6 +96,24 @@ struct HirIsTest final : HirExpr {
           operand(std::move(operand)),
           target_kind(target_kind),
           target_index(target_index) {}
+};
+
+struct HirLambda final : HirExpr {
+    int function_index = -1;
+    std::vector<int> capture_slots; // outer frame slots captured by value, in param order
+    HirLambda(Span span, Type type, int function_index, std::vector<int> capture_slots)
+        : HirExpr(HirExprKind::Lambda, type, span),
+          function_index(function_index),
+          capture_slots(std::move(capture_slots)) {}
+};
+
+struct HirCallValue final : HirExpr {
+    HirExprPtr callee;
+    std::vector<HirExprPtr> args;
+    HirCallValue(Span span, Type type, HirExprPtr callee, std::vector<HirExprPtr> args)
+        : HirExpr(HirExprKind::CallValue, type, span),
+          callee(std::move(callee)),
+          args(std::move(args)) {}
 };
 
 struct HirResultConstruct final : HirExpr {
@@ -414,6 +434,7 @@ struct HirFunction {
     std::vector<HirParam> params;
     std::vector<HirStmtPtr> body;
     int local_count = 0;
+    int capture_count = 0; // adapted function: leading params are captured closure values
     std::vector<LocalInfo> locals; // indexed by slot, for debugging and tooling
 };
 

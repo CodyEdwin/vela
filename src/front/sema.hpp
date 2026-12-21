@@ -219,6 +219,10 @@ private:
                                   const Type& expected);
     HirExprPtr check_result_construct(const CallExpr& call, bool is_ok, const Type& expected);
     HirExprPtr check_try(const TryExpr& expr);
+    HirExprPtr check_lambda(const LambdaExpr& lambda, const Type& expected);
+    HirExprPtr check_call_value(const CallValueExpr& call);
+    HirExprPtr check_indirect_call(HirExprPtr callee, Span callee_span,
+                                   const std::vector<ExprPtr>& arg_exprs, Span span);
     HirExprPtr check_binary(const BinaryExpr& binary);
     HirExprPtr check_unary(const UnaryExpr& unary);
     HirExprPtr check_list_literal(const ListLitExpr& list, const Type& expected);
@@ -254,6 +258,9 @@ private:
     int next_slot_ = 0;
     int loop_depth_ = 0;
     Type current_return_type_ = Type::unit();
+    int current_this_slot_ = 0;
+    std::vector<HirFunction> lambda_functions_;
+    int next_lambda_id_ = 0;
     int current_class_ = -1;
     int current_interface_ = -1;
     bool current_is_initializer_ = false;

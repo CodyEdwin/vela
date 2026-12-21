@@ -1,0 +1,68 @@
+Func<Int, Int> makeAdder(Int amount) {
+    return (Int value) { return value + amount; };
+}
+
+Int applyTwice(Func<Int, Int> f, Int value) {
+    return f(f(value));
+}
+
+Func<Int, Int> compose(Func<Int, Int> first, Func<Int, Int> second) {
+    return (Int value) { return second(first(value)); };
+}
+
+Int addOne(Int value) {
+    return value + 1;
+}
+
+Int timesTwo(Int value) {
+    return value * 2;
+}
+
+class Counter(final Int start) {
+    Int value = start;
+
+    Func<Int, Int> makeSetter() {
+        return (Int delta) {
+            value = value + delta;
+            return value;
+        };
+    }
+
+    Func<Int, Int> makeReader() {
+        return (Int offset) { return value + offset; };
+    }
+}
+
+Void main() {
+    Func<Int, Int> addTen = makeAdder(10);
+    println(addTen(5));
+    println(addTen(1));
+
+    println(applyTwice((Int value) { return value * 2; }, 3));
+
+    Func<Int, Int> pipeline = compose(addOne, timesTwo);
+    println(pipeline(5));
+
+    Func<Int, Int> reference = addOne;
+    println(reference(41));
+
+    Int outer = 100;
+    Func<Int, Func<Int, Int>> makePartial = (Int x) {
+        return (Int y) { return x + y + outer; };
+    };
+    Func<Int, Int> partial = makePartial(10);
+    println(partial(5));
+
+    Counter counter = Counter(10);
+    Func<Int, Int> setter = counter.makeSetter();
+    Func<Int, Int> reader = counter.makeReader();
+    println(setter(5));
+    println(reader(1));
+
+    Func<Int, Int>? maybe = addTen;
+    println(maybe == null);
+    println(maybe!(20));
+
+    Func<Void> announce = () { println("done"); };
+    announce();
+}

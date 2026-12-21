@@ -124,6 +124,7 @@ void BytecodeCompiler::compile_function(const HirFunction& function, FunctionByt
     out.name = function.name;
     out.arity = static_cast<int>(function.params.size());
     out.local_count = function.local_count;
+    out.capture_count = function.capture_count;
     out.return_type = function.return_type;
     out.file = function.span.valid ? function.span.file : 0;
 
@@ -444,6 +445,24 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
             patch_jump(out, fail_jump, out.code.size());
             emit(out, OpCode::Return, 0, 0, offset);
             patch_jump(out, done_jump, out.code.size());
+            break;
+        }
+        case HirExprKind::Lambda: {
+            const auto& lambda = static_cast<const HirLambda&>(expr);
+            for (const int slot : lambda.capture_slots) {
+                emit(out, OpCode::GetLocal, slot, 0, offset);
+            }
+            emit(out, OpCode::MakeClosure, lambda.function_index,
+                 static_cast<std::int32_t>(lambda.capture_slots.size()), offset);
+            break;
+        }
+        case HirExprKind::CallValue: {
+            const auto& call = static_cast<const HirCallValue&>(expr);
+            compile_expr(*call.callee, out);
+            for (const HirExprPtr& arg : call.args) {
+                compile_expr(*arg, out);
+            }
+            emit(out, OpCode::CallValue, static_cast<std::int32_t>(call.args.size()), 0, offset);
             break;
         }
     }

@@ -33,6 +33,7 @@ std::string type_of_value(const Value& value) {
     if (std::holds_alternative<ListObj*>(value)) return "List";
     if (std::holds_alternative<EnumObj*>(value)) return "Enum";
     if (std::holds_alternative<ResultObj*>(value)) return "Result";
+    if (std::holds_alternative<ClosureObj*>(value)) return "Func";
     return "Instance";
 }
 
@@ -752,6 +753,80 @@ std::expected<void, RuntimeError> Vm::run() {
                 // Results are immutable values; copy the payload so aliases of
                 // the same Result object remain intact for later matches/? uses.
                 stack_.push_back(result->payload);
+                break;
+            }
+            case OpCode::MakeClosure: {
+                const int function_index = instruction.a;
+                const int capture_count = instruction.b;
+                if (function_index < 0 ||
+                    static_cast<std::size_t>(function_index) >= program_.functions.size()) {
+                    return invalid("MakeClosure function index out of range");
+                }
+                const FunctionBytecode& target =
+                    program_.functions[static_cast<std::size_t>(function_index)];
+                if (capture_count < 0 || target.capture_count != capture_count ||
+                    target.capture_count < 0 || target.arity < target.capture_count ||
+                    target.local_count < target.arity) {
+                    return invalid("MakeClosure capture count mismatch");
+                }
+                if (stack_.size() < static_cast<std::size_t>(capture_count)) {
+                    return invalid("stack underflow in MakeClosure");
+                }
+                std::vector<Value> captures(static_cast<std::size_t>(capture_count));
+                for (std::size_t i = captures.size(); i > 0; --i) {
+                    captures[i - 1] = std::move(stack_.back());
+                    stack_.pop_back();
+                }
+                ClosureObj* closure =
+                    heap_.allocate_closure(function_index, std::move(captures));
+                stack_.push_back(Value{closure});
+                break;
+            }
+            case OpCode::CallValue: {
+                const int arg_count = instruction.a;
+                if (arg_count < 0 ||
+                    stack_.size() < static_cast<std::size_t>(arg_count) + 1) {
+                    return invalid("stack underflow in CallValue");
+                }
+                const auto argc = static_cast<std::size_t>(arg_count);
+                const std::size_t closure_pos = stack_.size() - argc - 1;
+                ClosureObj* closure = as_closure(stack_[closure_pos]);
+                if (closure == nullptr) {
+                    return invalid("CallValue on a non-Func value");
+                }
+                if (closure->function_index < 0 ||
+                    static_cast<std::size_t>(closure->function_index) >=
+                        program_.functions.size()) {
+                    return invalid("closure function index out of range");
+                }
+                const std::size_t callee_index =
+                    static_cast<std::size_t>(closure->function_index);
+                const FunctionBytecode& callee = program_.functions[callee_index];
+                if (callee.capture_count < 0 || callee.arity < 0 ||
+                    callee.local_count < callee.arity ||
+                    closure->captures.size() !=
+                        static_cast<std::size_t>(callee.capture_count) ||
+                    static_cast<long long>(callee.arity) !=
+                        static_cast<long long>(callee.capture_count) +
+                            static_cast<long long>(arg_count)) {
+                    return invalid("call arity mismatch for '" + callee.name + "'");
+                }
+                std::vector<Value> args(argc);
+                for (std::size_t i = 0; i < argc; ++i) {
+                    args[i] = stack_[closure_pos + 1 + i];
+                }
+                std::vector<Value> captures = closure->captures;
+                stack_.resize(closure_pos);
+                for (const Value& capture : captures) {
+                    stack_.push_back(capture);
+                }
+                for (const Value& arg : args) {
+                    stack_.push_back(arg);
+                }
+                const auto extra =
+                    static_cast<std::size_t>(callee.local_count - callee.arity);
+                stack_.resize(stack_.size() + extra, Value{Unit{}});
+                frames_.push_back(Frame{callee_index, 0, closure_pos});
                 break;
             }
             case OpCode::CallBuiltin: {

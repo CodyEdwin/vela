@@ -51,6 +51,14 @@ ResultObj* Heap::allocate_result(bool ok, Value payload) {
     return raw;
 }
 
+ClosureObj* Heap::allocate_closure(int function_index, std::vector<Value> captures) {
+    auto object = std::make_unique<ClosureObj>(function_index, std::move(captures));
+    ClosureObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
 std::size_t Heap::object_size(const GcObject& object) {
     switch (object.kind) {
         case GcKind::String: {
@@ -72,6 +80,10 @@ std::size_t Heap::object_size(const GcObject& object) {
         }
         case GcKind::Result:
             return sizeof(ResultObj);
+        case GcKind::Closure: {
+            const auto& closure = static_cast<const ClosureObj&>(object);
+            return sizeof(ClosureObj) + closure.captures.capacity() * sizeof(Value);
+        }
     }
     return sizeof(GcObject);
 }
@@ -103,6 +115,10 @@ void Heap::mark(const Value& value) {
     }
     if (const auto* result = std::get_if<ResultObj*>(&value)) {
         mark_object(*result);
+        return;
+    }
+    if (const auto* closure = std::get_if<ClosureObj*>(&value)) {
+        mark_object(*closure);
     }
 }
 
@@ -132,6 +148,13 @@ void Heap::trace_worklist() {
             case GcKind::Result: {
                 auto& result = static_cast<ResultObj&>(*object);
                 mark(result.payload);
+                break;
+            }
+            case GcKind::Closure: {
+                auto& closure = static_cast<ClosureObj&>(*object);
+                for (const Value& capture : closure.captures) {
+                    mark(capture);
+                }
                 break;
             }
         }
@@ -241,6 +264,9 @@ std::string format_value(const Value& value, int depth) {
         }
         return prefix + format_value(object->payload, depth + 1) + ")";
     }
+    if (std::holds_alternative<ClosureObj*>(value)) {
+        return "<func>";
+    }
     return {};
 }
 
@@ -293,6 +319,9 @@ bool values_equal_at(const Value& lhs, const Value& rhs, int depth) {
     }
     if (const auto* left = std::get_if<ResultObj*>(&lhs)) {
         return *left == std::get<ResultObj*>(rhs);
+    }
+    if (const auto* left = std::get_if<ClosureObj*>(&lhs)) {
+        return *left == std::get<ClosureObj*>(rhs);
     }
     return lhs == rhs;
 }

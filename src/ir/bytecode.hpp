@@ -52,7 +52,9 @@ enum class OpCode : std::uint8_t {
     CastInstance,  // pops value, pushes it or fails R007; a = id, b = kind (+10 allows null)
     MakeResult,    // pops payload, pushes Result; a = 0 Ok / 1 Err
     ResultIsOk,    // pops Result, pushes Bool (true for Ok)
-    ResultPayload  // pops Result, pushes its payload
+    ResultPayload, // pops Result, pushes its payload
+    MakeClosure,   // pops b capture values, pushes a closure of function a
+    CallValue      // stack: closure, args...; a = argument count; calls the closure
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -133,6 +135,10 @@ inline const char* opcode_name(OpCode op) {
             return "ResultIsOk";
         case OpCode::ResultPayload:
             return "ResultPayload";
+        case OpCode::MakeClosure:
+            return "MakeClosure";
+        case OpCode::CallValue:
+            return "CallValue";
     }
     return "?";
 }
@@ -148,6 +154,7 @@ struct FunctionBytecode {
     std::string name;
     int arity = 0;
     int local_count = 0;
+    int capture_count = 0; // adapted function: leading parameters are closure captures
     std::vector<Instruction> code;
     std::vector<ConstantValue> constants;
     FileId file = 0;

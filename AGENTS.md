@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.16.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.17.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §10. Do not
@@ -79,7 +79,7 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
   match arms, record flags, null/non-null nodes), `bytecode.hpp`, `value.hpp`
   (runtime `Value` pointers + `NullValue` + `ConstantValue` with `EnumConstant`).
 - `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
-- `src/format/` — `archive.*` (stored ZIP `.vpk`), `bytecode_codec.*` (`VELC` v4
+- `src/format/` — `archive.*` (stored ZIP `.vpk`), `bytecode_codec.*` (`VELC` v5
   encode/decode + source snapshots), `manifest.*` (`MANIFEST.MF`, `vela.toml`).
 - `src/middle/` — `bytecode_compiler.*`, `packages.*` (package/import resolution
   and name qualification), `project.*` (source/classpath/.vpk loader),
@@ -151,7 +151,10 @@ override, `T039`); `is`/`as` type tests/casts support nominal class, interface,
 enum, and record targets with `T040` validation, local narrowing, and `R007`
 failed casts; built-in `Result<T, E>` supports contextual `Ok`/`Err`
 constructors, `Ok`/`Err` match patterns with guards, and postfix `?` early
-return with `T041` diagnostics; `vela build` packages a project into a `.vpk` archive and `.vpk`
+return with `T041` diagnostics; `Func<P..., R>` function types, block lambdas
+`(Type x) { ... }`, value-snapshot closures (captured `this` in methods), named
+function values, and indirect calls use `T042` diagnostics and VELC v5
+`MakeClosure`/`CallValue`; `vela build` packages a project into a `.vpk` archive and `.vpk`
 files can be used as classpath libraries. Diagnostics are documented in
 `docs/diagnostics.md`; packaging is documented in `docs/packaging.md`.
 
@@ -173,3 +176,4 @@ files can be used as classpath libraries. Diagnostics are documented in
 - **0.14.0-dev** — `is` type tests and `as` casts (nominal class/interface/enum/record targets, null-aware casts, flow narrowing, `T040`, `R007`, VELC v3).
 - **0.15.0-dev** — `match` pattern guards (`pattern if expr => result`), guard-aware exhaustiveness/reachability, lazy fallthrough and binding scope for guards (`T007`), `examples/pattern_guards.vela`.
 - **0.16.0-dev** — Built-in `Result<T, E>` (`Ok`/`Err`), `Ok`/`Err` match patterns, postfix `?` error propagation (`T041`), GC-traced result payloads, `MakeResult`/`ResultIsOk`/`ResultPayload` opcodes, VELC v4, `examples/result.vela`.
+- **0.17.0-dev** — `Func<..., R>` function types, block lambdas and value-snapshot closures (`capture_count`), captured `this`, named function values, `MakeClosure`/`CallValue` indirect calls (`T042`), GC-traced `ClosureObj`, VELC v5, `examples/closures.vela`.

@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.16 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.17 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -7,7 +7,8 @@ interfaces with multiple interface inheritance, enums, records, sealed types,
 `match` expressions with class/interface type patterns, binding patterns, and
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
-propagation, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+propagation, function types (`Func<...>`) with block lambdas and closures,
+flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -171,11 +172,12 @@ Void main() {
 | `String` | Immutable UTF-8 byte sequence. |
 | `List<T>` | Mutable, growable sequence of `T`. See §5.5. |
 | `Result<T, E>` | Immutable success (`Ok`) or failure (`Err`) value carrying a `T` or `E` payload. See §5.10. |
+| `Func<P..., R>` | First-class function value taking the listed parameter types and returning `R` (last type argument is the return type). See §5.11. |
 | class type | Nominal type named by a `class` declaration. Values are references to GC-managed instances. |
 | interface type | Nominal type named by an `interface` declaration. Values reference implementing class instances. |
 | enum type | Nominal type named by an `enum` declaration. Values are the enum's named constants. See §4.5. |
 | record type | Nominal value type named by a `record` declaration. Values are immutable GC-managed tuples with structural equality and printing. See §4.6. |
-| nullable type `T?` | Either a value of reference type `T` or `null`. Only `String`, `List<T>`, `Result<T, E>`, class, interface, enum, and record types can be nullable. See §5.8. |
+| nullable type `T?` | Either a value of reference type `T` or `null`. Only `String`, `List<T>`, `Result<T, E>`, `Func<...>`, class, interface, enum, and record types can be nullable. See §5.8. |
 | `Void` | No-value return type of functions and builtins. Only allowed as a function return type. |
 
 Rules:
@@ -197,19 +199,24 @@ Rules:
   directly printable; narrow or unwrap them first. `==`/`!=` are defined for
   `Int`, `Bool`, `String`, enum types, and record types, plus `null` tests and
   same-base nullable comparisons as described in §5.8; lists, `Result` values,
-  and class/interface instances reject equality (`T005`).
+  function values, and class/interface instances reject equality (`T005`).
+  Function values are not matchable (`T031`) and are rejected by
+  `print`/`println`/`toString` (`T001`).
 - A trailing `?` marks a reference type as nullable (`String?`, `Point?`,
   `List<Int>?`, `Result<Int, String>?`, `Color?`, `Note?`). `?` on `Int`, `Bool`,
   `Void`, or a non-type is `T036`. Nullable element types are allowed
   (`List<String?>`, `Result<Int?, String>`).
 - The `null` literal has the internal type `Null`, which is assignable only to
   nullable reference types (§3.1).
-- Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`, `Result`.
-  `List` requires exactly one type argument (`List<Int>`), `Result` requires
-  exactly two (`Result<Int, String>`), and neither payload may be `Void`
-  (`T003`/`T013`); other built-in types take none; class, interface, enum, and
-  record types take none (`T003`). Type names can nest and may be
-  package-qualified: `List<List<Int>>`, `Result<List<Int>, String>`,
+- Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`, `Result`,
+  `Func`. `List` requires exactly one type argument (`List<Int>`), `Result`
+  requires exactly two (`Result<Int, String>`) and neither payload may be `Void`
+  (`T003`/`T013`), and `Func` requires at least one type argument
+  (`Func<Int, String>`); `Func`'s last type argument is the return type and may
+  be `Void`, while parameter types may not be `Void` (`T003`/`T013`). Other
+  built-in types take none; class, interface, enum, and record types take none
+  (`T003`). Type names can nest and may be package-qualified:
+  `List<List<Int>>`, `Result<List<Int>, String>`, `Func<Int, Func<Int, Int>>`,
   `List<Shape>`, `List<Color>`, `com.example.util.Point`,
   `List<com.example.util.Point?>`.
 - A class, interface, enum, or record name becomes a type name, qualified by its
@@ -237,7 +244,11 @@ Rules:
   (via `extends`) of `to`; or
 - `to` and `from` are `Result<T, E>` types and `from`'s value type is assignable
   to `to`'s value type and `from`'s error type is assignable to `to`'s error
-  type (payloads are covariant because result payloads are immutable).
+  type (payloads are covariant because result payloads are immutable); or
+- `to` and `from` are `Func` types with the same number of parameters, each
+  `to` parameter type is assignable to the corresponding `from` parameter type
+  (parameters are contravariant), and `from`'s return type is assignable to
+  `to`'s return type (returns are covariant).
 
 A nullable value is never assignable to a non-nullable type (`T001`). All other
 combinations require identical types. `List<T>` is invariant
@@ -622,7 +633,7 @@ Lowest to highest:
 | 6 | `+`, `-` | left |
 | 7 | `*`, `/`, `%` | left |
 | 8 | unary `-`, `!` | right |
-| 9 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion), `?` (error propagation) | left-to-right |
+| 9 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `(args)` (calling a function value), `[index]`, `.field`, `.method(args)`, `!` (non-null assertion), `?` (error propagation) | left-to-right |
 
 ### 5.2 Operators
 
@@ -1066,6 +1077,96 @@ String describe(Result<Int, ParseError> result) {
   cover constructor arity/payloads; `T005` covers result equality; `T031`/`T032`/
   `T033` cover result matching.
 
+### 5.11 Closures and function values
+
+```
+Func<Int, Int> makeAdder(Int amount) {
+    return (Int value) { return value + amount; };
+}
+
+Int applyTwice(Func<Int, Int> f, Int value) {
+    return f(f(value));
+}
+
+Int addOne(Int value) { return value + 1; }
+
+Void main() {
+    Func<Int, Int> addTen = makeAdder(10);
+    println(addTen(5));                              // 15
+    println(applyTwice((Int x) { return x * 2; }, 3)); // 12
+    Func<Int, Int> reference = addOne;               // named function value
+    println(reference(41));                          // 42
+}
+```
+
+- **Function types:** `Func<P1, ..., Pn, R>` is a first-class callable type
+  whose `n` parameter types are `P1..Pn` and whose return type is the last type
+  argument `R` (`Func<Int, String>` takes one `Int` and returns `String`;
+  `Func<Int>` takes no parameters and returns `Int`; `Func<Void>` takes no
+  parameters and returns `Void`; `Func<Int, Void>` takes an `Int` and returns
+  `Void`). At least one type argument is required (`T003`); `Void` is allowed
+  only as the final return type (`T013`). Function types may nest
+  (`Func<Int, Func<Int, Int>>`) and be nullable (`Func<Int, Int>?`). Function
+  types are assignable contravariantly in parameters and covariantly in the
+  return type, are not printable (`T001`), do not support `==`/`!=` (`T005`),
+  and cannot be matched (`T031`). `Func` is a reserved built-in type name
+  (`T009`).
+- **Lambdas:** a lambda is a block with an explicit typed parameter list and no
+  arrow: `(Int x, String s) { ... }` or `() { ... }`. Parameter types are
+  required; parameters are immutable locals; duplicate names are `T009`.
+  Return statements return from the lambda; a non-`Void` lambda must return a
+  value on every path (`T008`). `break`/`continue` cannot target an enclosing
+  loop (`T020`), and `this` is only valid in class/interface contexts as usual
+  (`T021`). Lambdas are **target-typed**: the expected type must be a
+  (possibly nullable) `Func` type (`T042` otherwise). The expected parameter
+  count must match (`T042`); each expected parameter type must be assignable
+  to the lambda's declared parameter type (the lambda may therefore accept a
+  supertype, contravariantly); the lambda's return type is the expected `Func`
+  return type, and return expressions are checked against it.
+- **Named function values:** a top-level function name used as an expression
+  produces a zero-capture function value with its declared signature (for
+  example `Func<Int, Int> f = addOne;`). It can be assigned, passed, returned,
+  and called through a function value; normal direct calls `addOne(1)` still use
+  the direct call path. Function values can be compared against `null` only
+  when nullable (and narrowed/`!`).
+- **Calls through values:** `f(args)` is indirect when `f` resolves to a local
+  variable/parameter of `Func` type; `expr(args)` as a postfix call invokes any
+  expression that produces a function value (for example `outer(1)(2)`,
+  `(obj.callback)(args)`, or a call on `maybe!` after narrowing/unwrapping a
+  nullable `Func`). Calls evaluate the callee expression first, then arguments
+  left to right. Argument count/type mismatches are `T004`/`T001`. Calling a
+  value of non-`Func` type is `T042`; calling a nullable `Func` without
+  narrowing or `!` is `T037`. `Result`-returning lambdas may use `?`
+  propagation (§5.10), which returns early from the lambda frame.
+- **Capture semantics:** when a lambda value is created, it snapshots **all
+  visible named locals** from enclosing function scopes (parameters, loop
+  variables, block locals, and captured locals of a nested lambda) by value in
+  deterministic alphabetical order. Inside the lambda those captured bindings
+  are immutable: assigning to a captured local is `T006`. Because capture is a
+  snapshot, later assignments to the original outer variable do not affect an
+  already-created closure; outer mutation before creation is visible in the
+  captured value. Lambda parameters may shadow captured names. A lambda created
+  inside a class or interface method additionally captures the receiver
+  (`this`) after the named captures; fields and methods accessed in the lambda
+  use that captured receiver, so field mutations through `this` remain live
+  across calls. Nested lambdas recursively snapshot the enclosing lambda's
+  parameters and captures. Capturing `this` in a field initializer is not
+  allowed; lambdas in field initializers are rejected with `T042`.
+- **Runtime/bytecode/codec:** each lambda is compiled as a hidden function with
+  deterministic name `<lambda#N>` appended after ordinary functions; its leading
+  parameters are the captured snapshots (`capture_count`), followed by declared
+  parameters. Function values are GC-managed closure objects holding the
+  function index and captured values (GC traces every capture). `MakeClosure`
+  creates a closure from captured stack values; `CallValue` validates the
+  closure, capture count, and arity (`R090` on malformed bytecode) and calls the
+  closure function. `VELC` artifact version 5 serializes `capture_count` and
+  `Func` types (parameter types + return type).
+- **Diagnostics:** `T042` covers lambda/function-value misuse (missing target
+  type, signature mismatch, non-callable values, lambdas in field initializers);
+  `T037` covers nullable function calls; `T008`/`T006`/`T020` cover lambda
+  returns, immutable captures, and loop control inside lambdas; `T003`/`T009`/
+  `T001`/`T005`/`T031` cover function type declarations and usage.
+
 ## 6. Statements
 
 - **Variable declaration:** `[ "final" ] Type name "=" expression ";"` (§4.1).
@@ -1172,9 +1273,9 @@ memory. Sandbox limits arrive with the agent/sandbox milestone.
 Not implemented yet: user-defined generics, a named `module` system beyond
 packages, static members,
 secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
-`Map` and other collections, string indexing/slicing, closures/first-class
-functions, field-level flow-narrowing, smart casts, exceptions, concurrency,
-reflection, test blocks, dependency resolution,
+`Map` and other collections, string indexing/slicing, field-level
+flow-narrowing, smart casts, exceptions, concurrency, reflection, test blocks,
+dependency resolution,
 formatter, and metaprogramming.
 
 ## 11. Change control

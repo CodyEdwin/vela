@@ -34,7 +34,7 @@ struct UnitScope {
 
 bool is_builtin_type_name(std::string_view name) {
     return name == "Int" || name == "Bool" || name == "String" || name == "Void" ||
-           name == "List" || name == "Result";
+           name == "List" || name == "Result" || name == "Func";
 }
 
 bool is_builtin_function(std::string_view name) {
@@ -558,7 +558,17 @@ private:
 
     void rewrite_expr(RewriteContext& ctx, Expr& expr) {
         switch (expr.kind) {
-            case ExprKind::Name:
+            case ExprKind::Name: {
+                auto& name = static_cast<NameExpr&>(expr);
+                if (!is_shadowed(ctx, name.name)) {
+                    const std::optional<Symbol> symbol =
+                        resolve_symbol(ctx.unit, name.name, name.span);
+                    if (symbol && symbol->kind == SymbolKind::Function) {
+                        name.name = symbol->qualified;
+                    }
+                }
+                break;
+            }
             case ExprKind::This:
             case ExprKind::IntLit:
             case ExprKind::BoolLit:
@@ -583,6 +593,27 @@ private:
             case ExprKind::Try:
                 rewrite_expr(ctx, *static_cast<TryExpr&>(expr).operand);
                 break;
+            case ExprKind::CallValue: {
+                auto& call = static_cast<CallValueExpr&>(expr);
+                rewrite_expr(ctx, *call.target);
+                for (ExprPtr& arg : call.args) {
+                    rewrite_expr(ctx, *arg);
+                }
+                break;
+            }
+            case ExprKind::Lambda: {
+                auto& lambda = static_cast<LambdaExpr&>(expr);
+                ctx.scopes.emplace_back();
+                for (LambdaParam& param : lambda.params) {
+                    rewrite_type_ref(ctx.unit, param.type);
+                    ctx.scopes.back().insert(param.name);
+                }
+                if (lambda.body) {
+                    rewrite_block(ctx, *lambda.body);
+                }
+                ctx.scopes.pop_back();
+                break;
+            }
             case ExprKind::Unary:
                 rewrite_expr(ctx, *static_cast<UnaryExpr&>(expr).operand);
                 break;
