@@ -36,6 +36,7 @@ enum class OpCode : std::uint8_t {
     JumpIfFalse, // a = target instruction; pops Bool
     JumpIfTrue,  // a = target instruction; pops Bool
     Call,        // a = function index, b = argument count
+    CallVirtual, // a = selector id, b = argument count (receiver is first argument)
     CallBuiltin, // a = BuiltinKind, b = argument count
     Return,      // pops the return value
     MakeList,    // a = element count; pops values into a new List
@@ -92,6 +93,8 @@ inline const char* opcode_name(OpCode op) {
             return "JumpIfTrue";
         case OpCode::Call:
             return "Call";
+        case OpCode::CallVirtual:
+            return "CallVirtual";
         case OpCode::CallBuiltin:
             return "CallBuiltin";
         case OpCode::Return:
@@ -138,11 +141,14 @@ struct ClassBytecode {
     int field_count = 0;
     int ctor_arity = 0;
     int init_function_index = -1;
+    // Indexed by selector id; -1 when this class does not define that method.
+    std::vector<int> method_table;
 };
 
 struct BytecodeProgram {
     std::vector<FunctionBytecode> functions;
     std::vector<ClassBytecode> classes;
+    std::vector<std::string> selectors; // virtual method names, indexed by selector id
     int main_index = -1;
 };
 

@@ -47,6 +47,13 @@ semantic versioning for the toolchain.
   `GetField`, `SetField`; class metadata in bytecode; generated initializer functions
   for body fields; class names share the top-level namespace with functions and
   built-in type names. `examples/classes.vela` added.
+- **Interfaces and virtual dispatch:** `interface` declarations with method
+  signatures; `class ... implements A, B` clauses; implementation verification
+  (missing methods and signature mismatches are `T028`, unknown/duplicate
+  interfaces `T027`); implicit class-to-implemented-interface assignability in all
+  typed contexts (lists remain invariant); dynamic dispatch through interface
+  receivers via new `CallVirtual` bytecode and per-class method tables indexed by
+  selector ids. Canonical `examples/shapes.vela` added.
 - **Loop control:** `break` and `continue` for `while`/`for` loops, with proper
   nested-loop handling; `continue` in `for` loops performs the advancement step.
   Using either outside a loop is `T020`.
@@ -64,7 +71,7 @@ semantic versioning for the toolchain.
   list printable types as `Int, Bool, String, or List`.
 - Version reported by the CLI is now `0.3.0-dev` (`M3-dev`).
 - Lexer accepts `.` (member access) and `this` as a keyword; function/method calls
-  accept trailing commas.
+  accept trailing commas; `interface` and `implements` are now parsed.
 
 ## [0.1.0] — 2026-12-20 — M1 vertical slice
 

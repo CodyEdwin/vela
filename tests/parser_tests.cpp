@@ -326,10 +326,10 @@ TEST_CASE(parser_reserved_keyword_diagnostic) {
 }
 
 TEST_CASE(parser_reserved_top_level_keyword) {
-    const Parsed parsed = parse_source("interface Foo {\n}\nfun main() {\n}\n");
+    const Parsed parsed = parse_source("record Foo {\n}\nfun main() {\n}\n");
     CHECK_EQ(parsed.diagnostics.error_count(), 1U);
     CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-    CHECK(any_message_contains(parsed.diagnostics, "'interface' is reserved for a future version of Vela"));
+    CHECK(any_message_contains(parsed.diagnostics, "'record' is reserved for a future version of Vela"));
     CHECK_EQ(parsed.program.functions.size(), 1U);
     CHECK_EQ(parsed.program.functions[0].name, std::string("main"));
 }
@@ -678,6 +678,64 @@ TEST_CASE(parser_class_member_errors_recover) {
     CHECK_EQ(parsed.program.classes.size(), 1U);
     CHECK_EQ(parsed.program.classes[0].fields.size(), 1U);
     CHECK_EQ(parsed.program.classes[0].methods.size(), 1U);
+    CHECK_EQ(parsed.program.functions.size(), 1U);
+}
+
+TEST_CASE(parser_interface_and_implements) {
+    const Parsed parsed = parse_source(
+        "interface Shape {\n"
+        "    fun area() -> Int\n"
+        "    fun name() -> String\n"
+        "    fun reset()\n"
+        "}\n"
+        "class Rect(val w: Int, val h: Int) implements Shape {\n"
+        "    fun area() -> Int {\n"
+        "        return w * h\n"
+        "    }\n"
+        "    fun name() -> String {\n"
+        "        return \"rect\"\n"
+        "    }\n"
+        "    fun reset() {\n"
+        "    }\n"
+        "}\n"
+        "class Empty implements A, B {\n"
+        "}\n"
+        "fun main() {\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    CHECK_EQ(parsed.program.interfaces.size(), 1U);
+    const InterfaceDecl& shape = parsed.program.interfaces[0];
+    CHECK_EQ(shape.name, std::string("Shape"));
+    CHECK_EQ(shape.methods.size(), 3U);
+    CHECK_EQ(shape.methods[0].name, std::string("area"));
+    CHECK(shape.methods[0].return_type.has_value());
+    CHECK_EQ(shape.methods[0].return_type->name, std::string("Int"));
+    CHECK_EQ(shape.methods[1].return_type->name, std::string("String"));
+    CHECK(!shape.methods[2].return_type.has_value());
+
+    CHECK_EQ(parsed.program.classes.size(), 2U);
+    CHECK_EQ(parsed.program.classes[0].interfaces.size(), 1U);
+    CHECK_EQ(parsed.program.classes[0].interfaces[0].name, std::string("Shape"));
+    CHECK_EQ(parsed.program.classes[1].interfaces.size(), 2U);
+    CHECK_EQ(parsed.program.classes[1].interfaces[1].name, std::string("B"));
+}
+
+TEST_CASE(parser_interface_errors_recover) {
+    const Parsed parsed = parse_source(
+        "interface Broken {\n"
+        "    fun good() -> Int\n"
+        "    fun bad() -> Int {\n"
+        "        return 1\n"
+        "    }\n"
+        "    var field: Int = 1\n"
+        "}\n"
+        "fun main() {\n"
+        "}\n");
+    CHECK(has_diagnostic(parsed.diagnostics, "P001"));
+    CHECK(any_message_contains(parsed.diagnostics, "interface methods cannot have a body"));
+    CHECK(any_message_contains(parsed.diagnostics, "expected a method declaration in interface 'Broken'"));
+    CHECK_EQ(parsed.program.interfaces.size(), 1U);
+    CHECK_EQ(parsed.program.interfaces[0].methods.size(), 2U);
     CHECK_EQ(parsed.program.functions.size(), 1U);
 }
 

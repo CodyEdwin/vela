@@ -1,0 +1,50 @@
+interface Shape {
+    fun area() -> Int
+    fun name() -> String
+}
+
+class Rect(val width: Int, val height: Int) implements Shape {
+    fun area() -> Int {
+        return width * height
+    }
+
+    fun name() -> String {
+        return "rect"
+    }
+
+    fun perimeter() -> Int {
+        return 2 * (width + height)
+    }
+}
+
+class Square(val side: Int) implements Shape {
+    fun area() -> Int {
+        return side * side
+    }
+
+    fun name() -> String {
+        return "square"
+    }
+}
+
+fun describe(shape: Shape) -> String {
+    return "{shape.name()}: area={shape.area()}"
+}
+
+fun main() {
+    val shapes: List<Shape> = [Rect(2, 3), Square(4)]
+    push(shapes, Rect(1, 5))
+
+    var total = 0
+    for (shape in shapes) {
+        println(describe(shape))
+        total = total + shape.area()
+    }
+    println("total area = {total}")
+
+    val rect = Rect(2, 3)
+    println("perimeter = {rect.perimeter()}")
+
+    val as_shape: Shape = rect
+    println("through interface: {as_shape.area()}")
+}

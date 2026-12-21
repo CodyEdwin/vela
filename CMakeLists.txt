@@ -67,6 +67,7 @@ add_executable(vela_tests
     tests/vm_tests.cpp
     tests/gc_tests.cpp
     tests/class_tests.cpp
+    tests/interface_tests.cpp
 )
 vela_configure_target(vela_tests)
 target_link_libraries(vela_tests PRIVATE vela_middle vela_vm)

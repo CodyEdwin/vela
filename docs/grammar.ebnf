@@ -3,17 +3,20 @@
    Newline handling is pragmatic, not context-free: statement terminators are
    described in prose below. See docs/spec.md §2. *)
 
-program          = { NEWLINE | function_decl | class_decl } EOF ;
+program          = { NEWLINE | function_decl | class_decl | interface_decl } EOF ;
 
 function_decl    = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] block [ decl_end ] ;
 param_list       = param { "," param } ;
 param            = IDENT ":" type ;
 
-class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ] "{" { NEWLINE | class_member } "}" [ decl_end ] ;
+class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ] [ "implements" IDENT { "," IDENT } ] "{" { NEWLINE | class_member } "}" [ decl_end ] ;
 ctor_param_list  = ctor_param { "," ctor_param } ;
 ctor_param       = ( "val" | "var" ) IDENT ":" type ;
 class_member     = field_decl | function_decl ;
 field_decl       = ( "val" | "var" ) IDENT ":" type "=" expression stmt_end ;
+
+interface_decl   = "interface" IDENT "{" { NEWLINE | interface_method } "}" [ decl_end ] ;
+interface_method = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] stmt_end ;
 
 (* Only built-in type names exist in M2; sema validates arity and rejects the rest. *)
 type             = IDENT [ "<" type { "," type } ">" ] ;
@@ -115,6 +118,6 @@ EOF              = end of input ;
 
 (* Keywords: as break class continue else enum false for fun if implements import
    in interface is match module null private public record return sealed true this
-   type val var while. Implemented: break class continue else false for fun if in
-   return this true val var while. The remaining keywords report P007 when used in
-   statement/declaration position. *)
+   type val var while. Implemented: break class continue else false for fun if
+   implements in interface return this true val var while. The remaining keywords
+   report P007 when used in statement/declaration position. *)

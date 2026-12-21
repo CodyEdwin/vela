@@ -106,6 +106,17 @@ EOF
 )
 check_output "$ROOT/examples/classes.vela" "$classes_expected"
 
+shapes_expected=$(cat <<'EOF'
+rect: area=6
+square: area=16
+rect: area=5
+total area = 27
+perimeter = 10
+through interface: 6
+EOF
+)
+check_output "$ROOT/examples/shapes.vela" "$shapes_expected"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 fun main() {

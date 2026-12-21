@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vela {
@@ -90,6 +91,7 @@ struct HirBinary final : HirExpr {
 
 struct HirCall final : HirExpr {
     bool is_builtin = false;
+    bool virtual_dispatch = false; // interface method call via dynamic dispatch
     BuiltinKind builtin = BuiltinKind::Print;
     int function_index = -1;
     std::string callee;
@@ -306,11 +308,14 @@ struct HirClassInfo {
     int field_count = 0;
     int ctor_arity = 0;
     int init_function_index = -1;
+    // Own methods: (name, function index). Used to build virtual dispatch tables.
+    std::vector<std::pair<std::string, int>> methods;
 };
 
 struct HirProgram {
     std::vector<HirFunction> functions;
     std::vector<HirClassInfo> classes;
+    std::vector<std::string> interface_methods;
     int main_index = -1;
 };
 

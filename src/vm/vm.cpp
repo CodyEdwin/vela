@@ -521,6 +521,48 @@ std::expected<void, RuntimeError> Vm::run() {
                 instance->fields[static_cast<std::size_t>(instruction.a)] = std::move(new_value);
                 break;
             }
+            case OpCode::CallVirtual: {
+                const int selector = instruction.a;
+                const int argc = instruction.b;
+                if (selector < 0 ||
+                    static_cast<std::size_t>(selector) >= program_.selectors.size()) {
+                    return invalid("virtual method selector out of range");
+                }
+                if (argc < 1 || stack_.size() < static_cast<std::size_t>(argc)) {
+                    return invalid("stack underflow in CallVirtual");
+                }
+                const Value& receiver = stack_[stack_.size() - static_cast<std::size_t>(argc)];
+                InstanceObj* instance = as_instance(receiver);
+                if (instance == nullptr) {
+                    return invalid("CallVirtual on a non-instance receiver");
+                }
+                if (instance->class_id < 0 ||
+                    static_cast<std::size_t>(instance->class_id) >= program_.classes.size()) {
+                    return invalid("instance class id out of range");
+                }
+                const ClassBytecode& klass =
+                    program_.classes[static_cast<std::size_t>(instance->class_id)];
+                if (static_cast<std::size_t>(selector) >= klass.method_table.size() ||
+                    klass.method_table[static_cast<std::size_t>(selector)] < 0) {
+                    return invalid("class '" + klass.name + "' does not implement virtual method '" +
+                                   program_.selectors[static_cast<std::size_t>(selector)] + "'");
+                }
+                const int callee_index = klass.method_table[static_cast<std::size_t>(selector)];
+                if (callee_index < 0 ||
+                    static_cast<std::size_t>(callee_index) >= program_.functions.size()) {
+                    return invalid("virtual call target out of range");
+                }
+                const FunctionBytecode& callee =
+                    program_.functions[static_cast<std::size_t>(callee_index)];
+                if (callee.arity != argc || callee.local_count < argc) {
+                    return invalid("virtual call arity mismatch for '" + callee.name + "'");
+                }
+                const auto base = stack_.size() - static_cast<std::size_t>(argc);
+                const auto extra = static_cast<std::size_t>(callee.local_count - argc);
+                stack_.resize(stack_.size() + extra, Value{Unit{}});
+                frames_.push_back(Frame{static_cast<std::size_t>(callee_index), 0, base});
+                break;
+            }
             case OpCode::CallBuiltin: {
                 const int builtin = instruction.a;
                 const int argc = instruction.b;

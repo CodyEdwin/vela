@@ -83,10 +83,15 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     function_index_.clear();
     classes_.clear();
     class_index_.clear();
+    interfaces_.clear();
+    interface_index_.clear();
     main_index_ = -1;
 
-    // Pass 1: register class names so types and constructors can refer to
-    // classes declared later in the file.
+    // Pass 1: register interface and class names so types and constructors can
+    // refer to types declared later in the file.
+    for (const InterfaceDecl& decl : program.interfaces) {
+        register_interface_shell(decl);
+    }
     for (const ClassDecl& decl : program.classes) {
         register_class_shell(decl);
     }
@@ -94,7 +99,10 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const FunctionDecl& decl : program.functions) {
         register_function(decl);
     }
-    // Pass 3: class fields, methods, and synthetic initializer functions.
+    // Pass 3: interface signatures, then class fields/methods/inits.
+    for (std::size_t i = 0; i < program.interfaces.size(); ++i) {
+        register_interface_members(program.interfaces[i], static_cast<int>(i));
+    }
     for (std::size_t i = 0; i < program.classes.size(); ++i) {
         register_class_members(program.classes[i], static_cast<int>(i));
     }
@@ -122,7 +130,16 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
         class_info.field_count = static_cast<int>(cls.fields.size());
         class_info.ctor_arity = cls.ctor_arity;
         class_info.init_function_index = cls.init_function_index;
+        class_info.methods.reserve(cls.methods.size());
+        for (const MethodInfo& method : cls.methods) {
+            class_info.methods.emplace_back(method.name, method.function_index);
+        }
         hir.classes.push_back(std::move(class_info));
+    }
+    for (const InterfaceInfo& iface : interfaces_) {
+        for (const MethodInfo& method : iface.methods) {
+            hir.interface_methods.push_back(method.name);
+        }
     }
     hir.main_index = main_index_;
 
@@ -140,6 +157,82 @@ bool is_builtin_type_name(const std::string& name) {
 
 } // namespace
 
+void TypeChecker::register_interface_shell(const InterfaceDecl& decl) {
+    InterfaceInfo info;
+    info.name = decl.name;
+    info.name_span = decl.name_span;
+    info.span = decl.span;
+
+    const int index = static_cast<int>(interfaces_.size());
+    bool conflict = false;
+    if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
+        diagnostics_.error("T009", decl.name_span,
+                           "interface name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    const auto existing = interface_index_.find(decl.name);
+    if (existing != interface_index_.end()) {
+        Diagnostic& diagnostic =
+            diagnostics_.error("T009", decl.name_span, "duplicate interface '" + decl.name + "'");
+        const InterfaceInfo& previous = interfaces_[static_cast<std::size_t>(existing->second)];
+        const LineCol where = sources_.has(previous.name_span.file)
+                                  ? sources_.get(previous.name_span.file).line_col(previous.name_span.begin)
+                                  : LineCol{};
+        diagnostic.notes.push_back("previous definition of '" + decl.name + "' was at line " +
+                                   std::to_string(where.line));
+        conflict = true;
+    }
+    if (!conflict) {
+        interface_index_.emplace(decl.name, index);
+    }
+    interfaces_.push_back(std::move(info));
+}
+
+void TypeChecker::register_interface_members(const InterfaceDecl& decl, int interface_index) {
+    InterfaceInfo& entry = interfaces_[static_cast<std::size_t>(interface_index)];
+    for (const InterfaceMethodDecl& method : decl.methods) {
+        MethodInfo info;
+        info.name = method.name;
+        info.function_index = -1;
+        info.name_span = method.name_span;
+        info.span = method.span;
+        if (method.return_type) {
+            std::optional<Type> return_type = resolve_type(*method.return_type, true);
+            info.return_type = return_type.value_or(Type::error());
+        } else {
+            info.return_type = Type::unit();
+        }
+        for (const Param& param : method.params) {
+            std::optional<Type> param_type = resolve_type(param.type, false);
+            info.param_types.push_back(param_type.value_or(Type::error()));
+            for (std::size_t i = 0; i < info.param_types.size() - 1; ++i) {
+                if (method.params[i].name == param.name) {
+                    diagnostics_.error("T009", param.name_span,
+                                       "duplicate parameter '" + param.name + "' in method '" +
+                                           entry.name + "." + method.name + "'");
+                    break;
+                }
+            }
+        }
+
+        const auto existing = entry.method_index.find(method.name);
+        if (existing != entry.method_index.end()) {
+            Diagnostic& diagnostic = diagnostics_.error(
+                "T009", method.name_span,
+                "duplicate method '" + method.name + "' in interface '" + entry.name + "'");
+            const Span previous_span =
+                entry.methods[static_cast<std::size_t>(existing->second)].name_span;
+            const LineCol where = sources_.has(previous_span.file)
+                                      ? sources_.get(previous_span.file).line_col(previous_span.begin)
+                                      : LineCol{};
+            diagnostic.notes.push_back("previous method was at line " + std::to_string(where.line));
+        } else {
+            entry.method_index.emplace(method.name, static_cast<int>(entry.methods.size()));
+        }
+        entry.methods.push_back(std::move(info));
+    }
+}
+
 void TypeChecker::register_class_shell(const ClassDecl& decl) {
     ClassInfo info;
     info.name = decl.name;
@@ -151,6 +244,11 @@ void TypeChecker::register_class_shell(const ClassDecl& decl) {
     if (builtin_kind(decl.name) || is_builtin_type_name(decl.name)) {
         diagnostics_.error("T009", decl.name_span,
                            "class name '" + decl.name + "' conflicts with a built-in name");
+        conflict = true;
+    }
+    if (interface_index_.find(decl.name) != interface_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "class '" + decl.name + "' conflicts with interface '" + decl.name + "'");
         conflict = true;
     }
     const auto existing = class_index_.find(decl.name);
@@ -186,6 +284,9 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
     } else if (class_index_.find(decl.name) != class_index_.end()) {
         diagnostics_.error("T009", decl.name_span,
                            "function '" + decl.name + "' conflicts with class '" + decl.name + "'");
+    } else if (interface_index_.find(decl.name) != interface_index_.end()) {
+        diagnostics_.error("T009", decl.name_span,
+                           "function '" + decl.name + "' conflicts with interface '" + decl.name + "'");
     } else {
         const auto existing = function_index_.find(decl.name);
         if (existing != function_index_.end()) {
@@ -228,6 +329,21 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
                    ? sources_.get(previous_span.file).line_col(previous_span.begin).line
                    : 0U;
     };
+
+    for (const InterfaceRef& ref : decl.interfaces) {
+        if (find_interface(ref.name) == nullptr) {
+            diagnostics_.error("T027", ref.span, "unknown interface '" + ref.name + "'");
+            continue;
+        }
+        if (std::find(entry.implements.begin(), entry.implements.end(), ref.name) !=
+            entry.implements.end()) {
+            diagnostics_.error("T027", ref.span,
+                               "class '" + entry.name + "' implements interface '" + ref.name +
+                                   "' more than once");
+            continue;
+        }
+        entry.implements.push_back(ref.name);
+    }
 
     // Primary constructor parameters become the first fields.
     for (const ClassCtorParam& param : decl.ctor_params) {
@@ -316,6 +432,43 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         functions_.push_back(std::move(info));
     }
 
+    // Verify that every implemented interface's methods have matching
+    // signatures on this class.
+    for (const std::string& interface_name : entry.implements) {
+        const InterfaceInfo* iface = find_interface(interface_name);
+        if (iface == nullptr) {
+            continue;
+        }
+        for (const MethodInfo& required : iface->methods) {
+            const auto found = entry.method_index.find(required.name);
+            if (found == entry.method_index.end()) {
+                diagnostics_.error("T028", entry.name_span,
+                                   "class '" + entry.name + "' does not implement method '" +
+                                       required.name + "' required by interface '" + iface->name + "'");
+                continue;
+            }
+            const MethodInfo& implementation =
+                entry.methods[static_cast<std::size_t>(found->second)];
+            bool matches = implementation.param_types.size() == required.param_types.size() &&
+                           implementation.return_type == required.return_type;
+            if (matches) {
+                for (std::size_t i = 0; i < required.param_types.size(); ++i) {
+                    if (implementation.param_types[i] != required.param_types[i]) {
+                        matches = false;
+                        break;
+                    }
+                }
+            }
+            if (!matches) {
+                diagnostics_.error(
+                    "T028", implementation.name_span,
+                    "method '" + entry.name + "." + implementation.name +
+                        "' does not match the signature required by interface '" + iface->name +
+                        "." + required.name + "'");
+            }
+        }
+    }
+
     // Synthetic initializer: runs body-field initializers after the primary
     // fields have been populated from constructor arguments.
     FunctionInfo init;
@@ -336,6 +489,33 @@ const TypeChecker::ClassInfo* TypeChecker::find_class(const std::string& name) c
         return nullptr;
     }
     return &classes_[static_cast<std::size_t>(found->second)];
+}
+
+const TypeChecker::InterfaceInfo* TypeChecker::find_interface(const std::string& name) const {
+    const auto found = interface_index_.find(name);
+    if (found == interface_index_.end()) {
+        return nullptr;
+    }
+    return &interfaces_[static_cast<std::size_t>(found->second)];
+}
+
+bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
+    if (from == to) {
+        return true;
+    }
+    if (!from.is_valid() || !to.is_valid() || from.is_error() || to.is_error()) {
+        return false;
+    }
+    if (to.is_interface() && from.is_class()) {
+        const ClassInfo* cls = find_class(from.class_name);
+        if (cls == nullptr) {
+            return false;
+        }
+        return std::find(cls->implements.begin(), cls->implements.end(), to.class_name) !=
+               cls->implements.end();
+    }
+    // Lists are invariant. There is no class inheritance yet.
+    return false;
 }
 
 void TypeChecker::reset_function_state() {
@@ -472,7 +652,7 @@ HirFunction TypeChecker::check_initializer_function(const FunctionInfo& info) {
         allowed_fields_ = static_cast<int>(k);
         HirExprPtr init = check_expr(*field.init_expr, field.type);
         if (init->type.is_valid() && !init->type.is_error() && field.type.is_valid() &&
-            !field.type.is_error() && init->type != field.type) {
+            !field.type.is_error() && !is_assignable(init->type, field.type)) {
             diagnostics_.error("T001", field.init_expr->span,
                                "field '" + field.name + "' initializer type mismatch: expected " +
                                    field.type.name() + ", found " + init->type.name());
@@ -542,10 +722,21 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         return Type::class_type(ref.name);
     }
+    if (interface_index_.find(ref.name) != interface_index_.end()) {
+        if (!ref.args.empty()) {
+            diagnostics_.error("T003", ref.span,
+                               "type '" + ref.name + "' does not take type arguments");
+            return std::nullopt;
+        }
+        return Type::interface_type(ref.name);
+    }
 
     std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
     for (const std::string& class_name : class_names()) {
         candidates.push_back(class_name);
+    }
+    for (const std::string& interface_name : interface_names()) {
+        candidates.push_back(interface_name);
     }
     const std::string suggestion = suggest(ref.name, candidates);
     std::string message = "unknown type '" + ref.name + "'";
@@ -629,6 +820,15 @@ std::vector<std::string> TypeChecker::class_names() const {
     return names;
 }
 
+std::vector<std::string> TypeChecker::interface_names() const {
+    std::vector<std::string> names;
+    names.reserve(interface_index_.size());
+    for (const auto& entry : interface_index_) {
+        names.push_back(entry.first);
+    }
+    return names;
+}
+
 bool TypeChecker::check_statements(const std::vector<StmtPtr>& statements,
                                    std::vector<HirStmtPtr>& out) {
     bool always_returns = false;
@@ -668,7 +868,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
 
             if (has_annotation) {
                 if (declared.is_valid() && !init->type.is_error() && init->type.is_valid() &&
-                    init->type != declared) {
+                    !is_assignable(init->type, declared)) {
                     diagnostics_.error("T001", decl.init->span,
                                        "type mismatch: expected " + declared.name() + ", found " +
                                            init->type.name());
@@ -703,7 +903,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                         "declare it with 'var' instead");
                 }
                 if (value->type.is_valid() && !value->type.is_error() && var->type.is_valid() &&
-                    !var->type.is_error() && value->type != var->type) {
+                    !var->type.is_error() && !is_assignable(value->type, var->type)) {
                     diagnostics_.error("T001", assign.value->span,
                                        "type mismatch in assignment: expected " + var->type.name() +
                                            ", found " + value->type.name());
@@ -725,7 +925,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                            "cannot assign to immutable field '" + field.name + "'");
                     }
                     if (value->type.is_valid() && !value->type.is_error() && field.type.is_valid() &&
-                        !field.type.is_error() && value->type != field.type) {
+                        !field.type.is_error() && !is_assignable(value->type, field.type)) {
                         diagnostics_.error("T001", assign.value->span,
                                            "type mismatch in assignment: expected " + field.type.name() +
                                                ", found " + value->type.name());
@@ -793,7 +993,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                    "cannot assign to immutable field '" + field.name + "'");
             }
             if (value->type.is_valid() && !value->type.is_error() && field.type.is_valid() &&
-                !field.type.is_error() && value->type != field.type) {
+                !field.type.is_error() && !is_assignable(value->type, field.type)) {
                 diagnostics_.error("T001", assign.value->span,
                                    "type mismatch in assignment: expected " + field.type.name() +
                                        ", found " + value->type.name());
@@ -828,7 +1028,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 if (target_is_list && value->type.is_unit()) {
                     diagnostics_.error("T011", assign.value->span,
                                        "cannot store a Void value in a list");
-                } else if (target_is_list && value->type != element) {
+                } else if (target_is_list && !is_assignable(value->type, element)) {
                     diagnostics_.error("T001", assign.value->span,
                                        "list element type mismatch: expected " + element.name() +
                                            ", found " + value->type.name());
@@ -976,7 +1176,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                             diagnostics_.error("T008", ret.value->span,
                                                "cannot return a Void value from a function returning " +
                                                    current_return_type_.name());
-                        } else if (value->type != current_return_type_) {
+                        } else if (!is_assignable(value->type, current_return_type_)) {
                             diagnostics_.error("T008", ret.value->span,
                                                "cannot return a value of type " + value->type.name() +
                                                    " from a function returning " +
@@ -1116,7 +1316,7 @@ HirExprPtr TypeChecker::check_list_literal(const ListLitExpr& list, const Type& 
         } else if (!have_type) {
             inferred = checked->type;
             have_type = true;
-        } else if (checked->type != inferred) {
+        } else if (!is_assignable(checked->type, inferred)) {
             diagnostics_.error("T001", element->span,
                                "list element type mismatch: expected " + inferred.name() +
                                    ", found " + checked->type.name());
@@ -1215,6 +1415,51 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
     if (!receiver_type.is_valid() || receiver_type.is_error()) {
         return make_error_call(check_plain_args());
     }
+    if (receiver_type.is_interface()) {
+        const InterfaceInfo* iface = find_interface(receiver_type.class_name);
+        if (iface == nullptr) {
+            return make_error_call(check_plain_args());
+        }
+        const auto found = iface->method_index.find(call.name);
+        if (found == iface->method_index.end()) {
+            diagnostics_.error("T024", call.name_span,
+                               "type '" + iface->name + "' has no method '" + call.name + "'");
+            return make_error_call(check_plain_args());
+        }
+        const MethodInfo& method = iface->methods[static_cast<std::size_t>(found->second)];
+        std::vector<HirExprPtr> args;
+        args.reserve(call.args.size() + 1);
+        args.push_back(std::move(receiver));
+        for (std::size_t i = 0; i < call.args.size(); ++i) {
+            const Type expected =
+                i < method.param_types.size() ? method.param_types[i] : Type::error();
+            args.push_back(check_expr(*call.args[i], expected));
+        }
+        const std::string qualified = iface->name + "." + method.name;
+        if (call.args.size() != method.param_types.size()) {
+            diagnostics_.error("T004", call.span,
+                               "method '" + qualified + "' expects " +
+                                   plural_arguments(method.param_types.size()) + ", found " +
+                                   std::to_string(call.args.size()));
+        } else {
+            for (std::size_t i = 0; i < call.args.size(); ++i) {
+                const Type& expected = method.param_types[i];
+                const Type& actual = args[i + 1]->type;
+                if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+                    !actual.is_error() && !is_assignable(actual, expected)) {
+                    diagnostics_.error("T001", args[i + 1]->span,
+                                       "argument " + std::to_string(i + 1) + " to '" + qualified +
+                                           "' expects " + expected.name() + ", found " + actual.name());
+                }
+            }
+        }
+        auto hir_call = std::make_unique<HirCall>(call.span, method.return_type, call.name);
+        hir_call->is_builtin = false;
+        hir_call->virtual_dispatch = true;
+        hir_call->function_index = -1;
+        hir_call->args = std::move(args);
+        return hir_call;
+    }
     if (!receiver_type.is_class()) {
         diagnostics_.error("T024", call.name_span,
                            "cannot call method '" + call.name + "' on type " +
@@ -1254,7 +1499,7 @@ HirExprPtr TypeChecker::check_method_call(const MethodCallExpr& call) {
             const Type& expected = method.param_types[i];
             const Type& actual = args[i + 1]->type;
             if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
-                !actual.is_error() && expected != actual) {
+                !actual.is_error() && !is_assignable(actual, expected)) {
                 diagnostics_.error("T001", args[i + 1]->span,
                                    "argument " + std::to_string(i + 1) + " to '" + qualified +
                                        "' expects " + expected.name() + ", found " + actual.name());
@@ -1400,7 +1645,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
                     const Type& expected = method.param_types[i];
                     const Type& actual = method_args[i + 1]->type;
                     if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
-                        !actual.is_error() && expected != actual) {
+                        !actual.is_error() && !is_assignable(actual, expected)) {
                         diagnostics_.error("T001", method_args[i + 1]->span,
                                            "argument " + std::to_string(i + 1) + " to '" +
                                                qualified + "' expects " + expected.name() +
@@ -1438,7 +1683,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
                     const Type& expected = cls.ctor_param_types[i];
                     const Type& actual = constructor_args[i]->type;
                     if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
-                        !actual.is_error() && expected != actual) {
+                        !actual.is_error() && !is_assignable(actual, expected)) {
                         diagnostics_.error("T001", constructor_args[i]->span,
                                            "constructor argument " + std::to_string(i + 1) +
                                                " of '" + cls.name + "' expects " + expected.name() +
@@ -1490,7 +1735,7 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
             const Type& expected = info.param_types[i];
             const Type& actual = args[i]->type;
             if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
-                !actual.is_error() && expected != actual) {
+                !actual.is_error() && !is_assignable(actual, expected)) {
                 diagnostics_.error("T001", args[i]->span,
                                    "argument " + std::to_string(i + 1) + " to '" + call.callee +
                                        "' expects " + expected.name() + ", found " +
@@ -1596,7 +1841,7 @@ HirExprPtr TypeChecker::check_builtin_call(const CallExpr& call, BuiltinKind bui
                     if (value_type.is_unit()) {
                         diagnostics_.error("T011", hir_call->args[1]->span,
                                            "cannot push a Void value to a list");
-                    } else if (value_type != element) {
+                    } else if (!is_assignable(value_type, element)) {
                         diagnostics_.error("T001", hir_call->args[1]->span,
                                            "cannot push " + value_type.name() + " to " +
                                                list_type.name());

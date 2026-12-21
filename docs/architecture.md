@@ -216,10 +216,14 @@ vertical slice small and correct, and defers these without changing the pipeline
 ## Class type system notes
 
 Class types are nominal by name (unique top-level names until modules arrive).
-Methods are ordinary functions with the receiver as a hidden slot-0 parameter;
-calls are statically resolved and direct in M3-core (single classes, no virtual
-dispatch). Interfaces/inheritance will introduce method selectors or vtables when
-added. Field slots are indices in the instance's `fields` vector.
+Methods are ordinary functions with the receiver as a hidden slot-0 parameter.
+Calls through a class-typed receiver are statically resolved and direct; calls
+through an interface-typed receiver use `CallVirtual` with a selector id looked up
+in a per-class `method_table`. The bytecode compiler interns interface and class
+method names into `BytecodeProgram::selectors` before compiling function bodies.
+Class inheritance will replace direct class calls with virtual dispatch as well;
+interfaces/inheritance will eventually add default methods and interface
+extension. Field slots are indices in the instance's `fields` vector.
 
 ## Roadmap hooks
 

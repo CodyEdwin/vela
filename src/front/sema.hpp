@@ -71,9 +71,20 @@ private:
         int ctor_arity = 0;
         std::vector<MethodInfo> methods;
         std::unordered_map<std::string, int> method_index;
+        std::vector<std::string> implements;
         int init_function_index = -1;
     };
 
+    struct InterfaceInfo {
+        std::string name;
+        Span name_span;
+        Span span;
+        std::vector<MethodInfo> methods;
+        std::unordered_map<std::string, int> method_index;
+    };
+
+    void register_interface_shell(const InterfaceDecl& decl);
+    void register_interface_members(const InterfaceDecl& decl, int interface_index);
     void register_class_shell(const ClassDecl& decl);
     void register_function(const FunctionDecl& decl);
     void register_class_members(const ClassDecl& decl, int class_index);
@@ -83,6 +94,8 @@ private:
     HirFunction check_initializer_function(const FunctionInfo& info);
     void reset_function_state();
     const ClassInfo* find_class(const std::string& name) const;
+    const InterfaceInfo* find_interface(const std::string& name) const;
+    bool is_assignable(const Type& from, const Type& to) const;
 
     std::optional<Type> resolve_type(const TypeRef& ref, bool allow_void);
     int declare_local(const std::string& name, Type type, bool is_mutable, Span span);
@@ -108,6 +121,7 @@ private:
     std::vector<std::string> visible_local_names() const;
     std::vector<std::string> function_names() const;
     std::vector<std::string> class_names() const;
+    std::vector<std::string> interface_names() const;
 
     const SourceManager& sources_;
     DiagnosticBag& diagnostics_;
@@ -116,6 +130,8 @@ private:
     std::unordered_map<std::string, int> function_index_;
     std::vector<ClassInfo> classes_;
     std::unordered_map<std::string, int> class_index_;
+    std::vector<InterfaceInfo> interfaces_;
+    std::unordered_map<std::string, int> interface_index_;
     int main_index_ = -1;
 
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;

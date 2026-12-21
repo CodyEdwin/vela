@@ -30,10 +30,11 @@ in [`diagnostics.md`](diagnostics.md).
   `while`.
 
   Keywords other than `break`, `class`, `continue`, `else`, `false`, `for`, `fun`,
-  `if`, `in` (only valid in a `for` header), `return`, `this`, `true`, `val`, `var`,
-  and `while` are reserved for future milestones. They produce `P007` when used
-  where a statement or top-level declaration is expected; in expression position
-  they produce `P002`.
+  `if`, `implements` (only valid in a class header), `in` (only valid in a `for`
+  header), `interface`, `return`, `this`, `true`, `val`, `var`, and `while` are
+  reserved for future milestones. They produce `P007` when used where a statement
+  or top-level declaration is expected; in expression position they produce
+  `P002`.
 
 ### 1.1 Integer literals
 
@@ -102,6 +103,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf). The rules that matter mo
 | `String` | Immutable UTF-8 byte sequence. |
 | `List<T>` | Mutable, growable sequence of `T` values. See §5.5. |
 | class type | A nominal type named by a `class` declaration (e.g. `Point`). Values are references to GC-managed instances. See §4.3 and §5.6. |
+| interface type | A nominal type named by an `interface` declaration (e.g. `Shape`). Values are references to instances of classes that implement the interface. See §4.4. |
 | `Void` | Result type of expressions with no value. Only allowed as a function return type. |
 
 Rules:
@@ -118,10 +120,20 @@ Rules:
   elements recursively). `==` and `!=` are defined for `Int`, `Bool`, and `String`
   only; lists and class instances currently reject equality with `T005`.
 - Type names can be nested, e.g. `List<List<Int>>` or `List<Point>`.
-- A class name becomes a type name. Class names are top-level, must be unique, may
-  not collide with a built-in type name, builtin function name, or top-level
-  function name (`T009`), and may not take type arguments (`T003`). Classes can
-  refer to themselves and to classes declared later in the file.
+- A class or interface name becomes a type name. Top-level names (classes, interfaces,
+  functions, builtins, built-in type names) share one namespace: duplicates and
+  collisions are `T009`. Class and interface types may not take type arguments
+  (`T003`). They can refer to themselves and to types declared later in the file.
+- **Assignability:** a value of class type `C` is implicitly usable where an
+  interface type `I` is expected exactly when `C` directly lists `I` in its
+  `implements` clause. All other combinations require identical types. In
+  particular, there is no class inheritance yet, interfaces do not extend other
+  interfaces, and `List<T>` is invariant (`List<Rect>` is not assignable to
+  `List<Shape>`), although individual elements of a `List<Shape>` literal or a
+  `push` to it may be any class implementing `Shape`.
+- Assignability is checked for variable initializers, assignments, field
+  initializers/assignments, return values, function/method/constructor arguments,
+  list literal elements, index assignment, and `push` values.
 
 ## 4. Declarations
 
@@ -251,6 +263,54 @@ class Name [ ( ("val" | "var") param: Type, ... ) ] {
   or parameter with that name exists, it assigns the field and requires the field
   to be `var` (`T025` otherwise).
 
+### 4.4 Interfaces
+
+```
+interface Shape {
+    fun area() -> Int
+    fun name() -> String
+}
+
+class Rect(val w: Int, val h: Int) implements Shape {
+    fun area() -> Int {
+        return w * h
+    }
+    fun name() -> String {
+        return "rect"
+    }
+}
+```
+
+- An interface declares named method signatures only: `fun name(params) [-> Type]`.
+  It has no fields, constructors, method bodies, or nested declarations. Writing a
+  body for an interface method is a syntax error (`P001`); use a class instead.
+- Interface method names must be unique within the interface (`T009`); parameter
+  names must be unique (`T009`). Method overloading is not supported. Return type
+  `Void` is the default when `-> Type` is omitted.
+- Interface names follow the same top-level naming rules as classes (§3): unique,
+  no collisions with builtins, built-in type names, classes, or functions (`T009`).
+- A class implements interfaces with `implements I, J, ...` placed after the
+  optional primary constructor parameter list and before the class body `{`.
+  Every named interface must exist (`T027`) and appear at most once in the clause
+  (`T027`).
+- For every method of every implemented interface, the class must declare a method
+  with the same name, the same number of parameters with identical parameter types
+  in the same order, and the identical return type. A missing method or a signature
+  mismatch is `T028`. The class may declare additional methods and fields, and may
+  implement several interfaces; one class method can satisfy the same signature in
+  multiple interfaces.
+- Interfaces do not extend other interfaces and provide no default methods in this
+  milestone. Classes do not extend classes yet, so the only subtype relation is
+  "class implements interface". Interface types cannot be constructed (`Shape()` is
+  an undefined function, `T002`), and field access on an interface-typed value is
+  `T023`; only declared interface methods may be called.
+- A value of interface type `I` may hold an instance of any class implementing `I`;
+  assigning an unrelated class is `T001`. Calls through an interface-typed receiver
+  dispatch to the runtime class's implementation (virtual dispatch, §5.6).
+  Assigning an interface value back to a class type requires an explicit type test
+  (not implemented yet), so it is `T001`.
+- Interfaces themselves are not printable and do not support `==`/`!=`.
+
 ## 5. Expressions
 
 ### 5.1 Precedence
@@ -378,13 +438,16 @@ implemented yet.
   value. The field must be mutable (`T025` otherwise: "cannot assign to immutable
   field ...") and the value must have the field's type (`T001`). Field assignment
   is a statement and has `Void` result.
-- `receiver.method(args)` calls a method of the receiver's class (single static
-  dispatch; no virtual overriding yet). The receiver must have a class type and the
-  class must define the method (`T024` otherwise). The argument count must match
-  (`T004`) and argument types must match parameter types (`T001`). Evaluation order
-  is receiver, then arguments left to right. The call's type is the method's return
-  type; a `Void` method call can be used as an expression statement or wherever a
-  `Void` expression is allowed.
+- `receiver.method(args)` calls a method of the receiver's class or interface.
+  If the receiver's static type is a class, the method must be declared by that
+  class and the call is resolved statically. If the static type is an interface,
+  the method must be declared by that interface and the call is dispatched to the
+  runtime class's implementation (`CallVirtual`). Unknown methods or method calls
+  on non-class/non-interface values are `T024`. The argument count must match
+  (`T004`) and argument types must be assignable to parameter types (`T001`).
+  Evaluation order is receiver, then arguments left to right. The call's type is
+  the method's return type; a `Void` method call can be used as an expression
+  statement or wherever a `Void` expression is allowed.
 - Postfix operations chain left to right: `points[0].move(1)`, `p.with_label("P").
   describe()`, `a.b.c`, `make_point().x`. Indexing, member access, and method calls
   share the postfix precedence level (§5.1).
@@ -493,13 +556,14 @@ memory. Sandbox limits arrive in M6.
 
 ## 10. Out of scope for M1
 
-The following are planned and intentionally not accepted yet: interfaces,
-inheritance, `record`, `enum`, `sealed`, pattern matching, user-defined generics
-beyond the built-in `List<T>`, modules and imports, visibility modifiers, static
-members, secondary constructors, method overloading/overriding, `this` escaping in
-field initializers, `Map` and other collections, string indexing/slicing, closures,
-nullable types, `Result`/`?`/`panic`, exceptions, concurrency, reflection, test
-blocks, and any form of metaprogramming.
+The following are planned and intentionally not accepted yet: class inheritance,
+interface inheritance and default methods, `record`, `enum`, `sealed`, pattern
+matching, type tests/casts, user-defined generics beyond the built-in `List<T>`,
+modules and imports, visibility modifiers, static members, secondary constructors,
+method overloading/overriding, `this` escaping in field initializers, `Map` and
+other collections, string indexing/slicing, closures, nullable types, `Result`/`?`/
+`panic`, exceptions, concurrency, reflection, test blocks, and any form of
+metaprogramming.
 
 ## 11. Change control
 

@@ -297,18 +297,40 @@ struct ClassFieldDecl {
     ExprPtr init;
 };
 
+struct InterfaceRef {
+    std::string name;
+    Span span;
+};
+
 struct ClassDecl {
     std::string name;
     Span name_span;
     Span span;
     std::vector<ClassCtorParam> ctor_params;
+    std::vector<InterfaceRef> interfaces;
     std::vector<ClassFieldDecl> fields;
     std::vector<FunctionDecl> methods;
+};
+
+struct InterfaceMethodDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<Param> params;
+    std::optional<TypeRef> return_type;
+};
+
+struct InterfaceDecl {
+    std::string name;
+    Span name_span;
+    Span span;
+    std::vector<InterfaceMethodDecl> methods;
 };
 
 struct Program {
     std::vector<FunctionDecl> functions;
     std::vector<ClassDecl> classes;
+    std::vector<InterfaceDecl> interfaces;
 };
 
 } // namespace vela

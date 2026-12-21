@@ -5,6 +5,8 @@
 #include "ir/hir.hpp"
 
 #include <optional>
+#include <string>
+#include <unordered_map>
 
 namespace vela {
 
@@ -39,6 +41,7 @@ private:
     };
     std::vector<LoopContext> loops_;
     const HirProgram* hir_ = nullptr;
+    std::unordered_map<std::string, int> selectors_;
 };
 
 } // namespace vela

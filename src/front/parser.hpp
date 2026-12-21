@@ -33,6 +33,7 @@ private:
 
     std::optional<FunctionDecl> parse_function();
     std::optional<ClassDecl> parse_class();
+    std::optional<InterfaceDecl> parse_interface();
     bool parse_params(std::vector<Param>& out);
     bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();

@@ -133,6 +133,9 @@ void Parser::synchronize_top_level() {
         if (at(TokenKind::KwClass) && at_line_start) {
             return;
         }
+        if (at(TokenKind::KwInterface) && at_line_start) {
+            return;
+        }
         if (at(TokenKind::KwFun) && at_line_start) {
             return;
         }
@@ -155,6 +158,13 @@ Program Parser::parse_program() {
             std::optional<ClassDecl> klass = parse_class();
             if (klass) {
                 program.classes.push_back(std::move(*klass));
+            } else {
+                synchronize_top_level();
+            }
+        } else if (at(TokenKind::KwInterface)) {
+            std::optional<InterfaceDecl> iface = parse_interface();
+            if (iface) {
+                program.interfaces.push_back(std::move(*iface));
             } else {
                 synchronize_top_level();
             }
@@ -287,6 +297,21 @@ std::optional<ClassDecl> Parser::parse_class() {
         }
     }
 
+    if (match(TokenKind::KwImplements)) {
+        while (true) {
+            const Token* interface_name =
+                expect_token(TokenKind::Identifier, "P001", "expected an interface name after 'implements'");
+            if (interface_name == nullptr) {
+                return std::nullopt;
+            }
+            klass.interfaces.push_back(InterfaceRef{interface_name->text, interface_name->span});
+            if (!match(TokenKind::Comma)) {
+                break;
+            }
+            skip_newlines();
+        }
+    }
+
     const Token* lbrace = expect_token(TokenKind::LBrace, "P001", "expected '{' to start the class body");
     if (lbrace == nullptr) {
         return std::nullopt;
@@ -379,6 +404,103 @@ std::optional<ClassDecl> Parser::parse_class() {
                  "expected a newline after the class declaration, found " + describe_token(peek()));
     }
     return klass;
+}
+
+std::optional<InterfaceDecl> Parser::parse_interface() {
+    const Token& kw = advance(); // 'interface'
+    const Token* name =
+        expect_token(TokenKind::Identifier, "P001", "expected an interface name after 'interface'");
+    if (name == nullptr) {
+        return std::nullopt;
+    }
+    InterfaceDecl decl;
+    decl.name = name->text;
+    decl.name_span = name->span;
+    decl.span = kw.span;
+
+    if (!expect_token(TokenKind::LBrace, "P001", "expected '{' to start the interface body")) {
+        return std::nullopt;
+    }
+    skip_newlines();
+    while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+        if (at(TokenKind::KwFun)) {
+            const Token& fun_kw = advance();
+            const Token* method_name =
+                expect_token(TokenKind::Identifier, "P001", "expected a method name");
+            if (method_name == nullptr) {
+                synchronize_statement();
+                skip_newlines();
+                continue;
+            }
+            if (!expect_token(TokenKind::LParen, "P001", "expected '(' after method name")) {
+                synchronize_statement();
+                skip_newlines();
+                continue;
+            }
+            InterfaceMethodDecl method;
+            method.name = method_name->text;
+            method.name_span = method_name->span;
+            method.span = merge_spans(fun_kw.span, method_name->span);
+            if (!parse_params(method.params)) {
+                synchronize_statement();
+                skip_newlines();
+                continue;
+            }
+            if (match(TokenKind::Arrow)) {
+                skip_newlines();
+                std::optional<TypeRef> return_type = parse_type_ref();
+                if (!return_type) {
+                    synchronize_statement();
+                    skip_newlines();
+                    continue;
+                }
+                method.span = merge_spans(method.span, return_type->span);
+                method.return_type = std::move(*return_type);
+            }
+            if (at(TokenKind::LBrace)) {
+                error_at(peek(), "P001",
+                         "interface methods cannot have a body; implement them in a class");
+                std::unique_ptr<BlockStmt> ignored = parse_block();
+                (void)ignored;
+            }
+            expect_statement_end();
+            decl.methods.push_back(std::move(method));
+            skip_newlines();
+        } else if (is_future_reserved(peek().kind)) {
+            const std::string word = reserved_word(peek().kind);
+            error_at(peek(), "P007",
+                     "'" + word + "' is reserved for a future version of Vela and is not supported yet");
+            synchronize_statement();
+            skip_newlines();
+        } else {
+            error_at(peek(), "P001",
+                     "expected a method declaration in interface '" + decl.name + "', found " +
+                         describe_token(peek()));
+            synchronize_statement();
+            skip_newlines();
+        }
+    }
+
+    if (at(TokenKind::RBrace)) {
+        const Token& rbrace = advance();
+        decl.span = merge_spans(kw.span, rbrace.span);
+    } else {
+        error_at(peek(), "P003", "expected '}' to close interface '" + decl.name + "'");
+        const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
+        decl.span = merge_spans(kw.span, last.span);
+    }
+
+    if (at(TokenKind::Newline) || at(TokenKind::EndOfFile)) {
+        skip_newlines();
+    } else if (at(TokenKind::Semicolon)) {
+        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
+        advance();
+        skip_newlines();
+    } else {
+        error_at(peek(), "P006",
+                 "expected a newline after the interface declaration, found " + describe_token(peek()));
+    }
+    return decl;
 }
 
 bool Parser::parse_params(std::vector<Param>& out) {

@@ -5,7 +5,7 @@
 
 namespace vela {
 
-enum class TypeKind { Error, Unit, Int, Bool, String, List, Class };
+enum class TypeKind { Error, Unit, Int, Bool, String, List, Class, Interface };
 
 inline const char* type_kind_name(TypeKind kind) {
     switch (kind) {
@@ -23,17 +23,20 @@ inline const char* type_kind_name(TypeKind kind) {
             return "List";
         case TypeKind::Class:
             return "Class";
+        case TypeKind::Interface:
+            return "Interface";
     }
     return "<error>";
 }
 
 // A language-level type. Primitive types are lightweight values; composite
-// types (List<T>) own a shared, immutable element type; class types carry the
-// nominal class name. Type stays cheap to copy and compares structurally.
+// types (List<T>) own a shared, immutable element type; class and interface
+// types carry their nominal name. Type stays cheap to copy and compares
+// structurally (nominal identity is by name).
 struct Type {
     TypeKind kind = TypeKind::Error;
     std::shared_ptr<const Type> element; // only meaningful when kind == List
-    std::string class_name;              // only meaningful when kind == Class
+    std::string class_name;              // class or interface name for nominal types
 
     static Type error() { return Type{TypeKind::Error, {}, {}}; }
     static Type unit() { return Type{TypeKind::Unit, {}, {}}; }
@@ -49,6 +52,10 @@ struct Type {
         return Type{TypeKind::Class, {}, std::move(name)};
     }
 
+    static Type interface_type(std::string name) {
+        return Type{TypeKind::Interface, {}, std::move(name)};
+    }
+
     Type element_type() const {
         return kind == TypeKind::List && element ? *element : Type::error();
     }
@@ -58,6 +65,8 @@ struct Type {
     bool is_valid() const { return kind != TypeKind::Error; }
     bool is_list() const { return kind == TypeKind::List; }
     bool is_class() const { return kind == TypeKind::Class; }
+    bool is_interface() const { return kind == TypeKind::Interface; }
+    bool is_nominal() const { return kind == TypeKind::Class || kind == TypeKind::Interface; }
 
     // Types that can be rendered to text by print/println/toString and string
     // interpolation.
@@ -77,7 +86,7 @@ struct Type {
         if (kind == TypeKind::List) {
             return "List<" + element_type().name() + ">";
         }
-        if (kind == TypeKind::Class) {
+        if (kind == TypeKind::Class || kind == TypeKind::Interface) {
             return class_name;
         }
         return type_kind_name(kind);
@@ -90,7 +99,7 @@ struct Type {
         if (kind == TypeKind::List) {
             return element_type() == other.element_type();
         }
-        if (kind == TypeKind::Class) {
+        if (kind == TypeKind::Class || kind == TypeKind::Interface) {
             return class_name == other.class_name;
         }
         return true;

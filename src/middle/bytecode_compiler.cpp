@@ -56,6 +56,25 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
     hir_ = &program;
     BytecodeProgram bytecode;
     bytecode.main_index = program.main_index;
+
+    selectors_.clear();
+    const auto intern_selector = [&](const std::string& name) {
+        if (selectors_.find(name) != selectors_.end()) {
+            return;
+        }
+        const int id = static_cast<int>(bytecode.selectors.size());
+        bytecode.selectors.push_back(name);
+        selectors_.emplace(name, id);
+    };
+    for (const std::string& name : program.interface_methods) {
+        intern_selector(name);
+    }
+    for (const HirClassInfo& info : program.classes) {
+        for (const auto& method : info.methods) {
+            intern_selector(method.first);
+        }
+    }
+
     bytecode.classes.reserve(program.classes.size());
     for (const HirClassInfo& info : program.classes) {
         ClassBytecode klass;
@@ -63,6 +82,13 @@ std::optional<BytecodeProgram> BytecodeCompiler::compile(const HirProgram& progr
         klass.field_count = info.field_count;
         klass.ctor_arity = info.ctor_arity;
         klass.init_function_index = info.init_function_index;
+        klass.method_table.assign(bytecode.selectors.size(), -1);
+        for (const auto& method : info.methods) {
+            const auto found = selectors_.find(method.first);
+            if (found != selectors_.end()) {
+                klass.method_table[static_cast<std::size_t>(found->second)] = method.second;
+            }
+        }
         bytecode.classes.push_back(std::move(klass));
     }
     bytecode.functions.reserve(program.functions.size());
@@ -427,6 +453,13 @@ void BytecodeCompiler::compile_call(const HirCall& call, FunctionBytecode& out) 
     if (call.is_builtin) {
         emit(out, OpCode::CallBuiltin, static_cast<std::int32_t>(call.builtin),
              static_cast<std::int32_t>(call.args.size()), offset);
+    } else if (call.virtual_dispatch) {
+        int selector = -1;
+        const auto found = selectors_.find(call.callee);
+        if (found != selectors_.end()) {
+            selector = found->second;
+        }
+        emit(out, OpCode::CallVirtual, selector, static_cast<std::int32_t>(call.args.size()), offset);
     } else {
         emit(out, OpCode::Call, call.function_index, static_cast<std::int32_t>(call.args.size()),
              offset);

@@ -8,12 +8,12 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with 
 runtime dependencies beyond the C++ standard library. The language itself is also
 called Vela; the compiler binary is `vela`.
 
-> **Status: M1 complete, M2 in progress, M3 core (classes) in progress.** The full
-> pipeline works end to end: lexer → parser → type checker → HIR → bytecode →
-> GC-managed VM. The runtime has precise mark-and-sweep collection for strings,
-> lists, and class instances, plus string interpolation, `List<T>`, `for` loops,
-> `break`/`continue`, and classes with fields, methods, constructors, and `this`.
-> Interfaces, inheritance, records/enums/pattern matching, user-defined generics,
+> **Status: M3 in progress.** The full pipeline works end to end: lexer → parser →
+> type checker → HIR → bytecode → GC-managed VM. The runtime has precise
+> mark-and-sweep collection for strings, lists, and class instances, plus string
+> interpolation, `List<T>`, `for` loops, `break`/`continue`, classes with fields,
+> methods, constructors and `this`, and interfaces with virtual dispatch.
+> Class inheritance, records/enums/pattern matching, closures, `Result`/`panic`,
 > modules, the standard library, and the AI/agent tooling are next — see
 > [Roadmap](#roadmap).
 
@@ -53,20 +53,35 @@ fun main() {
     val p = Point(3, 4)
     println("{p.describe()} magnitude={p.magnitude_squared}")
 }
+
+interface Shape {
+    fun area() -> Int
+}
+
+class Square(val side: Int) implements Shape {
+    fun area() -> Int {
+        return side * side
+    }
+}
+
+fun print_area(shape: Shape) {
+    println("area = {shape.area()}")
+}
 ```
 
-Outputs:
+Outputs (from the first `main`; `print_area(Square(4))` prints `area = 16`):
 
 ```
 counter = 3
 squares: [1, 4, 9, 16, 25]
 point(3, 4) magnitude=25
+area = 16
 ```
 
 M2/M3 also add a precise mark-and-sweep garbage collector for heap strings, lists,
 and instances; `toString`, `len`, `push`; list indexing/assignment; `for` loops over
-lists and half-open ranges (`for (i in start..end)`); `break`/`continue`; and core
-class-based OOP. See the [Roadmap](#roadmap).
+lists and half-open ranges (`for (i in start..end)`); `break`/`continue`; core
+class-based OOP; and interfaces with virtual dispatch. See the [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -151,8 +166,8 @@ fun main() {
 ```
 
 More examples live in [`examples/`](examples): `hello.vela`, `factorial.vela`,
-`fibonacci.vela`, `tour.vela`, `lists.vela`, `loops.vela`, `fizzbuzz.vela`, and
-`classes.vela`.
+`fibonacci.vela`, `tour.vela`, `lists.vela`, `loops.vela`, `fizzbuzz.vela`,
+`classes.vela`, and `shapes.vela`.
 
 ### Diagnostics
 
@@ -198,13 +213,14 @@ error[R001]: division by zero
 
 ### Not implemented yet
 
-Classes support fields, primary constructors, methods, and `this`; still missing are
-interfaces, inheritance, `record`, `enum`, `sealed`, pattern matching, user-defined
-generics, modules/imports, `Map` and other collections, closures, `Result`/`?`/
-`panic`, null safety, visibility modifiers, standard library modules, formatter,
-package manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved
-keywords such as `interface`, `match`, and `import` are tokenized now but report a
-clear "reserved for a future version" error.
+Classes support fields, primary constructors, methods, `this`, and interfaces with
+virtual dispatch; still missing are class inheritance, interface default methods,
+`record`, `enum`, `sealed`, pattern matching, type tests, user-defined generics,
+modules/imports, `Map` and other collections, closures, `Result`/`?`/`panic`, null
+safety, visibility modifiers, standard library modules, formatter, package manager,
+test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
+`match` and `import` are tokenized now but report a clear "reserved for a future
+version" error.
 
 GUI applications are a planned first-class use case; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md) for how native modules, a declarative
@@ -234,8 +250,9 @@ UI toolkit, and headless testing fit into the milestones.
   `break`/`continue`, string interpolation, `toString`; closures and
   `Result`/`?`/`panic` still to come.
 - **M3 — OOP and safety (in progress):** classes with primary constructors, fields,
-  methods, `this`, member access; still to come: interfaces/inheritance,
-  records/enums/sealed types, exhaustive `match`, null safety, visibility.
+  methods, `this`, member access, and interfaces with virtual dispatch; still to
+  come: class inheritance, records/enums/sealed types, exhaustive `match`, null
+  safety, visibility.
 - **M4 — Scale:** reified generics, modules/imports, standard library, built-in test blocks.
 - **M5 — Tooling:** formatter, project manifest, dependency resolution, JSON AST/docs, REPL.
 - **M6 — Agent layer:** capability manifests, sandbox limits, bytecode verifier, `vela mcp`.
