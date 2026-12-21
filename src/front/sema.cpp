@@ -62,6 +62,12 @@ std::optional<BuiltinKind> builtin_kind(std::string_view name) {
     if (name == "push") {
         return BuiltinKind::Push;
     }
+    if (name == "panic") {
+        return BuiltinKind::Panic;
+    }
+    if (name == "assert") {
+        return BuiltinKind::Assert;
+    }
     return std::nullopt;
 }
 
@@ -505,6 +511,9 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
     }
     if (!from.is_valid() || !to.is_valid() || from.is_error() || to.is_error()) {
         return false;
+    }
+    if (from.is_never()) {
+        return true; // an expression that never produces a value fits any type
     }
     if (to.is_interface() && from.is_class()) {
         const ClassInfo* cls = find_class(from.class_name);
@@ -1191,8 +1200,10 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
         case StmtKind::Expr: {
             const auto& expr_stmt = static_cast<const ExprStmt&>(stmt);
             HirExprPtr expr = check_expr(*expr_stmt.expr);
+            // Expressions of the bottom type (e.g. panic) never fall through.
+            const bool never_returns = expr->type.is_never();
             out.push_back(std::make_unique<HirExprStmt>(expr_stmt.span, std::move(expr)));
-            return false;
+            return never_returns;
         }
     }
     return false;
@@ -1705,6 +1716,8 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
         candidates.push_back("toString");
         candidates.push_back("len");
         candidates.push_back("push");
+        candidates.push_back("panic");
+        candidates.push_back("assert");
         for (const std::string& class_name : class_names()) {
             candidates.push_back(class_name);
         }
@@ -1802,6 +1815,41 @@ HirExprPtr TypeChecker::check_builtin_call(const CallExpr& call, BuiltinKind bui
                     type != Type::string_type()) {
                     diagnostics_.error("T001", hir_call->args[0]->span,
                                        "len expects a List or String, found " + type.name());
+                }
+            }
+            return hir_call;
+        }
+        case BuiltinKind::Panic: {
+            for (const ExprPtr& arg : call.args) {
+                hir_call->args.push_back(check_expr(*arg));
+            }
+            const std::size_t argc = hir_call->args.size();
+            if (argc != 1) {
+                diagnostics_.error("T004", call.span,
+                                   "panic expects 1 argument, found " + std::to_string(argc));
+            } else {
+                const Type& type = hir_call->args[0]->type;
+                if (type.is_valid() && !type.is_error() && type != Type::string_type()) {
+                    diagnostics_.error("T001", hir_call->args[0]->span,
+                                       "panic expects a String message, found " + type.name());
+                }
+            }
+            hir_call->type = Type::never();
+            return hir_call;
+        }
+        case BuiltinKind::Assert: {
+            for (const ExprPtr& arg : call.args) {
+                hir_call->args.push_back(check_expr(*arg));
+            }
+            const std::size_t argc = hir_call->args.size();
+            if (argc != 1) {
+                diagnostics_.error("T004", call.span,
+                                   "assert expects 1 argument, found " + std::to_string(argc));
+            } else {
+                const Type& type = hir_call->args[0]->type;
+                if (type.is_valid() && !type.is_error() && type != Type::bool_type()) {
+                    diagnostics_.error("T001", hir_call->args[0]->span,
+                                       "assert expects Bool, found " + type.name());
                 }
             }
             return hir_call;

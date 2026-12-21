@@ -5,7 +5,7 @@
 
 namespace vela {
 
-enum class TypeKind { Error, Unit, Int, Bool, String, List, Class, Interface };
+enum class TypeKind { Error, Unit, Int, Bool, String, List, Class, Interface, Never };
 
 inline const char* type_kind_name(TypeKind kind) {
     switch (kind) {
@@ -25,6 +25,8 @@ inline const char* type_kind_name(TypeKind kind) {
             return "Class";
         case TypeKind::Interface:
             return "Interface";
+        case TypeKind::Never:
+            return "Never";
     }
     return "<error>";
 }
@@ -43,6 +45,8 @@ struct Type {
     static Type int_type() { return Type{TypeKind::Int, {}, {}}; }
     static Type bool_type() { return Type{TypeKind::Bool, {}, {}}; }
     static Type string_type() { return Type{TypeKind::String, {}, {}}; }
+    // The bottom type of expressions that never produce a value (e.g. panic).
+    static Type never() { return Type{TypeKind::Never, {}, {}}; }
 
     static Type list_of(const Type& element_type) {
         return Type{TypeKind::List, std::make_shared<Type>(element_type), {}};
@@ -66,6 +70,7 @@ struct Type {
     bool is_list() const { return kind == TypeKind::List; }
     bool is_class() const { return kind == TypeKind::Class; }
     bool is_interface() const { return kind == TypeKind::Interface; }
+    bool is_never() const { return kind == TypeKind::Never; }
     bool is_nominal() const { return kind == TypeKind::Class || kind == TypeKind::Interface; }
 
     // Types that can be rendered to text by print/println/toString and string

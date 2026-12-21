@@ -119,6 +119,7 @@ if any `P` error occurred.
 | `T001` | Push type mismatch / non-list first argument | `cannot push String to List<Int>` / `push expects a List as its first argument, found Int` |
 | `T001` | `len` argument type | `len expects a List or String, found Int` |
 | `T001` | Constructor/method argument or field initializer/assignment mismatch | `constructor argument 1 of 'Point' expects Int, found String` / `field 'x' initializer type mismatch: expected Int, found String` |
+| `T001` | `panic`/`assert` argument type | `panic expects a String message, found Int` / `assert expects Bool, found Int` |
 | `T002` | Undefined variable or function, with a suggestion when one is close | `undefined variable 'lenght'; did you mean 'length'?` |
 | `T002` | Function used as a value | `undefined variable 'helper'; 'helper' is a function — did you mean 'helper()'?` |
 | `T003` | Unknown type name, wrong number of type arguments, or type arguments on a non-generic type | `unknown type 'int'; did you mean 'Int'?` / `type 'List' requires exactly one type argument, e.g. List<Int>` |
@@ -161,6 +162,8 @@ innermost frame supplies the source span and each caller frame becomes a note
 | `R001` | Integer division by zero | `division by zero` |
 | `R002` | Integer remainder by zero | `remainder by zero` |
 | `R003` | List index out of range in `xs[i]` or `xs[i] = v` | `list index 5 out of range (length 3)` |
+| `R004` | `panic(message)` executed | `panic: <message>` |
+| `R005` | `assert(condition)` evaluated to `false` | `assertion failed` |
 | `R090` | The VM detected malformed or internally inconsistent bytecode (defence in depth; compiler output never triggers this) | `invalid bytecode: ...` |
 | `R091` | Entry point metadata is missing or invalid | `program has no valid entry point` |
 

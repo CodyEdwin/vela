@@ -119,6 +119,12 @@ Rules:
 - Printable types are `Int`, `Bool`, `String`, and `List<T>` (lists print their
   elements recursively). `==` and `!=` are defined for `Int`, `Bool`, and `String`
   only; lists and class instances currently reject equality with `T005`.
+- There is an internal bottom type `Never`, the type of expressions that never
+  produce a value (`panic(...)`). It cannot be written in source annotations.
+  A `Never` expression is assignable to every type, so
+  `val x: Int = panic("...")` and `return panic("...")` are valid, and an
+  expression statement whose expression has type `Never` counts as a return path
+  for return-path checking.
 - Type names can be nested, e.g. `List<List<Int>>` or `List<Point>`.
 - A class or interface name becomes a type name. Top-level names (classes, interfaces,
   functions, builtins, built-in type names) share one namespace: duplicates and
@@ -513,7 +519,17 @@ exception handling.
 - `len(value)` returns the number of elements of a `List` or the length in bytes of
   a `String` as `Int`. Any other argument type is `T001`; wrong arity is `T004`.
 - `push(list, value)` appends `value` to `list` and returns `Void`. The first
-  argument must be a `List`; the second must match its element type. See §5.5.
+  argument must be a `List`; the second must be assignable to its element type.
+  See §5.5.
+- `panic(message)` aborts the program with runtime error `R004` and message
+  `panic: <message>`. It takes exactly one `String` argument (`T004` for wrong
+  arity, `T001` for a non-String argument) and has the bottom type `Never`: it
+  never returns a value and is assignable to any type. The message expression is
+  evaluated before the abort (interpolation works).
+- `assert(condition)` evaluates a `Bool` (`T004`/`T001` on bad arity/type). If the
+  value is `true` it returns `Void`; if `false` it aborts with runtime error
+  `R005` and message `assertion failed`. Assertions are ordinary runtime checks;
+  they are not stripped in any build mode.
 - The argument to `print`/`println`/`toString`, when present, must be a printable
   type: `Int`, `Bool`, `String`, or `List<...>`. The wrong argument count is `T004`;
   a `Void` or otherwise non-printable argument is `T001`.
@@ -521,9 +537,9 @@ exception handling.
   `true` or `false`; `String` exactly as stored (no quotes or escaping); `List` as
   `[elem, elem, ...]` with elements formatted recursively.
 - `print` and `println` return `Void`; `toString` returns `String`; `len` returns
-  `Int`; `push` returns `Void`. All five names (`print`, `println`, `toString`,
-  `len`, `push`) are reserved builtins and cannot be defined as user functions
-  (`T009`).
+  `Int`; `push` and `assert` return `Void`; `panic` has type `Never`. All seven
+  names (`print`, `println`, `toString`, `len`, `push`, `panic`, `assert`) are
+  reserved builtins and cannot be defined as user functions (`T009`).
 - String interpolation (§1.2) desugars to `toString` calls and string concatenation;
   it does not perform any other implicit conversion.
 - Program output is written to standard output. Diagnostics are written to standard
@@ -548,6 +564,8 @@ error is kept.
 | `R001` | Division by zero |
 | `R002` | Remainder by zero |
 | `R003` | List index out of range (negative or `>= len`) in `xs[i]` or `xs[i] = v` |
+| `R004` | `panic(message)` executed | `panic: <message>` |
+| `R005` | `assert(condition)` failed | `assertion failed` |
 | `R090` | Invalid bytecode detected by the VM (never produced by the compiler) |
 | `R091` | Missing or invalid entry point metadata (never produced by the compiler) |
 

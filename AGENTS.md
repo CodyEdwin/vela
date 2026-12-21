@@ -103,8 +103,9 @@ fun main() {
 
 Types: `Int` (wrapping 64-bit), `Bool`, `String`, `List<T>` (mutable, GC-managed),
 class types, interface types, `Void` (return types only). Builtins: `print(x)`,
-`println()`, `println(x)`, `toString(x)`, `len(x)`, `push(list, value)`. Statements
-are newline-terminated. Classes have primary constructor parameters, body fields
+`println()`, `println(x)`, `toString(x)`, `len(x)`, `push(list, value)`, `panic(message)`,
+`assert(condition)`. Statements are
+newline-terminated. Classes have primary constructor parameters, body fields
 with initializers, methods, `this`, and member/method access. Interfaces declare
 method signatures and classes implement them with `implements`; interface calls
 dispatch virtually. No class inheritance or interface default methods yet.

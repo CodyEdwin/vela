@@ -582,6 +582,34 @@ std::expected<void, RuntimeError> Vm::run() {
                     }
                     return fail("R090", "invalid bytecode: len on " + type_of_value(value), offset);
                 }
+                if (builtin == static_cast<int>(BuiltinKind::Panic)) {
+                    if (argc != 1 || stack_.empty()) {
+                        return invalid("panic expects 1 argument on the stack");
+                    }
+                    Value message = std::move(stack_.back());
+                    stack_.pop_back();
+                    StringObj* text = as_string(message);
+                    if (text == nullptr) {
+                        return invalid("panic message is not a String");
+                    }
+                    return fail("R004", "panic: " + text->data, offset);
+                }
+                if (builtin == static_cast<int>(BuiltinKind::Assert)) {
+                    if (argc != 1 || stack_.empty()) {
+                        return invalid("assert expects 1 argument on the stack");
+                    }
+                    Value condition = std::move(stack_.back());
+                    stack_.pop_back();
+                    const auto* passed = std::get_if<bool>(&condition);
+                    if (passed == nullptr) {
+                        return invalid("assert condition is not a Bool");
+                    }
+                    if (!*passed) {
+                        return fail("R005", "assertion failed", offset);
+                    }
+                    stack_.push_back(Value{Unit{}});
+                    break;
+                }
                 if (builtin == static_cast<int>(BuiltinKind::Push)) {
                     if (argc != 2 || stack_.size() < 2) {
                         return invalid("push expects 2 arguments on the stack");

@@ -54,6 +54,11 @@ semantic versioning for the toolchain.
   typed contexts (lists remain invariant); dynamic dispatch through interface
   receivers via new `CallVirtual` bytecode and per-class method tables indexed by
   selector ids. Canonical `examples/shapes.vela` added.
+- **`panic(message)` and `assert(condition)` builtins:** `panic` evaluates a
+  `String` message and aborts with `R004` (`panic: <message>`); its expression has
+  the bottom type `Never`, which is assignable to every type and counts as a return
+  path. `assert` aborts with `R005` (`assertion failed`) when its `Bool` argument
+  is false. Both are reserved builtin names; new tests in `tests/panic_tests.cpp`.
 - **Loop control:** `break` and `continue` for `while`/`for` loops, with proper
   nested-loop handling; `continue` in `for` loops performs the advancement step.
   Using either outside a loop is `T020`.

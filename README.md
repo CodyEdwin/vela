@@ -12,10 +12,10 @@ called Vela; the compiler binary is `vela`.
 > type checker → HIR → bytecode → GC-managed VM. The runtime has precise
 > mark-and-sweep collection for strings, lists, and class instances, plus string
 > interpolation, `List<T>`, `for` loops, `break`/`continue`, classes with fields,
-> methods, constructors and `this`, and interfaces with virtual dispatch.
-> Class inheritance, records/enums/pattern matching, closures, `Result`/`panic`,
-> modules, the standard library, and the AI/agent tooling are next — see
-> [Roadmap](#roadmap).
+> methods, constructors and `this`, interfaces with virtual dispatch, and
+> `panic`/`assert`. Class inheritance, records/enums/pattern matching, closures,
+> `Result`/`?`, modules, the standard library, and the AI/agent tooling are next —
+> see [Roadmap](#roadmap).
 
 ### New in M2/M3 (in progress)
 
@@ -216,11 +216,11 @@ error[R001]: division by zero
 Classes support fields, primary constructors, methods, `this`, and interfaces with
 virtual dispatch; still missing are class inheritance, interface default methods,
 `record`, `enum`, `sealed`, pattern matching, type tests, user-defined generics,
-modules/imports, `Map` and other collections, closures, `Result`/`?`/`panic`, null
-safety, visibility modifiers, standard library modules, formatter, package manager,
-test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as
-`match` and `import` are tokenized now but report a clear "reserved for a future
-version" error.
+modules/imports, `Map` and other collections, closures, `Result`/`?`, null safety,
+visibility modifiers, standard library modules, formatter, package manager, test
+blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such as `match`
+and `import` are tokenized now but report a clear "reserved for a future version"
+error.
 
 GUI applications are a planned first-class use case; see
 [`docs/gui-roadmap.md`](docs/gui-roadmap.md) for how native modules, a declarative
