@@ -493,6 +493,25 @@ TEST_CASE(sema_for_loop_errors) {
     CHECK(any_message_contains(bag, "cannot assign to immutable variable 'x'"));
 }
 
+TEST_CASE(sema_break_and_continue_require_loop) {
+    const DiagnosticBag bag = analyze_source(
+        "fun help() {\n"
+        "    break\n"
+        "    continue\n"
+        "}\n"
+        "fun main() {\n"
+        "    for (i in 0..3) {\n"
+        "        if (i == 1) {\n"
+        "            continue\n"
+        "        }\n"
+        "        break\n"
+        "    }\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T020"), 2U);
+    CHECK(any_message_contains(bag, "'break' can only be used inside a loop"));
+    CHECK(any_message_contains(bag, "'continue' can only be used inside a loop"));
+}
+
 TEST_CASE(sema_reserves_list_builtins) {
     const DiagnosticBag bag = analyze_source(
         "fun len(x: Int) {\n"

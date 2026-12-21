@@ -36,9 +36,11 @@ semantic versioning for the toolchain.
   to explicit loop and hidden slots. Bounds/iterables are evaluated once; list
   length is checked each iteration; loop variables are immutable. Lexer additions:
   `[`, `]`, `..`.
+- **Loop control:** `break` and `continue` for `while`/`for` loops, with proper
+  nested-loop handling; `continue` in `for` loops performs the advancement step.
+  Using either outside a loop is `T020`.
 - **Examples and smoke coverage:** `examples/lists.vela`, `examples/loops.vela`,
-  `examples/fizzbuzz.vela`; GC tests for nested lists under pressure; 112 unit
-  tests.
+  `examples/fizzbuzz.vela`; GC tests for nested lists under pressure.
 
 ### Changed
 

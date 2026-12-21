@@ -74,6 +74,7 @@ private:
     std::vector<std::unordered_map<std::string, LocalVar>> scopes_;
     std::vector<LocalInfo> locals_;
     int next_slot_ = 0;
+    int loop_depth_ = 0;
     Type current_return_type_ = Type::unit();
 };
 

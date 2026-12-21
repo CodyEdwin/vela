@@ -96,7 +96,19 @@ struct IndexExpr final : Expr {
 struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
-enum class StmtKind { VarDecl, Assign, IndexAssign, If, While, For, Return, Expr, Block };
+enum class StmtKind {
+    VarDecl,
+    Assign,
+    IndexAssign,
+    If,
+    While,
+    For,
+    Break,
+    Continue,
+    Return,
+    Expr,
+    Block
+};
 
 struct Stmt {
     StmtKind kind;
@@ -175,6 +187,14 @@ struct WhileStmt final : Stmt {
 
     WhileStmt(Span span, ExprPtr cond, std::unique_ptr<BlockStmt> body)
         : Stmt(StmtKind::While, span), cond(std::move(cond)), body(std::move(body)) {}
+};
+
+struct BreakStmt final : Stmt {
+    explicit BreakStmt(Span span) : Stmt(StmtKind::Break, span) {}
+};
+
+struct ContinueStmt final : Stmt {
+    explicit ContinueStmt(Span span) : Stmt(StmtKind::Continue, span) {}
 };
 
 struct ReturnStmt final : Stmt {

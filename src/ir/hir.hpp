@@ -118,7 +118,18 @@ struct HirIndex final : HirExpr {
 struct HirStmt;
 using HirStmtPtr = std::unique_ptr<HirStmt>;
 
-enum class HirStmtKind { VarDecl, Assign, IndexAssign, If, While, For, Return, Expr };
+enum class HirStmtKind {
+    VarDecl,
+    Assign,
+    IndexAssign,
+    If,
+    While,
+    For,
+    Break,
+    Continue,
+    Return,
+    Expr
+};
 
 struct HirStmt {
     HirStmtKind kind;
@@ -202,6 +213,14 @@ struct HirFor final : HirStmt {
 
     HirFor(Span span, Mode mode, int loop_slot)
         : HirStmt(HirStmtKind::For, span), mode(mode), loop_slot(loop_slot) {}
+};
+
+struct HirBreak final : HirStmt {
+    explicit HirBreak(Span span) : HirStmt(HirStmtKind::Break, span) {}
+};
+
+struct HirContinue final : HirStmt {
+    explicit HirContinue(Span span) : HirStmt(HirStmtKind::Continue, span) {}
 };
 
 struct HirReturn final : HirStmt {

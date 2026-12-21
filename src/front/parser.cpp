@@ -23,8 +23,6 @@ bool is_future_reserved(TokenKind kind) {
         case TokenKind::KwPublic:
         case TokenKind::KwPrivate:
         case TokenKind::KwNull:
-        case TokenKind::KwBreak:
-        case TokenKind::KwContinue:
         case TokenKind::KwType:
         case TokenKind::KwAs:
         case TokenKind::KwIs:
@@ -335,6 +333,18 @@ StmtPtr Parser::parse_statement() {
     }
     if (at(TokenKind::KwReturn)) {
         return parse_return();
+    }
+    if (at(TokenKind::KwBreak)) {
+        const Token& kw = advance();
+        Span span = kw.span;
+        expect_statement_end();
+        return std::make_unique<BreakStmt>(span);
+    }
+    if (at(TokenKind::KwContinue)) {
+        const Token& kw = advance();
+        Span span = kw.span;
+        expect_statement_end();
+        return std::make_unique<ContinueStmt>(span);
     }
     if (at(TokenKind::LBrace)) {
         return parse_block_statement();

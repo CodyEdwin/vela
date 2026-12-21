@@ -172,10 +172,14 @@ error[R001]: division by zero
 
 Classes, interfaces, inheritance, `record`, `enum`, `sealed`, pattern matching,
 user-defined generics, modules/imports, `Map` and other collections, closures,
-`Result`/`?`/`panic`, null safety, `break`/`continue`, standard library modules,
-formatter, package manager, test blocks, capability sandbox, LSP, and `vela mcp`.
-Reserved keywords such as `class`, `match`, and `import` are tokenized now but
-report a clear "reserved for a future version" error.
+`Result`/`?`/`panic`, null safety, standard library modules, formatter, package
+manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords
+such as `class`, `match`, and `import` are tokenized now but report a clear
+"reserved for a future version" error.
+
+GUI applications are a planned first-class use case; see
+[`docs/gui-roadmap.md`](docs/gui-roadmap.md) for how native modules, a declarative
+UI toolkit, and headless testing fit into the milestones.
 
 ## Design decisions (locked for v0.x)
 
@@ -231,6 +235,7 @@ See [`docs/architecture.md`](docs/architecture.md) for how the pieces fit togeth
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes and JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design and C++ rules
+- [`docs/gui-roadmap.md`](docs/gui-roadmap.md) — how GUI apps will be built on native modules and a Vela UI toolkit
 - [`CHANGELOG.md`](CHANGELOG.md) — release notes
 
 ## License

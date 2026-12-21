@@ -317,10 +317,10 @@ TEST_CASE(parser_top_level_error_recovery) {
 }
 
 TEST_CASE(parser_reserved_keyword_diagnostic) {
-    const Parsed parsed = parse_source("fun main() {\n    break\n}\n");
+    const Parsed parsed = parse_source("fun main() {\n    class\n}\n");
     CHECK_EQ(parsed.diagnostics.error_count(), 1U);
     CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-    CHECK(any_message_contains(parsed.diagnostics, "'break' is reserved for a future version of Vela"));
+    CHECK(any_message_contains(parsed.diagnostics, "'class' is reserved for a future version of Vela"));
     CHECK_EQ(parsed.program.functions.size(), 1U);
     CHECK(parsed.program.functions[0].body->statements.empty());
 }
@@ -507,6 +507,21 @@ TEST_CASE(parser_for_requires_in_and_parens) {
         CHECK(has_diagnostic(parsed.diagnostics, "P001"));
         CHECK(any_message_contains(parsed.diagnostics, "expected 'in' after the loop variable"));
     }
+}
+
+TEST_CASE(parser_break_and_continue) {
+    const Parsed parsed = parse_source(
+        "fun main() {\n"
+        "    while (true) {\n"
+        "        break\n"
+        "        continue\n"
+        "    }\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    const auto& loop = static_cast<const WhileStmt&>(*parsed.program.functions[0].body->statements[0]);
+    CHECK_EQ(loop.body->statements.size(), 2U);
+    CHECK_EQ(loop.body->statements[0]->kind, StmtKind::Break);
+    CHECK_EQ(loop.body->statements[1]->kind, StmtKind::Continue);
 }
 
 TEST_CASE(parser_index_assignment_and_invalid_target) {

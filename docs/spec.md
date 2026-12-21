@@ -28,10 +28,11 @@ Status: **implemented and tested** for the M1 subset. Anything not listed under
   `private`, `public`, `record`, `return`, `sealed`, `true`, `type`, `val`, `var`,
   `while`.
 
-  Keywords other than `else`, `false`, `for`, `fun`, `if`, `in` (only valid in a
-  `for` header), `return`, `true`, `val`, `var`, and `while` are reserved for
-  future milestones. They produce `P007` when used where a statement or top-level
-  declaration is expected; in expression position they produce `P002`.
+  Keywords other than `break`, `continue`, `else`, `false`, `for`, `fun`, `if`,
+  `in` (only valid in a `for` header), `return`, `true`, `val`, `var`, and `while`
+  are reserved for future milestones. They produce `P007` when used where a
+  statement or top-level declaration is expected; in expression position they
+  produce `P002`.
 
 ### 1.1 Integer literals
 
@@ -296,8 +297,8 @@ implemented yet.
   `Bool` (`T007`). Braces are required. Each branch has its own scope. At most one
   branch executes.
 - **`while (cond) { ... }`:** the condition must be `Bool` (`T007`). The body has its
-  own scope and runs while the condition is `true`. There is no `break` or
-  `continue` yet.
+  own scope and runs while the condition is `true`. `continue` re-evaluates the
+  condition; `break` leaves the loop.
 - **`for (name in iterable) { ... }`:** iterates a list. The iterable expression is
   evaluated once; its type must be `List<T>` (`T019` otherwise). On each iteration
   `name` is bound to an immutable copy of the current element (type `T`). Assigning
@@ -311,11 +312,18 @@ implemented yet.
   immutable (`T006` on assignment). If `start >= end` the body never runs. Because
   `name < end <= INT64_MAX`, incrementing `name` cannot overflow. The loop variable
   is not in scope after the loop.
+- **`break` / `continue`:** `break` exits the innermost enclosing `while` or `for`
+  loop; `continue` skips the rest of the current iteration. In a `while` loop,
+  `continue` jumps to the condition check. In a `for` loop, `continue` performs the
+  loop's advancement step (range increment or list index increment) and then
+  re-checks the loop condition. Both are only valid inside a loop (`T020`
+  otherwise). A `continue` inside a `for` body still advances the loop variable,
+  so it cannot cause an infinite loop by itself.
 - **`return` / `return expr`:** see §4.2.
 - **Block:** `{ statements }`. Introduces a new scope; statements execute in order.
 
-There is no `for` over a generic iterable/iterator protocol yet, no `break` or
-`continue`, no `match`, and no exception handling.
+There is no `for` over a generic iterable/iterator protocol yet, no `match`, and no
+exception handling.
 
 ## 7. Builtins
 
@@ -373,10 +381,10 @@ memory. Sandbox limits arrive in M6.
 
 The following are planned and intentionally not accepted yet: classes, interfaces,
 inheritance, `record`, `enum`, `sealed`, pattern matching, generics beyond the
-built-in `List<T>`, modules and imports, visibility modifiers, `break`/`continue`,
-`Map` and other collections, string indexing/slicing, closures, nullable types,
-`Result`/`?`/`panic`, exceptions, concurrency, reflection, test blocks, and any
-form of metaprogramming.
+built-in `List<T>`, modules and imports, visibility modifiers, `Map` and other
+collections, string indexing/slicing, closures, nullable types, `Result`/`?`/
+`panic`, exceptions, concurrency, reflection, test blocks, and any form of
+metaprogramming.
 
 ## 11. Change control
 

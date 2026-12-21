@@ -19,6 +19,8 @@ statement        = var_decl
                  | if_stmt
                  | while_stmt
                  | for_stmt
+                 | break_stmt
+                 | continue_stmt
                  | return_stmt
                  | nested_block
                  | expr_stmt ;
@@ -39,6 +41,9 @@ while_stmt       = "while" "(" expression ")" block stmt_end ;
    List iteration: "for (x in xs)"; half-open range: "for (i in start..end)". *)
 for_stmt         = "for" "(" IDENT "in" NEWLINE* expression
                    [ ".." NEWLINE* expression ] ")" block stmt_end ;
+
+break_stmt       = "break" stmt_end ;
+continue_stmt    = "continue" stmt_end ;
 
 return_stmt      = "return" [ expression ] stmt_end ;
 
@@ -100,5 +105,6 @@ EOF              = end of input ;
 
 (* Keywords: as break class continue else enum false for fun if implements import
    in interface is match module null private public record return sealed true type
-   val var while. Implemented: else false for fun if in return true val var while.
-   The remaining keywords report P007 when used in statement/declaration position. *)
+   val var while. Implemented: break continue else false for fun if in return true
+   val var while. The remaining keywords report P007 when used in
+   statement/declaration position. *)

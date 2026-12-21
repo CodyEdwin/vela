@@ -167,6 +167,7 @@ HirFunction TypeChecker::check_function(const FunctionDecl& decl, int function_i
     scopes_.clear();
     locals_.clear();
     next_slot_ = 0;
+    loop_depth_ = 0;
 
     const FunctionInfo& info = functions_[static_cast<std::size_t>(function_index)];
     current_return_type_ = info.return_type;
@@ -482,7 +483,9 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                                    "condition must be Bool, found " + cond->type.name());
             }
             auto hir_while = std::make_unique<HirWhile>(loop.span, std::move(cond));
+            ++loop_depth_;
             check_block_into(*loop.body, hir_while->body);
+            --loop_depth_;
             out.push_back(std::move(hir_while));
             return false;
         }
@@ -510,7 +513,9 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 hir_for->start = std::move(start);
                 hir_for->end = std::move(end);
                 hir_for->end_slot = end_slot;
+                ++loop_depth_;
                 check_statements(loop.body->statements, hir_for->body);
+                --loop_depth_;
                 pop_scope();
                 out.push_back(std::move(hir_for));
                 return false;
@@ -538,9 +543,25 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
             hir_for->start = std::move(iterable);
             hir_for->iterable_slot = iterable_slot;
             hir_for->index_slot = index_slot;
+            ++loop_depth_;
             check_statements(loop.body->statements, hir_for->body);
+            --loop_depth_;
             pop_scope();
             out.push_back(std::move(hir_for));
+            return false;
+        }
+        case StmtKind::Break: {
+            if (loop_depth_ == 0) {
+                diagnostics_.error("T020", stmt.span, "'break' can only be used inside a loop");
+            }
+            out.push_back(std::make_unique<HirBreak>(stmt.span));
+            return false;
+        }
+        case StmtKind::Continue: {
+            if (loop_depth_ == 0) {
+                diagnostics_.error("T020", stmt.span, "'continue' can only be used inside a loop");
+            }
+            out.push_back(std::make_unique<HirContinue>(stmt.span));
             return false;
         }
         case StmtKind::Return: {

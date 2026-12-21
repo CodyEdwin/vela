@@ -32,6 +32,12 @@ private:
     void compile_expr(const HirExpr& expr, FunctionBytecode& out);
     void compile_binary(const HirBinary& binary, FunctionBytecode& out);
     void compile_call(const HirCall& call, FunctionBytecode& out);
+
+    struct LoopContext {
+        std::vector<std::size_t> break_jumps;
+        std::vector<std::size_t> continue_jumps;
+    };
+    std::vector<LoopContext> loops_;
 };
 
 } // namespace vela

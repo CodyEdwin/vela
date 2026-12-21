@@ -472,6 +472,59 @@ TEST_CASE(vm_list_iteration_sees_appended_items) {
     CHECK_EQ(result.output, std::string("1\n2\n3\n3\n4\n"));
 }
 
+TEST_CASE(vm_break_and_continue) {
+    const RunResult result = run_ok(
+        "fun main() {\n"
+        "    var i = 0\n"
+        "    var sum = 0\n"
+        "    while (i < 10) {\n"
+        "        i = i + 1\n"
+        "        if (i % 2 == 0) {\n"
+        "            continue\n"
+        "        }\n"
+        "        if (i > 7) {\n"
+        "            break\n"
+        "        }\n"
+        "        sum = sum + i\n"
+        "    }\n"
+        "    println(sum)\n"
+        "    for (j in 0..10) {\n"
+        "        if (j == 3) {\n"
+        "            break\n"
+        "        }\n"
+        "        if (j == 1) {\n"
+        "            continue\n"
+        "        }\n"
+        "        print(\"{j} \")\n"
+        "    }\n"
+        "    println()\n"
+        "    for (x in [1, 2, 3, 4, 5]) {\n"
+        "        if (x % 2 == 0) {\n"
+        "            continue\n"
+        "        }\n"
+        "        if (x == 5) {\n"
+        "            break\n"
+        "        }\n"
+        "        print(\"{x} \")\n"
+        "    }\n"
+        "    println()\n"
+        "    for (a in 0..3) {\n"
+        "        for (b in 0..3) {\n"
+        "            if (b == 1) {\n"
+        "                break\n"
+        "            }\n"
+        "            print(\"{a}{b} \")\n"
+        "        }\n"
+        "    }\n"
+        "    println()\n"
+        "}\n");
+    // while: odd i = 1, 3, 5, 7 are added (9 > 7 breaks first): sum = 16.
+    // range j: prints 0 and 2 (j=1 continues, j=3 breaks).
+    // list x: prints 1, 3 (2/4 continue, 5 breaks).
+    // nested: prints 00 10 20.
+    CHECK_EQ(result.output, std::string("16\n0 2 \n1 3 \n00 10 20 \n"));
+}
+
 TEST_CASE(vm_list_index_out_of_range_is_runtime_error) {
     {
         const RunResult result = run_source(

@@ -71,6 +71,7 @@ void BytecodeCompiler::compile_function(const HirFunction& function, FunctionByt
     out.return_type = function.return_type;
     out.file = function.span.valid ? function.span.file : 0;
 
+    loops_.clear();
     compile_stmts(function.body, out);
 
     // Safe fallthrough: sema guarantees explicit returns in non-Void
@@ -123,13 +124,24 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
                 emit(out, OpCode::GetLocal, loop.end_slot, 0, offset);
                 emit(out, OpCode::Less, 0, 0, offset);
                 const std::size_t jump_end = emit_jump(out, OpCode::JumpIfFalse, offset);
+                loops_.push_back(LoopContext{});
                 compile_stmts(loop.body, out);
+                LoopContext context = std::move(loops_.back());
+                loops_.pop_back();
+                const std::size_t continue_target = out.code.size();
                 emit(out, OpCode::GetLocal, loop.loop_slot, 0, offset);
                 emit(out, OpCode::Constant, one_index, 0, offset);
                 emit(out, OpCode::Add, 0, 0, offset);
                 emit(out, OpCode::SetLocal, loop.loop_slot, 0, offset);
                 emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
-                patch_jump(out, jump_end, out.code.size());
+                const std::size_t loop_end = out.code.size();
+                patch_jump(out, jump_end, loop_end);
+                for (const std::size_t jump : context.break_jumps) {
+                    patch_jump(out, jump, loop_end);
+                }
+                for (const std::size_t jump : context.continue_jumps) {
+                    patch_jump(out, jump, continue_target);
+                }
             } else {
                 compile_expr(*loop.start, out);
                 emit(out, OpCode::SetLocal, loop.iterable_slot, 0, offset);
@@ -146,13 +158,24 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
                 emit(out, OpCode::GetLocal, loop.index_slot, 0, offset);
                 emit(out, OpCode::ListGet, 0, 0, offset);
                 emit(out, OpCode::SetLocal, loop.loop_slot, 0, offset);
+                loops_.push_back(LoopContext{});
                 compile_stmts(loop.body, out);
+                LoopContext context = std::move(loops_.back());
+                loops_.pop_back();
+                const std::size_t continue_target = out.code.size();
                 emit(out, OpCode::GetLocal, loop.index_slot, 0, offset);
                 emit(out, OpCode::Constant, one_index, 0, offset);
                 emit(out, OpCode::Add, 0, 0, offset);
                 emit(out, OpCode::SetLocal, loop.index_slot, 0, offset);
                 emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
-                patch_jump(out, jump_end, out.code.size());
+                const std::size_t loop_end = out.code.size();
+                patch_jump(out, jump_end, loop_end);
+                for (const std::size_t jump : context.break_jumps) {
+                    patch_jump(out, jump, loop_end);
+                }
+                for (const std::size_t jump : context.continue_jumps) {
+                    patch_jump(out, jump, continue_target);
+                }
             }
             break;
         }
@@ -177,9 +200,27 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
             compile_expr(*loop.cond, out);
             const std::size_t jump_false =
                 emit_jump(out, OpCode::JumpIfFalse, offset_of(loop.cond->span));
+            loops_.push_back(LoopContext{});
             compile_stmts(loop.body, out);
+            LoopContext context = std::move(loops_.back());
+            loops_.pop_back();
             emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
-            patch_jump(out, jump_false, out.code.size());
+            const std::size_t loop_end = out.code.size();
+            patch_jump(out, jump_false, loop_end);
+            for (const std::size_t jump : context.break_jumps) {
+                patch_jump(out, jump, loop_end);
+            }
+            for (const std::size_t jump : context.continue_jumps) {
+                patch_jump(out, jump, loop_start);
+            }
+            break;
+        }
+        case HirStmtKind::Break: {
+            loops_.back().break_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
+            break;
+        }
+        case HirStmtKind::Continue: {
+            loops_.back().continue_jumps.push_back(emit_jump(out, OpCode::Jump, offset));
             break;
         }
         case HirStmtKind::Return: {

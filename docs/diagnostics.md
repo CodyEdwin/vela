@@ -135,6 +135,7 @@ if any `P` error occurred.
 | `T016` | List index is not `Int` | `list index must be Int, found String` |
 | `T018` | `for` range bound is not `Int` | `for range start must be Int, found String` |
 | `T019` | `for` iterable is not a `List` | `for-in expects a List, found Int` |
+| `T020` | `break` or `continue` outside a loop | `'break' can only be used inside a loop` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are
