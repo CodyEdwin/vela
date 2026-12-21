@@ -2,7 +2,16 @@
 # keeps the compiler buildable on machines without CMake installed.
 CXX ?= g++
 CXXSTD := -std=c++23
-CXXFLAGS ?= -O2 -g
+# Sanitizer builds are for bug-finding, not speed: -O1 keeps instrumentation and
+# optimizer-relevant UB coverage while avoiding the very slow -O2 -g compiles
+# (notably sema.cpp on GCC/aarch64). Callers can still override CXXFLAGS.
+ifeq ($(origin CXXFLAGS), undefined)
+  ifneq ($(SAN),)
+    CXXFLAGS := -O1 -g0
+  else
+    CXXFLAGS := -O2 -g
+  endif
+endif
 ifeq ($(findstring clang,$(CXX)),)
 SHADOW_FLAG := -Wshadow=local
 else
