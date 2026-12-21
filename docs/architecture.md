@@ -77,15 +77,18 @@ their phase and are designed to report multiple diagnostics per run.
 - Hand-written recursive descent; binary operators use precedence-climbing style
   loops (one function per precedence level). All AST nodes are `unique_ptr`-owned
   and tagged with `ExprKind` / `StmtKind`; no RTTI or `dynamic_cast` is used.
-- Statement termination is newline-based. `expect_statement_end` accepts newline,
-  `}` or EOF, rejects semicolons with a targeted `P006` message, and otherwise
-  reports `P006` without consuming the offending token so the next statement can
-  still parse.
-- Error recovery: blocks synchronize to newline / `}`; top level synchronizes to
-  the next `fun` at the start of a line. A missing `}` produces `P003` and keeps
-  the partial block.
-- Newlines are ignored in continuation positions: after `=`, after operators,
-  inside `(...)`, after commas, and around parameter lists.
+- Statements are semicolon-terminated; newlines are ordinary whitespace. Lexer
+  emits no newline tokens. `expect_semicolon` reports `P006` with the expected
+  `;` message and does not consume the offending token so the next declaration can
+  parse. Stray semicolons are accepted as empty statements/members.
+- Type-first declarations are disambiguated with lookahead: a type (possibly
+  generic, e.g. `List<Int>`) followed by a name and `=` starts a variable/field
+  declaration; a type followed by a name and `(` starts a function/method.
+  Interface members and top-level declarations use the same type-first rule.
+- Error recovery: blocks synchronize to the next `;` or `}`; top level
+  synchronizes to the next class/interface/reserved keyword or a plausible
+  type-name-`(` function start. Missing `}` produces `P003` and keeps the partial
+  block.
 
 ### Type checker and HIR
 
@@ -177,13 +180,18 @@ vertical slice small and correct, and defers these without changing the pipeline
   so raw pointers held across an allocation within one instruction are safe.
   M2/M3 extend this heap with lists (`ListObj`, `MakeList`/`ListGet`/`ListSet`/
   `ListLen` bytecodes) and class instances (`InstanceObj` holding a class id and
-  field slots; `NewObject`/`Dup`/`GetField`/`SetField` bytecodes). Each class gets a
-  synthetic `<init>` function that runs body-field initializers after `NewObject`
-  has stored constructor arguments into the primary fields; calls then use the
-  regular `Call` instruction with the receiver as the first argument (methods and
-  initializers have `this` in slot 0). List iteration and ranges are lowered to
-  jumps plus hidden frame slots in sema/HIR, so the VM has no special loop opcodes.
-  M5/M6 may tune the GC (generational/compaction) if benchmarks justify it.
+  field slots (`NewObject`/`Dup`/`GetField`/`SetField`/`CallVirtual`). Every class
+  has a constructor function (`this` in slot 0 plus constructor parameters): it
+  evaluates and calls the parent constructor first (if any), stores primary
+  fields from parameters, then runs body-field initializers. Instantiation emits
+  `NewObject` (allocate), `Dup`, argument evaluation, a direct constructor `Call`,
+  and `Pop`. All source-level method calls compile to `CallVirtual`; the VM looks
+  up the selector in the instance's class method table and walks `parent_index`
+  until it finds an implementation. Interface and class method names are interned
+  into `BytecodeProgram::selectors` before body compilation. List iteration and
+  ranges are lowered to jumps plus hidden frame slots in sema/HIR, so the VM has
+  no special loop opcodes. M5/M6 may tune the GC (generational/compaction) if
+  benchmarks justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.
@@ -217,13 +225,13 @@ vertical slice small and correct, and defers these without changing the pipeline
 
 Class types are nominal by name (unique top-level names until modules arrive).
 Methods are ordinary functions with the receiver as a hidden slot-0 parameter.
-Calls through a class-typed receiver are statically resolved and direct; calls
-through an interface-typed receiver use `CallVirtual` with a selector id looked up
-in a per-class `method_table`. The bytecode compiler interns interface and class
-method names into `BytecodeProgram::selectors` before compiling function bodies.
-Class inheritance will replace direct class calls with virtual dispatch as well;
-interfaces/inheritance will eventually add default methods and interface
-extension. Field slots are indices in the instance's `fields` vector.
+All method calls use `CallVirtual` with a selector id looked up in a per-class
+`method_table`, walking parent classes for inherited implementations. The bytecode
+compiler interns interface and class method names into `BytecodeProgram::selectors`
+before compiling function bodies. Field offsets are assigned ancestors-first;
+field hiding gives the subclass field a new slot while parent methods keep using
+the parent slot. Interface default methods and interface extension are future
+work. Field slots are indices in the instance's `fields` vector.
 
 ## Roadmap hooks
 

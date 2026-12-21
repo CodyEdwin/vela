@@ -1,4 +1,4 @@
 // The classic first program.
-fun main() {
-    println("Hello, Vela!")
+Void main() {
+    println("Hello, Vela!");
 }

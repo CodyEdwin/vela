@@ -167,14 +167,14 @@ struct BlockStmt final : Stmt {
 };
 
 struct VarDeclStmt final : Stmt {
-    bool is_var = false; // false = val (immutable), true = var (mutable)
+    bool is_final = false; // true = final (immutable), false = mutable
     std::string name;
     Span name_span;
-    std::optional<TypeRef> type;
+    std::optional<TypeRef> type; // always present under the type-first syntax
     ExprPtr init;
 
-    VarDeclStmt(Span span, bool is_var, std::string name, Span name_span)
-        : Stmt(StmtKind::VarDecl, span), is_var(is_var), name(std::move(name)), name_span(name_span) {}
+    VarDeclStmt(Span span, bool is_final, std::string name, Span name_span)
+        : Stmt(StmtKind::VarDecl, span), is_final(is_final), name(std::move(name)), name_span(name_span) {}
 };
 
 struct AssignStmt final : Stmt {
@@ -213,6 +213,7 @@ struct MemberAssignStmt final : Stmt {
 };
 
 struct ForStmt final : Stmt {
+    TypeRef var_type;
     std::string name;
     Span name_span;
     bool is_range = false;
@@ -281,8 +282,7 @@ struct FunctionDecl {
 };
 
 struct ClassCtorParam {
-    bool is_var = false;   // var vs val when is_field is true
-    bool is_field = true;  // false = constructor-only parameter (not stored as a field)
+    bool is_final = false; // final = immutable field, otherwise mutable field
     std::string name;
     Span name_span;
     TypeRef type;
@@ -291,7 +291,7 @@ struct ClassCtorParam {
 
 struct ClassFieldDecl {
     Span span;
-    bool is_var = false;
+    bool is_final = false;
     std::string name;
     Span name_span;
     TypeRef type;

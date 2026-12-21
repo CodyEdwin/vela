@@ -2,22 +2,23 @@
 
 #include "front/lexer.hpp"
 
+#include <limits>
 #include <utility>
 
 namespace vela {
 
 namespace {
 
+constexpr std::size_t kNoPosition = std::numeric_limits<std::size_t>::max();
+
 bool is_future_reserved(TokenKind kind) {
     switch (kind) {
         case TokenKind::KwIn:
-        case TokenKind::KwClass:
         case TokenKind::KwExtends:
-        case TokenKind::KwInterface:
+        case TokenKind::KwImplements:
         case TokenKind::KwRecord:
         case TokenKind::KwEnum:
         case TokenKind::KwSealed:
-        case TokenKind::KwImplements:
         case TokenKind::KwMatch:
         case TokenKind::KwImport:
         case TokenKind::KwModule:
@@ -86,59 +87,89 @@ void Parser::error_at(const Token& token, std::string code, std::string message)
     diagnostics_.error(std::move(code), token.span, std::move(message));
 }
 
-void Parser::skip_newlines() {
-    while (at(TokenKind::Newline)) {
-        advance();
-    }
-}
-
-void Parser::expect_statement_end() {
-    if (at(TokenKind::Newline)) {
-        skip_newlines();
+void Parser::expect_semicolon() {
+    if (match(TokenKind::Semicolon)) {
         return;
     }
-    if (at(TokenKind::RBrace) || at(TokenKind::EndOfFile)) {
-        return;
-    }
-    if (at(TokenKind::Semicolon)) {
-        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
-        advance();
-        skip_newlines();
-        return;
-    }
-    error_at(peek(), "P006",
-             "expected a newline after the statement, found " + describe_token(peek()));
+    error_at(peek(), "P006", "expected ';' after statement, found " + describe_token(peek()));
 }
 
 void Parser::synchronize_statement() {
     if (at(TokenKind::RBrace) || at(TokenKind::EndOfFile)) {
         return;
     }
-    const std::size_t start = pos_;
-    while (!at(TokenKind::Newline) && !at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+    while (!at(TokenKind::Semicolon) && !at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
         advance();
     }
-    if (at(TokenKind::Newline)) {
-        skip_newlines();
-    }
-    if (pos_ == start && !at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+    if (at(TokenKind::Semicolon)) {
         advance();
     }
 }
 
+std::size_t Parser::skip_type_speculation(std::size_t position) const {
+    if (position >= tokens_.size() || tokens_[position].kind != TokenKind::Identifier) {
+        return kNoPosition;
+    }
+    std::size_t p = position + 1;
+    if (p < tokens_.size() && tokens_[p].kind == TokenKind::Less) {
+        int depth = 0;
+        bool closed = false;
+        while (p < tokens_.size()) {
+            const TokenKind kind = tokens_[p].kind;
+            if (kind == TokenKind::Less) {
+                ++depth;
+                ++p;
+            } else if (kind == TokenKind::Greater) {
+                --depth;
+                ++p;
+                if (depth == 0) {
+                    closed = true;
+                    break;
+                }
+            } else if (kind == TokenKind::Identifier || kind == TokenKind::Comma) {
+                ++p;
+            } else {
+                return kNoPosition;
+            }
+        }
+        if (!closed) {
+            return kNoPosition;
+        }
+    }
+    return p;
+}
+
+bool Parser::looks_like_var_decl() const {
+    const std::size_t after_type = skip_type_speculation(pos_);
+    if (after_type == kNoPosition || after_type + 1 >= tokens_.size()) {
+        return false;
+    }
+    return tokens_[after_type].kind == TokenKind::Identifier &&
+           tokens_[after_type + 1].kind == TokenKind::Equal;
+}
+
+bool Parser::looks_like_function_start(std::size_t position) const {
+    const std::size_t after_return_type = skip_type_speculation(position);
+    if (after_return_type == kNoPosition || after_return_type + 1 >= tokens_.size()) {
+        return false;
+    }
+    return tokens_[after_return_type].kind == TokenKind::Identifier &&
+           tokens_[after_return_type + 1].kind == TokenKind::LParen;
+}
+
 void Parser::synchronize_top_level() {
+    int brace_depth = 0;
     while (!at(TokenKind::EndOfFile)) {
-        const bool at_line_start =
-            pos_ == 0 || tokens_[pos_ - 1].kind == TokenKind::Newline ||
-            tokens_[pos_ - 1].kind == TokenKind::RBrace;
-        if (at(TokenKind::KwClass) && at_line_start) {
-            return;
+        if (brace_depth == 0) {
+            if (at(TokenKind::KwClass) || at(TokenKind::KwInterface) ||
+                is_future_reserved(peek().kind) || looks_like_function_start(pos_)) {
+                return;
+            }
         }
-        if (at(TokenKind::KwInterface) && at_line_start) {
-            return;
-        }
-        if (at(TokenKind::KwFun) && at_line_start) {
-            return;
+        if (at(TokenKind::LBrace)) {
+            ++brace_depth;
+        } else if (at(TokenKind::RBrace) && brace_depth > 0) {
+            --brace_depth;
         }
         advance();
     }
@@ -146,27 +177,30 @@ void Parser::synchronize_top_level() {
 
 Program Parser::parse_program() {
     Program program;
-    skip_newlines();
     while (!at(TokenKind::EndOfFile)) {
-        if (at(TokenKind::KwFun)) {
-            std::optional<FunctionDecl> function = parse_function();
-            if (function) {
-                program.functions.push_back(std::move(*function));
-            } else {
-                synchronize_top_level();
-            }
-        } else if (at(TokenKind::KwClass)) {
+        if (match(TokenKind::Semicolon)) {
+            continue; // tolerate empty declarations
+        }
+        if (at(TokenKind::KwClass)) {
+            const std::size_t before = pos_;
             std::optional<ClassDecl> klass = parse_class();
             if (klass) {
                 program.classes.push_back(std::move(*klass));
             } else {
+                if (pos_ == before) {
+                    advance();
+                }
                 synchronize_top_level();
             }
         } else if (at(TokenKind::KwInterface)) {
+            const std::size_t before = pos_;
             std::optional<InterfaceDecl> iface = parse_interface();
             if (iface) {
                 program.interfaces.push_back(std::move(*iface));
             } else {
+                if (pos_ == before) {
+                    advance();
+                }
                 synchronize_top_level();
             }
         } else if (is_future_reserved(peek().kind)) {
@@ -175,21 +209,98 @@ Program Parser::parse_program() {
                      "'" + word + "' is reserved for a future version of Vela and is not supported yet");
             advance();
             synchronize_top_level();
+        } else if (at(TokenKind::Identifier)) {
+            const std::size_t before = pos_;
+            std::optional<FunctionDecl> function = parse_function();
+            if (function) {
+                program.functions.push_back(std::move(*function));
+            } else {
+                if (pos_ == before) {
+                    advance();
+                }
+                synchronize_top_level();
+            }
         } else {
             error_at(peek(), "P008",
-                     "expected a function declaration starting with 'fun', found " + describe_token(peek()));
+                     "expected a declaration starting with a return type, 'class', or 'interface', found " +
+                         describe_token(peek()));
             advance();
             synchronize_top_level();
         }
-        skip_newlines();
     }
     return program;
 }
 
-std::optional<FunctionDecl> Parser::parse_function() {
-    const Token& kw = advance(); // 'fun'
+std::optional<TypeRef> Parser::parse_type_ref() {
+    const Token* token = expect_token(TokenKind::Identifier, "P004",
+                                      "expected a type name (Int, Bool, String, Void, List<T>, or a class/interface)");
+    if (token == nullptr) {
+        return std::nullopt;
+    }
+    TypeRef ref;
+    ref.span = token->span;
+    ref.name = token->text;
+    if (match(TokenKind::Less)) {
+        while (true) {
+            std::optional<TypeRef> argument = parse_type_ref();
+            if (!argument) {
+                return std::nullopt;
+            }
+            ref.args.push_back(std::move(*argument));
+            if (match(TokenKind::Comma)) {
+                continue;
+            }
+            break;
+        }
+        const Token* close = expect_token(TokenKind::Greater, "P001", "expected '>' after type arguments");
+        if (close == nullptr) {
+            return std::nullopt;
+        }
+        ref.span = merge_spans(ref.span, close->span);
+    }
+    return ref;
+}
 
-    const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a function name after 'fun'");
+bool Parser::parse_params(std::vector<Param>& out) {
+    // Caller already consumed '('.
+    if (match(TokenKind::RParen)) {
+        return true;
+    }
+    while (true) {
+        const Span start_span = peek().span;
+        std::optional<TypeRef> type = parse_type_ref();
+        if (!type) {
+            return false;
+        }
+        const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a parameter name");
+        if (name == nullptr) {
+            return false;
+        }
+        Param param;
+        param.name = name->text;
+        param.name_span = name->span;
+        param.type = std::move(*type);
+        param.span = merge_spans(start_span, name->span);
+        out.push_back(std::move(param));
+
+        if (match(TokenKind::RParen)) {
+            return true;
+        }
+        if (!match(TokenKind::Comma)) {
+            error_at(peek(), "P001",
+                     "expected ',' or ')' after parameter, found " + describe_token(peek()));
+            return false;
+        }
+    }
+}
+
+std::optional<FunctionDecl> Parser::parse_function() {
+    const Span start_span = peek().span;
+    std::optional<TypeRef> return_type = parse_type_ref();
+    if (!return_type) {
+        return std::nullopt;
+    }
+    const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a function name");
     if (name == nullptr) {
         return std::nullopt;
     }
@@ -200,37 +311,16 @@ std::optional<FunctionDecl> Parser::parse_function() {
     FunctionDecl function;
     function.name = name->text;
     function.name_span = name->span;
-    function.span = kw.span;
+    function.return_type = std::move(*return_type);
 
     if (!parse_params(function.params)) {
         return std::nullopt;
     }
-
-    if (match(TokenKind::Arrow)) {
-        skip_newlines();
-        std::optional<TypeRef> return_type = parse_type_ref();
-        if (!return_type) {
-            return std::nullopt;
-        }
-        function.return_type = std::move(*return_type);
-    }
-
     function.body = parse_block();
     if (!function.body) {
         return std::nullopt;
     }
-    function.span = merge_spans(kw.span, function.body->span);
-
-    if (at(TokenKind::Newline) || at(TokenKind::EndOfFile)) {
-        skip_newlines();
-    } else if (at(TokenKind::Semicolon)) {
-        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
-        advance();
-        skip_newlines();
-    } else {
-        error_at(peek(), "P006",
-                 "expected a newline after the function declaration, found " + describe_token(peek()));
-    }
+    function.span = merge_spans(start_span, function.body->span);
     return function;
 }
 
@@ -246,46 +336,30 @@ std::optional<ClassDecl> Parser::parse_class() {
     klass.span = kw.span;
 
     if (match(TokenKind::LParen)) {
-        skip_newlines();
         if (!at(TokenKind::RParen)) {
             while (true) {
-                bool is_var = false;
-                bool is_field = true;
-                if (at(TokenKind::KwVal)) {
-                    advance();
-                } else if (at(TokenKind::KwVar)) {
-                    is_var = true;
-                    advance();
-                } else if (!at(TokenKind::Identifier)) {
-                    error_at(peek(), "P001",
-                             "expected a constructor parameter name or 'val'/'var', found " +
-                                 describe_token(peek()));
+                const Span param_start = peek().span;
+                bool is_final = false;
+                if (match(TokenKind::KwFinal)) {
+                    is_final = true;
+                }
+                std::optional<TypeRef> type = parse_type_ref();
+                if (!type) {
                     return std::nullopt;
-                } else {
-                    is_field = false; // constructor-only parameter
                 }
                 const Token* pname =
                     expect_token(TokenKind::Identifier, "P001", "expected a constructor parameter name");
                 if (pname == nullptr) {
                     return std::nullopt;
                 }
-                if (!expect_token(TokenKind::Colon, "P001", "expected ':' after constructor parameter name")) {
-                    return std::nullopt;
-                }
-                std::optional<TypeRef> type = parse_type_ref();
-                if (!type) {
-                    return std::nullopt;
-                }
                 ClassCtorParam param;
-                param.is_var = is_var;
-                param.is_field = is_field;
+                param.is_final = is_final;
                 param.name = pname->text;
                 param.name_span = pname->span;
                 param.type = std::move(*type);
-                param.span = merge_spans(pname->span, param.type.span);
+                param.span = merge_spans(param_start, pname->span);
                 klass.ctor_params.push_back(std::move(param));
 
-                skip_newlines();
                 if (match(TokenKind::RParen)) {
                     break;
                 }
@@ -295,7 +369,6 @@ std::optional<ClassDecl> Parser::parse_class() {
                                  describe_token(peek()));
                     return std::nullopt;
                 }
-                skip_newlines();
             }
         } else {
             advance(); // ')'
@@ -330,7 +403,6 @@ std::optional<ClassDecl> Parser::parse_class() {
             if (!match(TokenKind::Comma)) {
                 break;
             }
-            skip_newlines();
         }
     }
 
@@ -338,72 +410,109 @@ std::optional<ClassDecl> Parser::parse_class() {
     if (lbrace == nullptr) {
         return std::nullopt;
     }
-    skip_newlines();
+
     while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
-        if (at(TokenKind::KwVal) || at(TokenKind::KwVar)) {
-            const Token& field_kw = advance();
-            ClassFieldDecl field;
-            field.span = field_kw.span;
-            field.is_var = field_kw.kind == TokenKind::KwVar;
-            const Token* fname = expect_token(TokenKind::Identifier, "P001", "expected a field name");
-            if (fname == nullptr) {
-                synchronize_statement();
-                skip_newlines();
-                continue;
-            }
-            field.name = fname->text;
-            field.name_span = fname->span;
-            if (!expect_token(TokenKind::Colon, "P001", "expected ':' and a type for the field")) {
-                synchronize_statement();
-                skip_newlines();
-                continue;
-            }
+        if (match(TokenKind::Semicolon)) {
+            continue; // empty member
+        }
+        if (at(TokenKind::KwFinal)) {
+            const Span field_start = peek().span;
+            advance(); // 'final'
             std::optional<TypeRef> type = parse_type_ref();
             if (!type) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
             }
-            field.type = std::move(*type);
+            const Token* fname = expect_token(TokenKind::Identifier, "P001", "expected a field name");
+            if (fname == nullptr) {
+                synchronize_statement();
+                continue;
+            }
             if (!expect_token(TokenKind::Equal, "P001",
                               "expected '=' and an initial value for the field")) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
             }
-            skip_newlines();
             ExprPtr init = parse_expression();
             if (!init) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
             }
-            field.span = merge_spans(field_kw.span, init->span);
+            ClassFieldDecl field;
+            field.span = merge_spans(field_start, init->span);
+            field.is_final = true;
+            field.name = fname->text;
+            field.name_span = fname->span;
+            field.type = std::move(*type);
             field.init = std::move(init);
             klass.fields.push_back(std::move(field));
-            expect_statement_end();
-            skip_newlines();
-        } else if (at(TokenKind::KwFun)) {
-            std::optional<FunctionDecl> method = parse_function();
-            if (method) {
-                klass.methods.push_back(std::move(*method));
+            expect_semicolon();
+            continue;
+        }
+        if (at(TokenKind::Identifier)) {
+            const Span member_start = peek().span;
+            std::optional<TypeRef> type = parse_type_ref();
+            if (!type) {
+                synchronize_statement();
+                continue;
+            }
+            const Token* member_name =
+                expect_token(TokenKind::Identifier, "P001", "expected a member name");
+            if (member_name == nullptr) {
+                synchronize_statement();
+                continue;
+            }
+            if (at(TokenKind::LParen)) {
+                advance(); // '('
+                FunctionDecl method;
+                method.name = member_name->text;
+                method.name_span = member_name->span;
+                method.return_type = std::move(*type);
+                if (!parse_params(method.params)) {
+                    synchronize_statement();
+                    continue;
+                }
+                method.body = parse_block();
+                if (!method.body) {
+                    synchronize_statement();
+                    continue;
+                }
+                method.span = merge_spans(member_start, method.body->span);
+                klass.methods.push_back(std::move(method));
+            } else if (match(TokenKind::Equal)) {
+                ExprPtr init = parse_expression();
+                if (!init) {
+                    synchronize_statement();
+                    continue;
+                }
+                ClassFieldDecl field;
+                field.span = merge_spans(member_start, init->span);
+                field.is_final = false;
+                field.name = member_name->text;
+                field.name_span = member_name->span;
+                field.type = std::move(*type);
+                field.init = std::move(init);
+                klass.fields.push_back(std::move(field));
+                expect_semicolon();
             } else {
+                error_at(peek(), "P001",
+                         "expected '(' for a method or '=' for a field after '" + member_name->text +
+                             "', found " + describe_token(peek()));
                 synchronize_statement();
             }
-            skip_newlines();
-        } else if (is_future_reserved(peek().kind)) {
+            continue;
+        }
+        if (is_future_reserved(peek().kind)) {
             const std::string word = reserved_word(peek().kind);
             error_at(peek(), "P007",
                      "'" + word + "' is reserved for a future version of Vela and is not supported yet");
             synchronize_statement();
-            skip_newlines();
-        } else {
-            error_at(peek(), "P001",
-                     "expected a field or method declaration in class '" + klass.name + "', found " +
-                         describe_token(peek()));
-            synchronize_statement();
-            skip_newlines();
+            continue;
         }
+        error_at(peek(), "P001",
+                 "expected a field or method declaration in class '" + klass.name + "', found " +
+                     describe_token(peek()));
+        synchronize_statement();
     }
 
     if (at(TokenKind::RBrace)) {
@@ -413,17 +522,6 @@ std::optional<ClassDecl> Parser::parse_class() {
         error_at(peek(), "P003", "expected '}' to close class '" + klass.name + "'");
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
         klass.span = merge_spans(kw.span, last.span);
-    }
-
-    if (at(TokenKind::Newline) || at(TokenKind::EndOfFile)) {
-        skip_newlines();
-    } else if (at(TokenKind::Semicolon)) {
-        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
-        advance();
-        skip_newlines();
-    } else {
-        error_at(peek(), "P006",
-                 "expected a newline after the class declaration, found " + describe_token(peek()));
     }
     return klass;
 }
@@ -443,64 +541,60 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
     if (!expect_token(TokenKind::LBrace, "P001", "expected '{' to start the interface body")) {
         return std::nullopt;
     }
-    skip_newlines();
     while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
-        if (at(TokenKind::KwFun)) {
-            const Token& fun_kw = advance();
+        if (match(TokenKind::Semicolon)) {
+            continue;
+        }
+        if (at(TokenKind::Identifier)) {
+            const Span method_start = peek().span;
+            std::optional<TypeRef> return_type = parse_type_ref();
+            if (!return_type) {
+                synchronize_statement();
+                continue;
+            }
             const Token* method_name =
                 expect_token(TokenKind::Identifier, "P001", "expected a method name");
             if (method_name == nullptr) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
             }
             if (!expect_token(TokenKind::LParen, "P001", "expected '(' after method name")) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
             }
             InterfaceMethodDecl method;
             method.name = method_name->text;
             method.name_span = method_name->span;
-            method.span = merge_spans(fun_kw.span, method_name->span);
+            method.return_type = std::move(*return_type);
             if (!parse_params(method.params)) {
                 synchronize_statement();
-                skip_newlines();
                 continue;
-            }
-            if (match(TokenKind::Arrow)) {
-                skip_newlines();
-                std::optional<TypeRef> return_type = parse_type_ref();
-                if (!return_type) {
-                    synchronize_statement();
-                    skip_newlines();
-                    continue;
-                }
-                method.span = merge_spans(method.span, return_type->span);
-                method.return_type = std::move(*return_type);
             }
             if (at(TokenKind::LBrace)) {
                 error_at(peek(), "P001",
-                         "interface methods cannot have a body; implement them in a class");
+                         "interface methods cannot have a body; end the signature with ';'");
                 std::unique_ptr<BlockStmt> ignored = parse_block();
                 (void)ignored;
+                match(TokenKind::Semicolon);
+            } else {
+                expect_semicolon();
             }
-            expect_statement_end();
+            const Span end_span = tokens_[pos_ > 0 ? pos_ - 1 : 0].span;
+            method.span = merge_spans(method_start, end_span);
             decl.methods.push_back(std::move(method));
-            skip_newlines();
-        } else if (is_future_reserved(peek().kind)) {
+            continue;
+        }
+        if (is_future_reserved(peek().kind)) {
             const std::string word = reserved_word(peek().kind);
             error_at(peek(), "P007",
                      "'" + word + "' is reserved for a future version of Vela and is not supported yet");
             synchronize_statement();
-            skip_newlines();
-        } else {
-            error_at(peek(), "P001",
-                     "expected a method declaration in interface '" + decl.name + "', found " +
-                         describe_token(peek()));
-            synchronize_statement();
-            skip_newlines();
+            continue;
         }
+        error_at(peek(), "P001",
+                 "expected a method declaration in interface '" + decl.name + "', found " +
+                     describe_token(peek()));
+        synchronize_statement();
     }
 
     if (at(TokenKind::RBrace)) {
@@ -511,89 +605,7 @@ std::optional<InterfaceDecl> Parser::parse_interface() {
         const Token& last = tokens_[pos_ > 0 ? pos_ - 1 : 0];
         decl.span = merge_spans(kw.span, last.span);
     }
-
-    if (at(TokenKind::Newline) || at(TokenKind::EndOfFile)) {
-        skip_newlines();
-    } else if (at(TokenKind::Semicolon)) {
-        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
-        advance();
-        skip_newlines();
-    } else {
-        error_at(peek(), "P006",
-                 "expected a newline after the interface declaration, found " + describe_token(peek()));
-    }
     return decl;
-}
-
-bool Parser::parse_params(std::vector<Param>& out) {
-    // Caller already consumed '('.
-    skip_newlines();
-    if (match(TokenKind::RParen)) {
-        return true;
-    }
-    while (true) {
-        const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a parameter name");
-        if (name == nullptr) {
-            return false;
-        }
-        if (!expect_token(TokenKind::Colon, "P001", "expected ':' after parameter name")) {
-            return false;
-        }
-        std::optional<TypeRef> type = parse_type_ref();
-        if (!type) {
-            return false;
-        }
-        Param param;
-        param.name = name->text;
-        param.name_span = name->span;
-        param.type = std::move(*type);
-        param.span = merge_spans(name->span, param.type.span);
-        out.push_back(std::move(param));
-
-        skip_newlines();
-        if (match(TokenKind::RParen)) {
-            return true;
-        }
-        if (!match(TokenKind::Comma)) {
-            error_at(peek(), "P001",
-                     "expected ',' or ')' after parameter, found " + describe_token(peek()));
-            return false;
-        }
-        skip_newlines();
-    }
-}
-
-std::optional<TypeRef> Parser::parse_type_ref() {
-    const Token* token =
-        expect_token(TokenKind::Identifier, "P004", "expected a type name (Int, Bool, String, Void, or List<T>)");
-    if (token == nullptr) {
-        return std::nullopt;
-    }
-    TypeRef ref;
-    ref.span = token->span;
-    ref.name = token->text;
-    if (match(TokenKind::Less)) {
-        skip_newlines();
-        while (true) {
-            std::optional<TypeRef> argument = parse_type_ref();
-            if (!argument) {
-                return std::nullopt;
-            }
-            ref.args.push_back(std::move(*argument));
-            skip_newlines();
-            if (match(TokenKind::Comma)) {
-                skip_newlines();
-                continue;
-            }
-            break;
-        }
-        const Token* close = expect_token(TokenKind::Greater, "P001", "expected '>' after type arguments");
-        if (close == nullptr) {
-            return std::nullopt;
-        }
-        ref.span = merge_spans(ref.span, close->span);
-    }
-    return ref;
 }
 
 std::unique_ptr<BlockStmt> Parser::parse_block() {
@@ -602,9 +614,11 @@ std::unique_ptr<BlockStmt> Parser::parse_block() {
         return nullptr;
     }
     auto block = std::make_unique<BlockStmt>(lbrace->span);
-    skip_newlines();
 
     while (!at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
+        if (match(TokenKind::Semicolon)) {
+            continue; // empty statement
+        }
         const std::size_t before = pos_;
         StmtPtr statement = parse_statement();
         if (statement) {
@@ -612,10 +626,8 @@ std::unique_ptr<BlockStmt> Parser::parse_block() {
         } else {
             synchronize_statement();
         }
-        skip_newlines();
         if (pos_ == before && !at(TokenKind::RBrace) && !at(TokenKind::EndOfFile)) {
             advance();
-            skip_newlines();
         }
     }
 
@@ -631,11 +643,14 @@ std::unique_ptr<BlockStmt> Parser::parse_block() {
 }
 
 StmtPtr Parser::parse_statement() {
-    if (at(TokenKind::KwVal) || at(TokenKind::KwVar)) {
-        return parse_var_decl();
+    if (at(TokenKind::KwFinal)) {
+        return parse_var_decl(true);
+    }
+    if (at(TokenKind::Identifier) && looks_like_var_decl()) {
+        return parse_var_decl(false);
     }
     if (at(TokenKind::KwIf)) {
-        return parse_if(true);
+        return parse_if();
     }
     if (at(TokenKind::KwWhile)) {
         return parse_while();
@@ -649,22 +664,17 @@ StmtPtr Parser::parse_statement() {
     if (at(TokenKind::KwBreak)) {
         const Token& kw = advance();
         Span span = kw.span;
-        expect_statement_end();
+        expect_semicolon();
         return std::make_unique<BreakStmt>(span);
     }
     if (at(TokenKind::KwContinue)) {
         const Token& kw = advance();
         Span span = kw.span;
-        expect_statement_end();
+        expect_semicolon();
         return std::make_unique<ContinueStmt>(span);
     }
     if (at(TokenKind::LBrace)) {
         return parse_block_statement();
-    }
-    if (at(TokenKind::Semicolon)) {
-        error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
-        synchronize_statement();
-        return nullptr;
     }
     if (is_future_reserved(peek().kind)) {
         const std::string word = reserved_word(peek().kind);
@@ -680,7 +690,6 @@ StmtPtr Parser::parse_statement() {
     }
 
     if (match(TokenKind::Equal)) {
-        skip_newlines();
         ExprPtr value = parse_expression();
         if (!value) {
             return nullptr;
@@ -692,7 +701,7 @@ StmtPtr Parser::parse_statement() {
             Span name_span = name.span;
             auto statement = std::make_unique<AssignStmt>(span, std::move(assigned_name), name_span,
                                                           std::move(value));
-            expect_statement_end();
+            expect_semicolon();
             return statement;
         }
         if (expr->kind == ExprKind::Index) {
@@ -700,7 +709,7 @@ StmtPtr Parser::parse_statement() {
             Span span = merge_spans(index_expr.span, value->span);
             auto statement = std::make_unique<IndexAssignStmt>(
                 span, std::move(index_expr.target), std::move(index_expr.index), std::move(value));
-            expect_statement_end();
+            expect_semicolon();
             return statement;
         }
         if (expr->kind == ExprKind::Member) {
@@ -710,7 +719,7 @@ StmtPtr Parser::parse_statement() {
             Span member_span = member.name_span;
             auto statement = std::make_unique<MemberAssignStmt>(
                 span, std::move(member.receiver), std::move(member_name), member_span, std::move(value));
-            expect_statement_end();
+            expect_semicolon();
             return statement;
         }
         // Invalid target: report it, keep parsing the value for diagnostics,
@@ -720,55 +729,114 @@ StmtPtr Parser::parse_statement() {
             "invalid assignment target; only variables, list elements, and fields can be assigned");
         Span span = merge_spans(expr->span, value->span);
         auto statement = std::make_unique<ExprStmt>(span, std::move(value));
-        expect_statement_end();
+        expect_semicolon();
         return statement;
     }
 
     Span span = expr->span;
     auto statement = std::make_unique<ExprStmt>(span, std::move(expr));
-    expect_statement_end();
+    expect_semicolon();
     return statement;
 }
 
-StmtPtr Parser::parse_var_decl() {
-    const Token& keyword = advance(); // 'val' or 'var'
-    const bool is_var = keyword.kind == TokenKind::KwVar;
-
-    const Token* name = expect_token(TokenKind::Identifier, "P001",
-                                     std::string("expected a variable name after '") +
-                                         (is_var ? "var" : "val") + "'");
+StmtPtr Parser::parse_var_decl(bool is_final) {
+    const Span start_span = peek().span;
+    if (is_final) {
+        advance(); // 'final'
+    }
+    std::optional<TypeRef> type = parse_type_ref();
+    if (!type) {
+        return nullptr;
+    }
+    const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a variable name");
     if (name == nullptr) {
         return nullptr;
     }
-
-    auto statement = std::make_unique<VarDeclStmt>(keyword.span, is_var, name->text, name->span);
-
-    if (match(TokenKind::Colon)) {
-        std::optional<TypeRef> type = parse_type_ref();
-        if (!type) {
-            return nullptr;
-        }
-        statement->type = std::move(*type);
-    }
+    auto statement = std::make_unique<VarDeclStmt>(start_span, is_final, name->text, name->span);
+    statement->type = std::move(*type);
 
     if (!expect_token(TokenKind::Equal, "P001",
                       "expected '=' and an initial value for the variable")) {
         return nullptr;
     }
-    skip_newlines();
     ExprPtr init = parse_expression();
     if (!init) {
         return nullptr;
     }
-    statement->span = merge_spans(keyword.span, init->span);
+    statement->span = merge_spans(start_span, init->span);
     statement->init = std::move(init);
-    expect_statement_end();
+    expect_semicolon();
     return statement;
+}
+
+StmtPtr Parser::parse_if() {
+    const Token& kw = advance(); // 'if'
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'if'")) {
+        return nullptr;
+    }
+    ExprPtr cond = parse_expression();
+    if (!cond) {
+        return nullptr;
+    }
+    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the if condition")) {
+        return nullptr;
+    }
+    std::unique_ptr<BlockStmt> then_block = parse_block();
+    if (!then_block) {
+        return nullptr;
+    }
+    Span end_span = then_block->span;
+
+    StmtPtr else_branch;
+    if (match(TokenKind::KwElse)) {
+        if (at(TokenKind::KwIf)) {
+            StmtPtr nested = parse_if();
+            if (!nested) {
+                return nullptr;
+            }
+            end_span = nested->span;
+            else_branch = std::move(nested);
+        } else {
+            std::unique_ptr<BlockStmt> else_block = parse_block();
+            if (!else_block) {
+                return nullptr;
+            }
+            end_span = else_block->span;
+            else_branch = std::move(else_block);
+        }
+    }
+
+    return std::make_unique<IfStmt>(merge_spans(kw.span, end_span), std::move(cond),
+                                    std::move(then_block), std::move(else_branch));
+}
+
+StmtPtr Parser::parse_while() {
+    const Token& kw = advance(); // 'while'
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'while'")) {
+        return nullptr;
+    }
+    ExprPtr cond = parse_expression();
+    if (!cond) {
+        return nullptr;
+    }
+    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the while condition")) {
+        return nullptr;
+    }
+    std::unique_ptr<BlockStmt> body = parse_block();
+    if (!body) {
+        return nullptr;
+    }
+    return std::make_unique<WhileStmt>(merge_spans(kw.span, body->span), std::move(cond),
+                                       std::move(body));
 }
 
 StmtPtr Parser::parse_for() {
     const Token& kw = advance(); // 'for'
     if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'for'")) {
+        return nullptr;
+    }
+    std::optional<TypeRef> var_type = parse_type_ref();
+    if (!var_type) {
         return nullptr;
     }
     const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a loop variable name");
@@ -778,17 +846,16 @@ StmtPtr Parser::parse_for() {
     if (!expect_token(TokenKind::KwIn, "P001", "expected 'in' after the loop variable")) {
         return nullptr;
     }
-    skip_newlines();
     ExprPtr first = parse_expression();
     if (!first) {
         return nullptr;
     }
     auto statement = std::make_unique<ForStmt>(kw.span);
+    statement->var_type = std::move(*var_type);
     statement->name = name->text;
     statement->name_span = name->span;
 
     if (match(TokenKind::DotDot)) {
-        skip_newlines();
         ExprPtr end = parse_expression();
         if (!end) {
             return nullptr;
@@ -809,95 +876,13 @@ StmtPtr Parser::parse_for() {
     }
     statement->body = std::move(body);
     statement->span = merge_spans(kw.span, statement->body->span);
-    expect_statement_end();
-    return statement;
-}
-
-StmtPtr Parser::parse_if(bool require_end) {
-    const Token& kw = advance(); // 'if'
-    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'if'")) {
-        return nullptr;
-    }
-    ExprPtr cond = parse_expression();
-    if (!cond) {
-        return nullptr;
-    }
-    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the if condition")) {
-        return nullptr;
-    }
-    std::unique_ptr<BlockStmt> then_block = parse_block();
-    if (!then_block) {
-        return nullptr;
-    }
-    Span end_span = then_block->span;
-
-    StmtPtr else_branch;
-    bool else_found = at(TokenKind::KwElse);
-    if (!else_found) {
-        std::size_t look = 0;
-        while (peek(look).kind == TokenKind::Newline) {
-            ++look;
-        }
-        if (peek(look).kind == TokenKind::KwElse) {
-            skip_newlines();
-            else_found = true;
-        }
-    }
-    if (else_found) {
-        advance(); // 'else'
-        if (at(TokenKind::KwIf)) {
-            StmtPtr nested = parse_if(false);
-            if (!nested) {
-                return nullptr;
-            }
-            end_span = nested->span;
-            else_branch = std::move(nested);
-        } else {
-            std::unique_ptr<BlockStmt> else_block = parse_block();
-            if (!else_block) {
-                return nullptr;
-            }
-            end_span = else_block->span;
-            else_branch = std::move(else_block);
-        }
-    }
-
-    auto statement = std::make_unique<IfStmt>(merge_spans(kw.span, end_span), std::move(cond),
-                                              std::move(then_block), std::move(else_branch));
-    if (require_end) {
-        expect_statement_end();
-    }
-    return statement;
-}
-
-StmtPtr Parser::parse_while() {
-    const Token& kw = advance(); // 'while'
-    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'while'")) {
-        return nullptr;
-    }
-    ExprPtr cond = parse_expression();
-    if (!cond) {
-        return nullptr;
-    }
-    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the while condition")) {
-        return nullptr;
-    }
-    std::unique_ptr<BlockStmt> body = parse_block();
-    if (!body) {
-        return nullptr;
-    }
-    Span end_span = body->span;
-    auto statement = std::make_unique<WhileStmt>(merge_spans(kw.span, end_span), std::move(cond),
-                                                 std::move(body));
-    expect_statement_end();
     return statement;
 }
 
 StmtPtr Parser::parse_return() {
     const Token& kw = advance(); // 'return'
     ExprPtr value;
-    if (!at(TokenKind::Newline) && !at(TokenKind::RBrace) && !at(TokenKind::EndOfFile) &&
-        !at(TokenKind::Semicolon)) {
+    if (!at(TokenKind::Semicolon)) {
         value = parse_expression();
         if (!value) {
             return nullptr;
@@ -905,17 +890,12 @@ StmtPtr Parser::parse_return() {
     }
     Span end_span = value ? value->span : kw.span;
     auto statement = std::make_unique<ReturnStmt>(merge_spans(kw.span, end_span), std::move(value));
-    expect_statement_end();
+    expect_semicolon();
     return statement;
 }
 
 StmtPtr Parser::parse_block_statement() {
-    std::unique_ptr<BlockStmt> block = parse_block();
-    if (!block) {
-        return nullptr;
-    }
-    expect_statement_end();
-    return block;
+    return parse_block();
 }
 
 ExprPtr Parser::parse_expression() {
@@ -928,7 +908,6 @@ ExprPtr Parser::parse_or() {
         return nullptr;
     }
     while (match(TokenKind::PipePipe)) {
-        skip_newlines();
         ExprPtr rhs = parse_and();
         if (!rhs) {
             return nullptr;
@@ -945,7 +924,6 @@ ExprPtr Parser::parse_and() {
         return nullptr;
     }
     while (match(TokenKind::AmpAmp)) {
-        skip_newlines();
         ExprPtr rhs = parse_equality();
         if (!rhs) {
             return nullptr;
@@ -963,7 +941,6 @@ ExprPtr Parser::parse_equality() {
     }
     while (at(TokenKind::EqualEqual) || at(TokenKind::BangEqual)) {
         const TokenKind op_kind = advance().kind;
-        skip_newlines();
         ExprPtr rhs = parse_comparison();
         if (!rhs) {
             return nullptr;
@@ -983,7 +960,6 @@ ExprPtr Parser::parse_comparison() {
     while (at(TokenKind::Less) || at(TokenKind::LessEqual) || at(TokenKind::Greater) ||
            at(TokenKind::GreaterEqual)) {
         const TokenKind op_kind = advance().kind;
-        skip_newlines();
         ExprPtr rhs = parse_term();
         if (!rhs) {
             return nullptr;
@@ -1016,7 +992,6 @@ ExprPtr Parser::parse_term() {
     }
     while (at(TokenKind::Plus) || at(TokenKind::Minus)) {
         const TokenKind op_kind = advance().kind;
-        skip_newlines();
         ExprPtr rhs = parse_factor();
         if (!rhs) {
             return nullptr;
@@ -1035,7 +1010,6 @@ ExprPtr Parser::parse_factor() {
     }
     while (at(TokenKind::Star) || at(TokenKind::Slash) || at(TokenKind::Percent)) {
         const TokenKind op_kind = advance().kind;
-        skip_newlines();
         ExprPtr rhs = parse_unary();
         if (!rhs) {
             return nullptr;
@@ -1055,7 +1029,6 @@ ExprPtr Parser::parse_factor() {
 ExprPtr Parser::parse_unary() {
     if (at(TokenKind::Minus) || at(TokenKind::Bang)) {
         const Token& op_token = advance();
-        skip_newlines();
         ExprPtr operand = parse_unary();
         if (!operand) {
             return nullptr;
@@ -1074,12 +1047,10 @@ ExprPtr Parser::parse_postfix() {
     }
     while (true) {
         if (match(TokenKind::LBracket)) {
-            skip_newlines();
             ExprPtr index = parse_expression();
             if (!index) {
                 return nullptr;
             }
-            skip_newlines();
             const Token* close =
                 expect_token(TokenKind::RBracket, "P001", "expected ']' after the index expression");
             if (close == nullptr) {
@@ -1117,13 +1088,11 @@ ExprPtr Parser::parse_postfix() {
 }
 
 bool Parser::parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span) {
-    const Token* open =
-        expect_token(TokenKind::LParen, "P001", "expected '(' before the argument list");
+    const Token* open = expect_token(TokenKind::LParen, "P001", "expected '(' before the argument list");
     if (open == nullptr) {
         return false;
     }
     (void)open;
-    skip_newlines();
     if (!at(TokenKind::RParen)) {
         while (true) {
             ExprPtr arg = parse_expression();
@@ -1131,9 +1100,7 @@ bool Parser::parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span) 
                 return false;
             }
             args.push_back(std::move(arg));
-            skip_newlines();
             if (match(TokenKind::Comma)) {
-                skip_newlines();
                 if (at(TokenKind::RParen)) {
                     break; // trailing comma
                 }
@@ -1180,12 +1147,10 @@ ExprPtr Parser::parse_primary() {
             return std::make_unique<NameExpr>(token.span, token.text);
         case TokenKind::LParen: {
             advance();
-            skip_newlines();
             ExprPtr expr = parse_expression();
             if (!expr) {
                 return nullptr;
             }
-            skip_newlines();
             const Token* rparen =
                 expect_token(TokenKind::RParen, "P001", "expected ')' after the expression");
             if (rparen == nullptr) {
@@ -1205,7 +1170,6 @@ ExprPtr Parser::parse_primary() {
 ExprPtr Parser::parse_list_literal() {
     const Token& open = advance(); // '['
     auto list = std::make_unique<ListLitExpr>(open.span);
-    skip_newlines();
     if (!at(TokenKind::RBracket)) {
         while (true) {
             ExprPtr element = parse_expression();
@@ -1213,11 +1177,9 @@ ExprPtr Parser::parse_list_literal() {
                 return nullptr;
             }
             list->elements.push_back(std::move(element));
-            skip_newlines();
             if (match(TokenKind::Comma)) {
-                skip_newlines();
                 if (at(TokenKind::RBracket)) {
-                    break; // trailing comma is allowed
+                    break; // trailing comma
                 }
                 continue;
             }
@@ -1234,12 +1196,10 @@ ExprPtr Parser::parse_list_literal() {
 }
 
 ExprPtr Parser::parse_embedded_expression() {
-    skip_newlines();
     ExprPtr expression = parse_expression();
     if (!expression) {
         return nullptr;
     }
-    skip_newlines();
     if (!at(TokenKind::EndOfFile)) {
         error_at(peek(), "P002",
                  "unexpected " + describe_token(peek()) + " in string interpolation");

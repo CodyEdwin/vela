@@ -3,7 +3,12 @@
 CXX ?= g++
 CXXSTD := -std=c++23
 CXXFLAGS ?= -O2 -g
-WARNINGS := -Wall -Wextra -Wpedantic -Wconversion -Wshadow=local -Werror -fno-rtti
+ifeq ($(findstring clang,$(CXX)),)
+SHADOW_FLAG := -Wshadow=local
+else
+SHADOW_FLAG := -Wshadow -Wno-shadow-field-in-constructor
+endif
+WARNINGS := -Wall -Wextra -Wpedantic -Wconversion $(SHADOW_FLAG) -Werror -fno-rtti
 CPPFLAGS += -Isrc -MMD -MP
 LDFLAGS ?=
 

@@ -10,41 +10,39 @@ namespace vela {
 
 enum class TokenKind {
     EndOfFile,
-    Newline,
     Identifier,
     IntLiteral,
     StringLiteral,
 
-    // Implemented keywords
-    KwFun,
-    KwVal,
-    KwVar,
+    // Implemented keywords. This range must stay contiguous; describe_token
+    // renders any keyword in it by lower-casing its kind name.
+    KwFinal,
     KwIf,
     KwElse,
     KwWhile,
+    KwFor,
+    KwIn,
     KwReturn,
+    KwBreak,
+    KwContinue,
     KwTrue,
     KwFalse,
     KwThis,
-
-    // Reserved for future milestones; using them is a syntax error today.
-    KwFor,
-    KwIn,
     KwClass,
     KwExtends,
     KwInterface,
+    KwImplements,
+
+    // Reserved for future milestones; using them is a syntax error today.
     KwRecord,
     KwEnum,
     KwSealed,
-    KwImplements,
     KwMatch,
     KwImport,
     KwModule,
     KwPublic,
     KwPrivate,
     KwNull,
-    KwBreak,
-    KwContinue,
     KwType,
     KwAs,
     KwIs,
@@ -57,8 +55,6 @@ enum class TokenKind {
     LBracket,
     RBracket,
     Comma,
-    Colon,
-    Arrow,
     Dot,
     DotDot,
     Semicolon,

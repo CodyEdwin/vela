@@ -1,15 +1,14 @@
-// M1: functions, recursion, and a while loop.
-fun fib(n: Int) -> Int {
+Int fib(Int n) {
     if (n < 2) {
-        return n
+        return n;
     }
-    return fib(n - 1) + fib(n - 2)
+    return fib(n - 1) + fib(n - 2);
 }
 
-fun main() {
-    var i = 0
+Void main() {
+    Int i = 0;
     while (i < 10) {
-        println(fib(i))
-        i = i + 1
+        println(fib(i));
+        i = i + 1;
     }
 }

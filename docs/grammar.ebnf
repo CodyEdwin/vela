@@ -1,27 +1,32 @@
-(* Vela grammar — Draft 0.2 (M2 in progress)
-   Terminals: IDENT, INT, STRING, NEWLINE, EOF, punctuation/keywords in quotes.
-   Newline handling is pragmatic, not context-free: statement terminators are
-   described in prose below. See docs/spec.md §2. *)
+(* Vela grammar — Draft 0.4 (M3 in progress)
+   Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
+   Newlines are ordinary whitespace; statements end with ';'. *)
 
-program          = { NEWLINE | function_decl | class_decl | interface_decl } EOF ;
+program          = { NEWLINE | ";" | function_decl | class_decl | interface_decl } EOF ;
 
-function_decl    = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] block [ decl_end ] ;
+(* Declarations are type-first: no `fun`, no `->`, no `val`/`var`. *)
+
+function_decl    = type IDENT "(" [ param_list ] ")" block ;
 param_list       = param { "," param } ;
-param            = IDENT ":" type ;
+param            = type IDENT ;
 
-class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ] [ "implements" IDENT { "," IDENT } ] "{" { NEWLINE | class_member } "}" [ decl_end ] ;
+class_decl       = "class" IDENT [ "(" [ ctor_param_list ] ")" ]
+                   [ "extends" IDENT [ "(" [ arg_list ] ")" ] ]
+                   [ "implements" IDENT { "," IDENT } ]
+                   "{" { NEWLINE | ";" | field_decl | method_decl } "}" ;
 ctor_param_list  = ctor_param { "," ctor_param } ;
-ctor_param       = ( "val" | "var" ) IDENT ":" type ;
-class_member     = field_decl | function_decl ;
-field_decl       = ( "val" | "var" ) IDENT ":" type "=" expression stmt_end ;
+ctor_param       = [ "final" ] type IDENT ;
+field_decl       = [ "final" ] type IDENT "=" expression ";" ;
+method_decl      = type IDENT "(" [ param_list ] ")" block ;
 
-interface_decl   = "interface" IDENT "{" { NEWLINE | interface_method } "}" [ decl_end ] ;
-interface_method = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] stmt_end ;
+interface_decl   = "interface" IDENT "{" { NEWLINE | ";" | interface_method } "}" ;
+interface_method = type IDENT "(" [ param_list ] ")" ";" ;
 
-(* Only built-in type names exist in M2; sema validates arity and rejects the rest. *)
+(* Only built-in type names and declared classes/interfaces exist; sema validates
+   arity and rejects unknown names. *)
 type             = IDENT [ "<" type { "," type } ">" ] ;
 
-block            = "{" { NEWLINE | statement } "}" ;
+block            = "{" { NEWLINE | ";" | statement } "}" ;
 
 statement        = var_decl
                  | assignment
@@ -34,53 +39,39 @@ statement        = var_decl
                  | nested_block
                  | expr_stmt ;
 
-var_decl         = ( "val" | "var" ) IDENT [ ":" type ] "=" expression stmt_end ;
+var_decl         = [ "final" ] type IDENT "=" expression ";" ;
 
 (* Assignment targets are variables, indexing chains, or member accesses. The
    parser parses a general expression first and then checks for "="; any other
    target is P009. *)
-assignment       = lvalue "=" expression stmt_end ;
-lvalue           = IDENT { "[" NEWLINE* expression NEWLINE* "]" }
+assignment       = lvalue "=" expression ";" ;
+lvalue           = IDENT { "[" expression "]" }
                  | postfix ;   (* sema restricts this to a field access chain *)
 
-if_stmt          = "if" "(" expression ")" block [ else_part ] stmt_end ;
-else_part        = "else" ( block | if_stmt ) ;
+if_stmt          = "if" "(" expression ")" block [ "else" ( block | if_stmt ) ] ;
+while_stmt       = "while" "(" expression ")" block ;
 
-while_stmt       = "while" "(" expression ")" block stmt_end ;
+(* Typed loop variable. Both forms start with an expression; ".." switches to
+   half-open range mode: for (Int i in start..end) *)
+for_stmt         = "for" "(" type IDENT "in" expression
+                   [ ".." expression ] ")" block ;
 
-(* Both forms start with an expression; ".." after it switches to range mode.
-   List iteration: "for (x in xs)"; half-open range: "for (i in start..end)". *)
-for_stmt         = "for" "(" IDENT "in" NEWLINE* expression
-                   [ ".." NEWLINE* expression ] ")" block stmt_end ;
-
-break_stmt       = "break" stmt_end ;
-continue_stmt    = "continue" stmt_end ;
-
-return_stmt      = "return" [ expression ] stmt_end ;
-
-nested_block     = block stmt_end ;
-
-expr_stmt        = expression stmt_end ;
-
-(* Statement and declaration terminators:
-     stmt_end  = NEWLINE+ | lookahead("}") | lookahead(EOF)
-     decl_end  = NEWLINE+ | lookahead(EOF)
-   A semicolon is rejected with P006 ("semicolons are not used in Vela").
-   `else` may appear after the closing "}" or after one or more NEWLINE tokens.
-   NEWLINE after "=", after a binary or unary operator, after "(", "->", "[", ",",
-   and within index brackets is ignored as continuation; a NEWLINE before a binary
-   operator is not part of the expression. *)
+break_stmt       = "break" ";" ;
+continue_stmt    = "continue" ";" ;
+return_stmt      = "return" [ expression ] ";" ;
+nested_block     = block ;
+expr_stmt        = expression ";" ;
 
 expression       = or_expr ;
-or_expr          = and_expr { "||" NEWLINE* and_expr } ;
-and_expr         = equality_expr { "&&" NEWLINE* equality_expr } ;
-equality_expr    = comparison_expr { ( "==" | "!=" ) NEWLINE* comparison_expr } ;
-comparison_expr  = term { ( "<" | "<=" | ">" | ">=" ) NEWLINE* term } ;
-term             = factor { ( "+" | "-" ) NEWLINE* factor } ;
-factor           = unary { ( "*" | "/" | "%" ) NEWLINE* unary } ;
-unary            = ( "-" | "!" ) NEWLINE* unary | postfix ;
+or_expr          = and_expr { "||" and_expr } ;
+and_expr         = equality_expr { "&&" equality_expr } ;
+equality_expr    = comparison_expr { ( "==" | "!=" ) comparison_expr } ;
+comparison_expr  = term { ( "<" | "<=" | ">" | ">=" ) term } ;
+term             = factor { ( "+" | "-" ) factor } ;
+factor           = unary { ( "*" | "/" | "%" ) unary } ;
+unary            = ( "-" | "!" ) unary | postfix ;
 
-postfix          = primary { "[" NEWLINE* expression NEWLINE* "]"
+postfix          = primary { "[" expression "]"
                            | "." IDENT [ "(" [ arg_list ] ")" ] } ;
 
 primary          = INT
@@ -90,15 +81,11 @@ primary          = INT
                  | "this"
                  | IDENT "(" [ arg_list ] ")"
                  | IDENT
-                 | "(" NEWLINE* expression NEWLINE* ")"
-                 | "[" NEWLINE* [ list_elements ] NEWLINE* "]" ;
+                 | "(" expression ")"
+                 | "[" [ list_elements ] "]" ;
 
-list_elements    = expression { "," NEWLINE* expression } [ "," ] ;
-
-arg_list         = argument { "," NEWLINE* argument } [ "," ] ;
-argument         = NEWLINE* expression NEWLINE* ;
-
-(* Parameter lists additionally ignore NEWLINE around "(" , "," and ")". *)
+list_elements    = expression { "," expression } [ "," ] ;
+arg_list         = expression { "," expression } [ "," ] ;
 
 (* Lexical tokens *)
 
@@ -111,13 +98,11 @@ interpolation    = "{" expression "}" ;
                    (* single line only; the fragment is re-lexed as normal tokens and
                       parsed with the expression rules above. Nested strings and
                       braces are balanced. "{{x}}" and "}}" are literal braces. *)
-NEWLINE          = "\n" ;                          (* CRLF and CR normalised to LF;
-                                                       newline inside a block comment
-                                                       counts as one NEWLINE *)
-EOF              = end of input ;
+NEWLINE          = "\n" ;                          (* whitespace; CRLF/CR normalised to LF *)
 
-(* Keywords: as break class continue else enum false for fun if implements import
-   in interface is match module null private public record return sealed true this
-   type val var while. Implemented: break class continue else false for fun if
-   implements in interface return this true val var while. The remaining keywords
-   report P007 when used in statement/declaration position. *)
+(* Keywords — implemented in this draft:
+     break class continue else extends false final for if implements in interface
+     return this true while
+   Reserved for future milestones (P007 in declaration/statement position):
+     as enum import is match module null private public record sealed type
+   `fun`, `val`, and `var` are ordinary identifiers, not keywords. *)

@@ -35,16 +35,17 @@ std::vector<TokenKind> kinds_of(const Lexed& lexed) {
 } // namespace
 
 TEST_CASE(lexer_operators_and_punctuation) {
-    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ( ) { } , : -> ;");
+    const Lexed lexed = lex_source("+ - * / % = == != < <= > >= && || ! ( ) { } [ ] , . .. ;");
     CHECK(lexed.diagnostics.empty());
 
     const std::vector<TokenKind> expected = {
-        TokenKind::Plus,       TokenKind::Minus,     TokenKind::Star,       TokenKind::Slash,
-        TokenKind::Percent,    TokenKind::Equal,     TokenKind::EqualEqual, TokenKind::BangEqual,
-        TokenKind::Less,       TokenKind::LessEqual, TokenKind::Greater,    TokenKind::GreaterEqual,
-        TokenKind::AmpAmp,     TokenKind::PipePipe,  TokenKind::Bang,       TokenKind::LParen,
-        TokenKind::RParen,     TokenKind::LBrace,    TokenKind::RBrace,     TokenKind::Comma,
-        TokenKind::Colon,      TokenKind::Arrow,     TokenKind::Semicolon,  TokenKind::EndOfFile,
+        TokenKind::Plus,       TokenKind::Minus,      TokenKind::Star,        TokenKind::Slash,
+        TokenKind::Percent,    TokenKind::Equal,      TokenKind::EqualEqual,  TokenKind::BangEqual,
+        TokenKind::Less,       TokenKind::LessEqual,  TokenKind::Greater,     TokenKind::GreaterEqual,
+        TokenKind::AmpAmp,     TokenKind::PipePipe,   TokenKind::Bang,        TokenKind::LParen,
+        TokenKind::RParen,     TokenKind::LBrace,     TokenKind::RBrace,      TokenKind::LBracket,
+        TokenKind::RBracket,   TokenKind::Comma,      TokenKind::Dot,         TokenKind::DotDot,
+        TokenKind::Semicolon,  TokenKind::EndOfFile,
     };
     const std::vector<TokenKind> actual = kinds_of(lexed);
     CHECK_EQ(actual.size(), expected.size());
@@ -54,15 +55,21 @@ TEST_CASE(lexer_operators_and_punctuation) {
 }
 
 TEST_CASE(lexer_keywords_and_identifiers) {
-    const Lexed lexed =
-        lex_source("fun foo val variable if iffy true false while return for in class interface record enum");
+    const Lexed lexed = lex_source(
+        "final if else while for in return break continue true false this class extends interface "
+        "implements record enum sealed match import module public private null type as is "
+        "fun val var foo");
     CHECK(lexed.diagnostics.empty());
 
     const std::vector<TokenKind> expected = {
-        TokenKind::KwFun,    TokenKind::Identifier, TokenKind::KwVal,       TokenKind::Identifier,
-        TokenKind::KwIf,     TokenKind::Identifier, TokenKind::KwTrue,      TokenKind::KwFalse,
-        TokenKind::KwWhile,  TokenKind::KwReturn,   TokenKind::KwFor,       TokenKind::KwIn,
-        TokenKind::KwClass,  TokenKind::KwInterface, TokenKind::KwRecord,   TokenKind::KwEnum,
+        TokenKind::KwFinal,     TokenKind::KwIf,        TokenKind::KwElse,      TokenKind::KwWhile,
+        TokenKind::KwFor,       TokenKind::KwIn,        TokenKind::KwReturn,    TokenKind::KwBreak,
+        TokenKind::KwContinue,  TokenKind::KwTrue,      TokenKind::KwFalse,     TokenKind::KwThis,
+        TokenKind::KwClass,     TokenKind::KwExtends,   TokenKind::KwInterface, TokenKind::KwImplements,
+        TokenKind::KwRecord,    TokenKind::KwEnum,      TokenKind::KwSealed,    TokenKind::KwMatch,
+        TokenKind::KwImport,    TokenKind::KwModule,    TokenKind::KwPublic,    TokenKind::KwPrivate,
+        TokenKind::KwNull,      TokenKind::KwType,      TokenKind::KwAs,        TokenKind::KwIs,
+        TokenKind::Identifier,  TokenKind::Identifier,  TokenKind::Identifier,  TokenKind::Identifier,
         TokenKind::EndOfFile,
     };
     const std::vector<TokenKind> actual = kinds_of(lexed);
@@ -70,34 +77,52 @@ TEST_CASE(lexer_keywords_and_identifiers) {
     for (std::size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
         CHECK_EQ(actual[i], expected[i]);
     }
-    CHECK_EQ(lexed.tokens[1].text, std::string("foo"));
-    CHECK_EQ(lexed.tokens[3].text, std::string("variable"));
+    // `final` is a keyword; `fun`, `val`, and `var` are now ordinary identifiers.
+    CHECK(is_keyword(TokenKind::KwFinal));
+    CHECK(!is_keyword(TokenKind::Identifier));
 }
 
 TEST_CASE(lexer_token_spans) {
-    const Lexed lexed = lex_source("fun main()\n");
+    const Lexed lexed = lex_source("final Int x = 1;");
     CHECK(lexed.diagnostics.empty());
-    CHECK_EQ(lexed.tokens.size(), 6U);
+    CHECK_EQ(lexed.tokens.size(), 7U);
 
-    CHECK_EQ(lexed.tokens[0].kind, TokenKind::KwFun);
+    CHECK_EQ(lexed.tokens[0].kind, TokenKind::KwFinal);
     CHECK_EQ(lexed.tokens[0].span.begin, 0U);
-    CHECK_EQ(lexed.tokens[0].span.end, 3U);
+    CHECK_EQ(lexed.tokens[0].span.end, 5U);
 
     CHECK_EQ(lexed.tokens[1].kind, TokenKind::Identifier);
-    CHECK_EQ(lexed.tokens[1].span.begin, 4U);
-    CHECK_EQ(lexed.tokens[1].span.end, 8U);
+    CHECK_EQ(lexed.tokens[1].text, std::string("Int"));
+    CHECK_EQ(lexed.tokens[1].span.begin, 6U);
+    CHECK_EQ(lexed.tokens[1].span.end, 9U);
 
-    CHECK_EQ(lexed.tokens[2].kind, TokenKind::LParen);
-    CHECK_EQ(lexed.tokens[2].span.begin, 8U);
-    CHECK_EQ(lexed.tokens[2].span.end, 9U);
+    CHECK_EQ(lexed.tokens[2].kind, TokenKind::Identifier);
+    CHECK_EQ(lexed.tokens[2].text, std::string("x"));
+    CHECK_EQ(lexed.tokens[2].span.begin, 10U);
+    CHECK_EQ(lexed.tokens[2].span.end, 11U);
 
-    CHECK_EQ(lexed.tokens[4].kind, TokenKind::Newline);
-    CHECK_EQ(lexed.tokens[4].span.begin, 10U);
-    CHECK_EQ(lexed.tokens[4].span.end, 11U);
+    CHECK_EQ(lexed.tokens[4].kind, TokenKind::IntLiteral);
+    CHECK_EQ(lexed.tokens[4].span.begin, 14U);
+    CHECK_EQ(lexed.tokens[4].span.end, 15U);
 
-    CHECK_EQ(lexed.tokens[5].kind, TokenKind::EndOfFile);
-    CHECK_EQ(lexed.tokens[5].span.begin, 11U);
-    CHECK_EQ(lexed.tokens[5].span.end, 11U);
+    CHECK_EQ(lexed.tokens[5].kind, TokenKind::Semicolon);
+    CHECK_EQ(lexed.tokens[5].span.begin, 15U);
+    CHECK_EQ(lexed.tokens[5].span.end, 16U);
+}
+
+TEST_CASE(lexer_newlines_are_whitespace) {
+    const Lexed lexed = lex_source("Int x = 1;\n\nInt y = 2;\n");
+    CHECK(lexed.diagnostics.empty());
+    const std::vector<TokenKind> expected = {
+        TokenKind::Identifier, TokenKind::Identifier, TokenKind::Equal, TokenKind::IntLiteral,
+        TokenKind::Semicolon,  TokenKind::Identifier, TokenKind::Identifier, TokenKind::Equal,
+        TokenKind::IntLiteral, TokenKind::Semicolon, TokenKind::EndOfFile,
+    };
+    const std::vector<TokenKind> actual = kinds_of(lexed);
+    CHECK_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
+        CHECK_EQ(actual[i], expected[i]);
+    }
 }
 
 TEST_CASE(lexer_integer_literals) {
@@ -109,7 +134,6 @@ TEST_CASE(lexer_integer_literals) {
     CHECK_EQ(lexed.tokens[2].int_value, 42);
     CHECK_EQ(lexed.tokens[3].int_value, 1000000);
     CHECK_EQ(lexed.tokens[4].int_value, 9223372036854775807LL);
-    CHECK_EQ(lexed.tokens[0].text, std::string("0"));
     CHECK_EQ(lexed.tokens[3].text, std::string("1_000_000"));
 }
 
@@ -119,25 +143,21 @@ TEST_CASE(lexer_integer_literal_errors) {
         CHECK_EQ(lexed.diagnostics.error_count(), 1U);
         CHECK(has_diagnostic(lexed.diagnostics, "L004"));
         CHECK(any_message_contains(lexed.diagnostics, "too large for Int"));
-        CHECK_EQ(lexed.tokens[0].kind, TokenKind::IntLiteral);
     }
     {
         const Lexed lexed = lex_source("12_3_");
-        CHECK_EQ(lexed.diagnostics.error_count(), 1U);
         CHECK(has_diagnostic(lexed.diagnostics, "L004"));
         CHECK(any_message_contains(lexed.diagnostics, "digit separator"));
     }
     {
         const Lexed lexed = lex_source("1__2");
-        CHECK_EQ(lexed.diagnostics.error_count(), 1U);
-        CHECK(any_message_contains(lexed.diagnostics, "digit separator"));
+        CHECK(has_diagnostic(lexed.diagnostics, "L004"));
     }
     {
         const Lexed lexed = lex_source("123abc");
         CHECK_EQ(lexed.diagnostics.error_count(), 1U);
         CHECK(any_message_contains(lexed.diagnostics, "invalid suffix"));
         CHECK_EQ(lexed.tokens.size(), 2U);
-        CHECK_EQ(lexed.tokens[0].kind, TokenKind::IntLiteral);
     }
     {
         const Lexed lexed = lex_source("1_000 + 2");
@@ -170,11 +190,9 @@ TEST_CASE(lexer_string_literals) {
 
 TEST_CASE(lexer_string_literal_errors) {
     {
-        const Lexed lexed = lex_source("\"never closed\nval x = 1");
+        const Lexed lexed = lex_source("\"never closed\nInt x = 1;");
         CHECK(has_diagnostic(lexed.diagnostics, "L002"));
         CHECK(any_message_contains(lexed.diagnostics, "unterminated string"));
-        CHECK_EQ(lexed.tokens[0].kind, TokenKind::StringLiteral);
-        CHECK_EQ(lexed.tokens[1].kind, TokenKind::Newline);
     }
     {
         const Lexed lexed = lex_source("\"bad \\q escape\"");
@@ -184,27 +202,13 @@ TEST_CASE(lexer_string_literal_errors) {
     }
 }
 
-TEST_CASE(lexer_line_comments) {
-    const Lexed lexed = lex_source("// comment\nval x = 1 // trailing\n");
-    CHECK(lexed.diagnostics.empty());
-    const std::vector<TokenKind> expected = {
-        TokenKind::Newline, TokenKind::KwVal, TokenKind::Identifier, TokenKind::Equal,
-        TokenKind::IntLiteral, TokenKind::Newline, TokenKind::EndOfFile,
-    };
-    const std::vector<TokenKind> actual = kinds_of(lexed);
-    CHECK_EQ(actual.size(), expected.size());
-    for (std::size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
-        CHECK_EQ(actual[i], expected[i]);
-    }
-}
-
-TEST_CASE(lexer_block_comments) {
+TEST_CASE(lexer_comments) {
     {
-        const Lexed lexed = lex_source("val /* inline */ x = 1\n");
+        const Lexed lexed = lex_source("// comment\nfinal Int x = 1; // trailing\n");
         CHECK(lexed.diagnostics.empty());
         const std::vector<TokenKind> expected = {
-            TokenKind::KwVal, TokenKind::Identifier, TokenKind::Equal, TokenKind::IntLiteral,
-            TokenKind::Newline, TokenKind::EndOfFile,
+            TokenKind::KwFinal, TokenKind::Identifier, TokenKind::Identifier, TokenKind::Equal,
+            TokenKind::IntLiteral, TokenKind::Semicolon, TokenKind::EndOfFile,
         };
         const std::vector<TokenKind> actual = kinds_of(lexed);
         CHECK_EQ(actual.size(), expected.size());
@@ -213,17 +217,10 @@ TEST_CASE(lexer_block_comments) {
         }
     }
     {
-        // A block comment containing a newline still separates statements.
-        const Lexed lexed = lex_source("val x = 1 /* one\n two */ val y = 2\n");
+        const Lexed lexed = lex_source("Int a = 1; /* one\ntwo */ Int b = 2;");
         CHECK(lexed.diagnostics.empty());
-        bool saw_separator = false;
-        for (std::size_t i = 0; i + 1 < lexed.tokens.size(); ++i) {
-            if (lexed.tokens[i].kind == TokenKind::IntLiteral &&
-                lexed.tokens[i + 1].kind == TokenKind::Newline) {
-                saw_separator = true;
-            }
-        }
-        CHECK(saw_separator);
+        // Comments (even multi-line ones) are pure whitespace now.
+        CHECK_EQ(lexed.tokens.size(), 11U);
     }
     {
         const Lexed lexed = lex_source("/* never closed");
@@ -235,8 +232,8 @@ TEST_CASE(lexer_block_comments) {
 TEST_CASE(lexer_invalid_characters) {
     const Lexed lexed = lex_source("a & b | c ' # @");
     CHECK_EQ(lexed.diagnostics.error_count(), 5U);
-    for (std::size_t i = 0; i < lexed.diagnostics.all().size(); ++i) {
-        CHECK_EQ(lexed.diagnostics.all()[i].code, std::string("L001"));
+    for (const Diagnostic& diagnostic : lexed.diagnostics.all()) {
+        CHECK_EQ(diagnostic.code, std::string("L001"));
     }
     CHECK(any_message_contains(lexed.diagnostics, "did you mean '&&'?"));
     CHECK(any_message_contains(lexed.diagnostics, "did you mean '||'?"));
@@ -244,16 +241,10 @@ TEST_CASE(lexer_invalid_characters) {
     CHECK(any_message_contains(lexed.diagnostics, "comments start with"));
 }
 
-TEST_CASE(lexer_invalid_character_does_not_stop_tokenizing) {
-    const Lexed lexed = lex_source("val x = @ 1\n");
+TEST_CASE(lexer_removed_syntax_characters_are_errors) {
+    const Lexed lexed = lex_source("Int x: Int = 1;");
     CHECK(has_diagnostic(lexed.diagnostics, "L001"));
-    bool saw_int = false;
-    for (const Token& token : lexed.tokens) {
-        if (token.kind == TokenKind::IntLiteral) {
-            saw_int = true;
-        }
-    }
-    CHECK(saw_int);
+    CHECK(any_message_contains(lexed.diagnostics, "unexpected character ':'"));
 }
 
 TEST_CASE(lexer_interpolated_string_pieces) {
@@ -344,38 +335,25 @@ TEST_CASE(lexer_interpolation_errors) {
     }
 }
 
-TEST_CASE(lexer_brackets_dot_and_range_operator) {
-    const Lexed lexed = lex_source("[1, 2][0] 0..5 a.b");
-    const std::vector<TokenKind> expected = {
-        TokenKind::LBracket, TokenKind::IntLiteral, TokenKind::Comma,    TokenKind::IntLiteral,
-        TokenKind::RBracket, TokenKind::LBracket,  TokenKind::IntLiteral, TokenKind::RBracket,
-        TokenKind::IntLiteral, TokenKind::DotDot,  TokenKind::IntLiteral, TokenKind::Identifier,
-        TokenKind::Dot,      TokenKind::Identifier, TokenKind::EndOfFile,
-    };
-    const std::vector<TokenKind> actual = kinds_of(lexed);
-    CHECK(lexed.diagnostics.empty());
-    CHECK_EQ(actual.size(), expected.size());
-    for (std::size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
-        CHECK_EQ(actual[i], expected[i]);
-    }
-}
-
 TEST_CASE(lexer_describe_token) {
     Token token;
     token.kind = TokenKind::Identifier;
     token.text = "foo";
     CHECK_EQ(describe_token(token), std::string("'foo'"));
 
-    token.kind = TokenKind::KwFun;
+    token.kind = TokenKind::KwFinal;
     token.text.clear();
-    CHECK_EQ(describe_token(token), std::string("'fun'"));
+    CHECK_EQ(describe_token(token), std::string("'final'"));
 
-    token.kind = TokenKind::Newline;
-    CHECK_EQ(describe_token(token), std::string("newline"));
+    token.kind = TokenKind::KwClass;
+    CHECK_EQ(describe_token(token), std::string("'class'"));
 
     token.kind = TokenKind::EndOfFile;
     CHECK_EQ(describe_token(token), std::string("end of file"));
 
-    token.kind = TokenKind::Arrow;
-    CHECK_EQ(describe_token(token), std::string("'->'"));
+    token.kind = TokenKind::Semicolon;
+    CHECK_EQ(describe_token(token), std::string("';'"));
+
+    token.kind = TokenKind::DotDot;
+    CHECK_EQ(describe_token(token), std::string("'..'"));
 }

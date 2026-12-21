@@ -24,7 +24,7 @@ TEST_CASE(heap_collects_unreachable_strings) {
 
     CHECK_EQ(heap.object_count(), 1U);
     CHECK_EQ(heap.collections(), 1U);
-    CHECK_EQ(alive->data, std::string("alive")); // survivor did not move
+    CHECK_EQ(alive->data, std::string("alive"));
 }
 
 TEST_CASE(heap_marks_nested_lists) {
@@ -57,16 +57,21 @@ TEST_CASE(heap_reset_clears_everything) {
 TEST_CASE(vm_collects_string_garbage_under_pressure) {
     SourceManager sources;
     const FileId file = sources.add("gc.vela",
-        "fun main() {\n"
-        "    var i = 0\n"
+        "Void main() {\n"
+        "    Int i = 0;\n"
         "    while (i < 500) {\n"
-        "        \"garbage\" + \"string\" + \"more\"\n"
-        "        i = i + 1\n"
+        "        \"garbage\" + \"string\" + \"more\";\n"
+        "        i = i + 1;\n"
         "    }\n"
-        "    println(\"done\")\n"
+        "    println(\"done\");\n"
         "}\n");
     DiagnosticBag bag;
     CompiledProgram compiled = compile_program(sources, file, bag, true);
+    if (!compiled.ok()) {
+        for (const Diagnostic& diagnostic : bag.all()) {
+            std::cerr << "      " << diagnostic.code << ": " << diagnostic.message << "\n";
+        }
+    }
     CHECK(compiled.ok());
     if (!compiled.ok()) {
         return;
@@ -80,27 +85,25 @@ TEST_CASE(vm_collects_string_garbage_under_pressure) {
     CHECK(result.has_value());
     CHECK_EQ(out.str(), std::string("done\n"));
     CHECK(vm.heap().collections() > 5U);
-    // Only a small number of constant strings should remain alive; temporary
-    // concatenation results were collected.
     CHECK(vm.heap().object_count() < 20U);
 }
 
 TEST_CASE(vm_preserves_live_strings_under_gc_pressure) {
     SourceManager sources;
     const FileId file = sources.add("gc_live.vela",
-        "fun repeat(unit: String, count: Int) -> String {\n"
-        "    var result = \"\"\n"
-        "    var i = 0\n"
+        "String repeat(String unit, Int count) {\n"
+        "    String result = \"\";\n"
+        "    Int i = 0;\n"
         "    while (i < count) {\n"
-        "        result = result + unit\n"
-        "        i = i + 1\n"
+        "        result = result + unit;\n"
+        "        i = i + 1;\n"
         "    }\n"
-        "    return result\n"
+        "    return result;\n"
         "}\n"
-        "fun main() {\n"
-        "    val prefix = \"prefix:\"\n"
-        "    val text = repeat(\"ab\", 100)\n"
-        "    println(prefix + text)\n"
+        "Void main() {\n"
+        "    String prefix = \"prefix:\";\n"
+        "    String text = repeat(\"ab\", 100);\n"
+        "    println(prefix + text);\n"
         "}\n");
     DiagnosticBag bag;
     CompiledProgram compiled = compile_program(sources, file, bag, true);
@@ -128,30 +131,30 @@ TEST_CASE(vm_preserves_live_strings_under_gc_pressure) {
 TEST_CASE(vm_gc_keeps_lists_and_nested_items_alive_under_pressure) {
     SourceManager sources;
     const FileId file = sources.add("gc_lists.vela",
-        "fun build(count: Int) -> List<List<Int>> {\n"
-        "    val outer: List<List<Int>> = []\n"
-        "    var i = 0\n"
+        "List<List<Int>> build(Int count) {\n"
+        "    List<List<Int>> outer = [];\n"
+        "    Int i = 0;\n"
         "    while (i < count) {\n"
-        "        val inner: List<Int> = []\n"
-        "        push(inner, i)\n"
-        "        push(inner, i * 2)\n"
-        "        push(outer, inner)\n"
-        "        i = i + 1\n"
+        "        List<Int> inner = [];\n"
+        "        push(inner, i);\n"
+        "        push(inner, i * 2);\n"
+        "        push(outer, inner);\n"
+        "        i = i + 1;\n"
         "    }\n"
-        "    return outer\n"
+        "    return outer;\n"
         "}\n"
-        "fun main() {\n"
-        "    val data = build(100)\n"
-        "    for (row in data) {\n"
+        "Void main() {\n"
+        "    List<List<Int>> data = build(100);\n"
+        "    for (List<Int> row in data) {\n"
         "        if (len(row) != 2) {\n"
-        "            println(\"bad length\")\n"
+        "            println(\"bad length\");\n"
         "        }\n"
         "        if (row[1] != row[0] * 2) {\n"
-        "            println(\"bad value\")\n"
+        "            println(\"bad value\");\n"
         "        }\n"
         "    }\n"
-        "    println(len(data))\n"
-        "    println(data[99])\n"
+        "    println(len(data));\n"
+        "    println(data[99]);\n"
         "}\n");
     DiagnosticBag bag;
     CompiledProgram compiled = compile_program(sources, file, bag, true);
@@ -168,40 +171,40 @@ TEST_CASE(vm_gc_keeps_lists_and_nested_items_alive_under_pressure) {
     CHECK(result.has_value());
     CHECK_EQ(out.str(), std::string("100\n[99, 198]\n"));
     CHECK(vm.heap().collections() > 0U);
-    CHECK(vm.heap().object_count() >= 101U); // outer list + 100 inner lists
+    CHECK(vm.heap().object_count() >= 101U);
 }
 
 TEST_CASE(vm_gc_keeps_instances_and_their_fields_alive) {
     SourceManager sources;
     const FileId file = sources.add("gc_instances.vela",
-        "class Box(val label: String, var count: Int) {\n"
-        "    val tags: List<String> = []\n"
-        "    fun add_tag(tag: String) {\n"
-        "        push(tags, tag)\n"
+        "class Box(final String label, Int count) {\n"
+        "    final List<String> tags = [];\n"
+        "    Void add_tag(String tag) {\n"
+        "        push(tags, tag);\n"
         "    }\n"
-        "    fun describe() -> String {\n"
-        "        return \"{label}:{count}:{tags}\"\n"
+        "    String describe() {\n"
+        "        return \"{label}:{count}:{tags}\";\n"
         "    }\n"
         "}\n"
-        "fun build(count: Int) -> List<Box> {\n"
-        "    val boxes: List<Box> = []\n"
-        "    var i = 0\n"
+        "List<Box> build(Int count) {\n"
+        "    List<Box> boxes = [];\n"
+        "    Int i = 0;\n"
         "    while (i < count) {\n"
-        "        val box = Box(\"box-{i}\", i)\n"
-        "        box.add_tag(\"tag-{i}\")\n"
-        "        push(boxes, box)\n"
-        "        i = i + 1\n"
+        "        Box box = Box(\"box-{i}\", i);\n"
+        "        box.add_tag(\"tag-{i}\");\n"
+        "        push(boxes, box);\n"
+        "        i = i + 1;\n"
         "    }\n"
-        "    return boxes\n"
+        "    return boxes;\n"
         "}\n"
-        "fun main() {\n"
-        "    val boxes = build(100)\n"
-        "    for (box in boxes) {\n"
-        "        box.count = box.count + 1\n"
+        "Void main() {\n"
+        "    List<Box> boxes = build(100);\n"
+        "    for (Box box in boxes) {\n"
+        "        box.count = box.count + 1;\n"
         "    }\n"
-        "    println(len(boxes))\n"
-        "    println(boxes[0].describe())\n"
-        "    println(boxes[99].describe())\n"
+        "    println(len(boxes));\n"
+        "    println(boxes[0].describe());\n"
+        "    println(boxes[99].describe());\n"
         "}\n");
     DiagnosticBag bag;
     CompiledProgram compiled = compile_program(sources, file, bag, true);
@@ -228,11 +231,11 @@ TEST_CASE(vm_gc_keeps_instances_and_their_fields_alive) {
 TEST_CASE(vm_can_run_twice_with_fresh_heap_state) {
     SourceManager sources;
     const FileId file = sources.add("rerun.vela",
-        "fun greet(name: String) -> String {\n"
-        "    return \"hi \" + name\n"
+        "String greet(String name) {\n"
+        "    return \"hi \" + name;\n"
         "}\n"
-        "fun main() {\n"
-        "    println(greet(\"Vela\"))\n"
+        "Void main() {\n"
+        "    println(greet(\"Vela\"));\n"
         "}\n");
     DiagnosticBag bag;
     CompiledProgram compiled = compile_program(sources, file, bag, true);

@@ -54,11 +54,12 @@ errors.
 - **Diagnostics are a feature.** Prefer actionable messages with stable codes,
   precise spans, notes, and deterministic "did you mean" suggestions. Recover where
   practical; stop at phase boundaries rather than emitting cascades.
-- **Language guardrails:** newline-terminated statements (no semicolons), no
-  implicit conversions or truthiness, braces required for control flow, `val`
-  immutable by default, explicit visibility later. Do not add a feature because it
-  is convenient to implement; it must fit the spec and erode neither predictability
-  nor toolability.
+- **Language guardrails:** type-first Java-like declarations (`Int x = 1;`,
+  `final Int limit = 10;`), no `val`/`var`/`fun`/`new`, semicolons required and
+  newlines treated as whitespace, no implicit conversions or truthiness, braces
+  required for control flow, types are case-sensitive and capitalised. Do not add
+  a feature because it is convenient to implement; it must fit the spec and erode
+  neither predictability nor toolability.
 - **Milestones are vertical slices.** Prefer a working end-to-end feature with tests
   over scaffolding for many future features. Do not add JIT/native codegen,
   concurrency, macros, or operator overloading before v2.
@@ -84,31 +85,32 @@ errors.
 ## Quick language reference (M1)
 
 ```
-fun squares(limit: Int) -> List<Int> {
-    val result: List<Int> = []
-    for (i in 1..limit) {
-        push(result, i * i)
+List<Int> squares(Int limit) {
+    List<Int> result = [];
+    for (Int i in 1..limit) {
+        push(result, i * i);
     }
-    return result
+    return result;
 }
 
-fun main() {
-    val values = squares(6)
-    println("squares: {values}")
-    for (value in values) {
-        println(value)
+Void main() {
+    List<Int> values = squares(6);
+    println("squares: {values}");
+    for (Int value in values) {
+        println(value);
     }
 }
 ```
 
 Types: `Int` (wrapping 64-bit), `Bool`, `String`, `List<T>` (mutable, GC-managed),
-class types, interface types, `Void` (return types only). Builtins: `print(x)`,
-`println()`, `println(x)`, `toString(x)`, `len(x)`, `push(list, value)`, `panic(message)`,
-`assert(condition)`. Statements are
-newline-terminated. Classes have primary constructor parameters, body fields
-with initializers, methods, `this`, and member/method access. Interfaces declare
-method signatures and classes implement them with `implements`; interface calls
-dispatch virtually. No class inheritance or interface default methods yet.
+class types, interface types, `Void` (return-only), internal bottom type `Never`.
+Builtins: `print(x)`, `println()`, `println(x)`, `toString(x)`, `len(x)`,
+`push(list, value)`, `panic(message)`, `assert(condition)`. Statements end with
+semicolons. Declarations are type-first: `final Int x = 1;`, `Int add(Int a, Int b)
+{ ... }`, `Void main() { ... }`. Classes have primary constructor fields (`final`
+= immutable, plain = mutable), body fields, methods, `this`, single inheritance
+(`extends Parent(args)`), and interfaces (`implements I`) with virtual dispatch.
+No visibility, interfaces extending interfaces, or default methods yet.
 Diagnostics are documented in `docs/diagnostics.md`.
 
 ## History

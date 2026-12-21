@@ -129,10 +129,10 @@ check_output "$ROOT/examples/inheritance.vela" "$inheritance_expected"
 
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
-fun main() {
-    val x: Int = "three"
-    val length = 1
-    println(lenght)
+Void main() {
+    Int x = "three";
+    Int length = 1;
+    println(lenght);
 }
 EOF
 
@@ -165,31 +165,31 @@ set -e
 grep -q 'error\[T001\]' "$TMP/run.err" || fail "run compile errors should go to stderr"
 echo "ok: run sends compile errors to stderr"
 
-# ------------------------------------------------------- semicolon hint
+# ------------------------------------------------------- missing semicolon
 cat > "$TMP/semi.vela" <<'EOF'
-fun main() {
-    val x = 1;
+Void main() {
+    Int x = 1
 }
 EOF
 set +e
 "$VELA" run "$TMP/semi.vela" > "$TMP/semi.out" 2> "$TMP/semi.err"
 status=$?
 set -e
-[ "$status" -eq 1 ] || fail "semicolon program returned $status (expected 1)"
-grep -q 'P006' "$TMP/semi.err" || fail "semicolon should report P006"
-grep -q 'semicolons are not used in Vela' "$TMP/semi.err" || fail "semicolon hint missing"
-echo "ok: semicolons are rejected with a hint"
+[ "$status" -eq 1 ] || fail "missing-semicolon program returned $status (expected 1)"
+grep -q 'P006' "$TMP/semi.err" || fail "missing semicolon should report P006"
+grep -q "expected ';' after statement" "$TMP/semi.err" || fail "semicolon error message missing"
+echo "ok: missing semicolons are reported with a hint"
 
 # --------------------------------------------------------- runtime errors
 cat > "$TMP/div.vela" <<'EOF'
-fun divide(a: Int, b: Int) -> Int {
-    return a / b
+Int divide(Int a, Int b) {
+    return a / b;
 }
 
-fun main() {
-    println("before")
-    println(divide(10, 0))
-    println("after")
+Void main() {
+    println("before");
+    println(divide(10, 0));
+    println("after");
 }
 EOF
 
@@ -214,7 +214,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.3\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.4\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

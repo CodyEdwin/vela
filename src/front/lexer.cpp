@@ -25,9 +25,7 @@ bool is_digit(char ch) {
 }
 
 TokenKind keyword_kind(std::string_view word) {
-    if (word == "fun") return TokenKind::KwFun;
-    if (word == "val") return TokenKind::KwVal;
-    if (word == "var") return TokenKind::KwVar;
+    if (word == "final") return TokenKind::KwFinal;
     if (word == "if") return TokenKind::KwIf;
     if (word == "else") return TokenKind::KwElse;
     if (word == "while") return TokenKind::KwWhile;
@@ -40,10 +38,10 @@ TokenKind keyword_kind(std::string_view word) {
     if (word == "class") return TokenKind::KwClass;
     if (word == "extends") return TokenKind::KwExtends;
     if (word == "interface") return TokenKind::KwInterface;
+    if (word == "implements") return TokenKind::KwImplements;
     if (word == "record") return TokenKind::KwRecord;
     if (word == "enum") return TokenKind::KwEnum;
     if (word == "sealed") return TokenKind::KwSealed;
-    if (word == "implements") return TokenKind::KwImplements;
     if (word == "match") return TokenKind::KwMatch;
     if (word == "import") return TokenKind::KwImport;
     if (word == "module") return TokenKind::KwModule;
@@ -414,13 +412,9 @@ std::vector<Token> Lexer::tokenize() {
         const char ch = peek();
         const auto start = static_cast<std::uint32_t>(pos_);
 
-        if (ch == ' ' || ch == '\t') {
+        if (ch == ' ' || ch == '\t' || ch == '\n') {
+            // Semicolons terminate statements; newlines are ordinary whitespace.
             advance();
-            continue;
-        }
-        if (ch == '\n') {
-            advance();
-            add_token(TokenKind::Newline, start, static_cast<std::uint32_t>(pos_));
             continue;
         }
         if (ch == '/' && peek(1) == '/') {
@@ -432,13 +426,7 @@ std::vector<Token> Lexer::tokenize() {
         if (ch == '/' && peek(1) == '*') {
             advance();
             advance();
-            bool saw_newline = false;
-            std::uint32_t newline_offset = start;
             while (!at_end() && !(peek() == '*' && peek(1) == '/')) {
-                if (peek() == '\n' && !saw_newline) {
-                    saw_newline = true;
-                    newline_offset = static_cast<std::uint32_t>(pos_);
-                }
                 advance();
             }
             if (at_end()) {
@@ -448,10 +436,6 @@ std::vector<Token> Lexer::tokenize() {
             }
             advance(); // *
             advance(); // /
-            if (saw_newline) {
-                // A comment containing a newline still separates statements.
-                add_token(TokenKind::Newline, newline_offset, newline_offset + 1);
-            }
             continue;
         }
         if (is_ident_start(ch)) {
@@ -497,9 +481,6 @@ std::vector<Token> Lexer::tokenize() {
             case ',':
                 add_token(TokenKind::Comma, start, static_cast<std::uint32_t>(pos_));
                 break;
-            case ':':
-                add_token(TokenKind::Colon, start, static_cast<std::uint32_t>(pos_));
-                break;
             case ';':
                 add_token(TokenKind::Semicolon, start, static_cast<std::uint32_t>(pos_));
                 break;
@@ -507,11 +488,7 @@ std::vector<Token> Lexer::tokenize() {
                 add_token(TokenKind::Plus, start, static_cast<std::uint32_t>(pos_));
                 break;
             case '-':
-                if (match_char('>')) {
-                    add_token(TokenKind::Arrow, start, static_cast<std::uint32_t>(pos_));
-                } else {
-                    add_token(TokenKind::Minus, start, static_cast<std::uint32_t>(pos_));
-                }
+                add_token(TokenKind::Minus, start, static_cast<std::uint32_t>(pos_));
                 break;
             case '*':
                 add_token(TokenKind::Star, start, static_cast<std::uint32_t>(pos_));

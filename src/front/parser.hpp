@@ -9,14 +9,15 @@
 
 namespace vela {
 
-// Recursive-descent parser for Vela. The parser recovers at statement and
+// Recursive-descent parser for Vela. Statements are semicolon-terminated and
+// newlines are ordinary whitespace. The parser recovers at statement and
 // top-level boundaries and reports diagnostics through the bag it is given.
 class Parser {
 public:
     Parser(const std::vector<Token>& tokens, DiagnosticBag& diagnostics);
     Program parse_program();
-    // Parses one complete expression followed by optional newlines and EOF.
-    // Used for string interpolation fragments with a shared DiagnosticBag.
+    // Parses one complete expression followed by EOF. Used for string
+    // interpolation fragments with a shared DiagnosticBag.
     ExprPtr parse_embedded_expression();
 
 private:
@@ -26,22 +27,26 @@ private:
     bool match(TokenKind kind);
     const Token* expect_token(TokenKind kind, std::string code, std::string message);
     void error_at(const Token& token, std::string code, std::string message);
-    void skip_newlines();
-    void expect_statement_end();
+    void expect_semicolon();
     void synchronize_statement();
     void synchronize_top_level();
+
+    // Lookahead helpers used to tell type-first declarations from expressions.
+    std::size_t skip_type_speculation(std::size_t position) const;
+    bool looks_like_var_decl() const;
+    bool looks_like_function_start(std::size_t position) const;
 
     std::optional<FunctionDecl> parse_function();
     std::optional<ClassDecl> parse_class();
     std::optional<InterfaceDecl> parse_interface();
-    bool parse_params(std::vector<Param>& out);
+    bool parse_params(std::vector<Param>& out); // caller consumed '('; consumes ')'
     bool parse_call_arguments(std::vector<ExprPtr>& args, Span& close_span);
     std::optional<TypeRef> parse_type_ref();
     std::unique_ptr<BlockStmt> parse_block();
 
     StmtPtr parse_statement();
-    StmtPtr parse_var_decl();
-    StmtPtr parse_if(bool require_end);
+    StmtPtr parse_var_decl(bool is_final);
+    StmtPtr parse_if();
     StmtPtr parse_while();
     StmtPtr parse_for();
     StmtPtr parse_return();

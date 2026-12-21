@@ -1,21 +1,21 @@
-fun main() {
+Void main() {
     // Half-open ranges: start inclusive, end exclusive.
-    for (i in 0..5) {
-        print("{i} ")
+    for (Int i in 0..5) {
+        print("{i} ");
     }
-    println()
+    println();
 
     // Iterate over a list; the loop variable is an immutable copy.
-    val names = ["Vela", "Java", "C++"]
-    for (name in names) {
-        println("hello, {name}")
+    List<String> names = ["Vela", "Java", "C++"];
+    for (String name in names) {
+        println("hello, {name}");
     }
 
     // Nested loops.
-    for (row in 1..4) {
-        for (column in 1..4) {
-            print("{row * column} ")
+    for (Int row in 1..4) {
+        for (Int column in 1..4) {
+            print("{row * column} ");
         }
-        println()
+        println();
     }
 }

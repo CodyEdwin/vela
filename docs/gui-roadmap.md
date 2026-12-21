@@ -23,19 +23,20 @@ module counter
 import std.ui.{App, Button, Column, Label, Text}
 
 class CounterState {
-    var count: Int = 0
+    Int count = 0;
 }
 
-fun main() {
-    App.run(CounterState(), fun (state, ui) {
+Void main() {
+    // Closure/lambda syntax is illustrative; closures arrive in M4.
+    App.run(CounterState(), (CounterState state, Ui ui) {
         Column(spacing: 8) {
-            Label("Count: {state.count}")
+            Label("Count: {state.count}");
             Button("Increment") {
-                state.count = state.count + 1
-                ui.invalidate()
+                state.count = state.count + 1;
+                ui.invalidate();
             }
         }
-    })
+    });
 }
 ```
 
@@ -68,8 +69,9 @@ collections and typed state containers, but can be introduced incrementally.
 Vela should never call OS GUI APIs directly from the language core. Instead,
 native modules expose a small C ABI:
 
-- A `.vela` module declares native functions/classes (e.g. `native fun
-  create_window(...) -> NativeHandle`).
+- A `.vela` module declares native functions/classes (e.g.
+  `native NativeHandle create_window(Int width, Int height);` — illustrative
+  future syntax).
 - A shared library (`.so`/`.dll`/`.dylib`) implements that ABI and is loaded by
   the VM with an explicit capability (`native.load`, `window`, `gpu`).
 - Values cross the boundary through a restricted marshalling layer: primitives,

@@ -1,49 +1,49 @@
-class Point(val x: Int, val y: Int) {
-    var label: String = "point"
-    val magnitude_squared: Int = x * x + y * y
+class Point(final Int x, Int y) {
+    String label = "point";
+    final Int magnitude_squared = x * x + y * y;
 
-    fun distance_squared(other: Point) -> Int {
-        val dx = x - other.x
-        val dy = y - other.y
-        return dx * dx + dy * dy
+    Int distance_squared(Point other) {
+        Int dx = x - other.x;
+        Int dy = y - other.y;
+        return dx * dx + dy * dy;
     }
 
-    fun describe() -> String {
-        return "{label}({x}, {y})"
+    String describe() {
+        return "{label}({x}, {y})";
     }
 }
 
 class Counter {
-    var value: Int = 0
+    Int value = 0;
 
-    fun increment() {
-        value = value + 1
+    Void increment() {
+        value = value + 1;
     }
 
-    fun add(n: Int) {
-        this.value = this.value + n
+    Void add(Int n) {
+        this.value = this.value + n;
     }
 
-    fun get() -> Int {
-        return value
+    Int get() {
+        return value;
     }
 }
 
-fun main() {
-    val counter = Counter()
-    for (i in 0..5) {
-        counter.increment()
+Void main() {
+    Counter counter = Counter();
+    for (Int i in 0..5) {
+        counter.increment();
     }
-    counter.add(10)
-    println("counter = {counter.get()}")
+    counter.add(10);
+    println("counter = {counter.get()}");
 
-    val origin = Point(0, 0)
-    val points: List<Point> = [Point(1, 0), Point(3, 4), Point(-2, 1)]
-    for (p in points) {
-        println("{p.describe()} distance_squared={p.distance_squared(origin)}")
+    Point origin = Point(0, 0);
+    List<Point> points = [Point(1, 0), Point(3, 4), Point(-2, 1)];
+    for (Point p in points) {
+        println("{p.describe()} distance_squared={p.distance_squared(origin)}");
     }
 
-    val p = Point(3, 4)
-    p.label = "P"
-    println(p.describe())
+    Point p = Point(3, 4);
+    p.label = "P";
+    println(p.describe());
 }

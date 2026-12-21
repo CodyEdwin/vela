@@ -4,7 +4,39 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
-## [Unreleased] — M2 + M3 core (in progress)
+## [Unreleased] — 0.4.0-dev: type-first syntax + inheritance
+
+### Changed (breaking)
+
+- **New Java-like, type-first syntax** (0.4.0):
+  - Declarations are `[final] Type name = expression;`; `val`/`var` and local
+    type inference are removed. Mutable is the default; `final` is immutable.
+  - The `fun` keyword and `->` return arrow are removed: functions and methods are
+    `ReturnType name(params) { ... }`; interface methods are `ReturnType name();`.
+  - Parameters, constructor fields, and loop variables are type-first:
+    `Int add(Int a, Int b)`, `class Point(final Int x, Int y)`,
+    `for (Int i in 0..5)`.
+  - Semicolons are required after statements, fields, and interface signatures;
+    newlines are ordinary whitespace. `P006` now reports a missing semicolon.
+  - `this` and class/interface/`extends`/`implements`/`final` keywords updated;
+    `fun`, `val`, `var` are ordinary identifiers now.
+  - `Void main()` is the required entry point; `T010` messages updated.
+  - `for` loops require an explicit loop-variable type; list loop variables must
+    be able to hold the element type (`T001`), range loop variables must be `Int`
+    (`T018`).
+  - `T006` note now refers to `final` and method locals instead of `val`/`var`.
+- CLI version is now `0.4.0-dev`.
+
+### Added (inheritance)
+
+- **Class inheritance:** `class Child(...) extends Parent(args)`, constructor
+  chaining, inherited fields/methods, field hiding, override signature validation
+  (`T030`), hierarchy validation (`T029`), virtual dispatch through class and
+  interface receivers with parent-chain table lookup, and inherited interface
+  implementations. All constructor parameters are fields (`final` = immutable).
+- New examples/tests: `examples/inheritance.vela`, `tests/inheritance_tests.cpp`.
+
+## [0.3.0-dev] — M2 + M3 core (in progress)
 
 ### Added
 

@@ -98,10 +98,10 @@ Lexing always continues after an error. The token stream always ends with
 | `P002` | Expected an expression |
 | `P003` | Expected `}` to close a block |
 | `P004` | Expected a type name |
-| `P006` | Statement/declaration must end with a newline; semicolons are rejected with a hint |
+| `P006` | Missing semicolon after a statement or signature | `expected ';' after statement, found '}'` |
 | `P007` | A keyword reserved for a future milestone was used where a statement/declaration/expression was expected |
-| `P008` | Expected a top-level function declaration starting with `fun` |
-| `P009` | Invalid assignment target (only variables and list elements are assignable) |
+| `P008` | Expected a top-level declaration starting with a return type, `class`, or `interface` | `expected a declaration starting with a return type, 'class', or 'interface', found '123'` |
+| `P009` | Invalid assignment target (only variables, list elements, and fields are assignable) | `invalid assignment target; only variables, list elements, and fields can be assigned` |
 
 The parser recovers at statement and top-level boundaries so multiple independent
 syntax errors can be reported in one run. Compilation stops after the parsing phase
@@ -126,24 +126,25 @@ if any `P` error occurred.
 | `T004` | Wrong number of arguments | `function 'add' expects 2 arguments, found 1` |
 | `T004` | Wrong constructor/method argument count | `class 'Point' constructor expects 2 arguments, found 3` / `method 'Point.distance' expects 1 argument, found 0` |
 | `T005` | Invalid operand type(s) for an operator | `operator '+' expects two Ints or two Strings, found Int and String` |
-| `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `val` vs `var`) |
+| `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `final` and parameters; loop variables are immutable) |
 | `T007` | Condition is not `Bool` | `condition must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
 | `T009` | Duplicate declaration (class, function, field, method, parameter, local), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `function 'Empty' conflicts with class 'Empty'` |
-| `T010` | Missing or invalid `main` | `program must define 'fun main()'` |
-| `T011` | A `Void` expression used where a value is required (variable, list element, push, return) | `cannot bind a Void value to a variable; 'x' needs a value` |
+| `T010` | Missing or invalid `main` | `program must define 'Void main()'` |
+| `T011` | A `Void` expression used where a value is required (list element, push, index assignment) | `cannot store a Void value in a list` |
 | `T013` | `Void` used as a variable, parameter, or list element type | `type Void is only allowed as a function return type` |
 | `T014` | Empty list literal without a known `List<T>` type | `cannot infer the type of an empty list; add an element or a List<T> annotation` |
 | `T015` | Indexing or index assignment on a non-list value | `cannot index a value of type Int; only List supports indexing` |
 | `T016` | List index is not `Int` | `list index must be Int, found String` |
-| `T018` | `for` range bound is not `Int` | `for range start must be Int, found String` |
+| `T018` | `for` range bound or loop variable is not `Int` | `for range start must be Int, found String` / `for range loop variable must be Int, found String` |
 | `T019` | `for` iterable is not a `List` | `for-in expects a List, found Int` |
+| `T001` | `for-in` loop variable cannot hold the list element type | `for-in loop variable of type Int cannot hold list element type String` |
 | `T020` | `break` or `continue` outside a loop | `'break' can only be used inside a loop` |
-| `T021` | Invalid use of `this` (outside a method, or in a field initializer) | `'this' is only valid inside a class method` |
+| `T021` | Invalid use of `this` (outside a method, in a field initializer, or in a parent constructor call) | `'this' is only valid inside a class method` / `'this' cannot be used in a field initializer` / `'this' cannot be used in a parent constructor call` |
 | `T022` | A field is read in an initializer before it has been initialized | `field 'later' is used before it is initialized` |
 | `T023` | Unknown field or member access on a non-class value | `type 'Point' has no field 'z'` / `cannot access field 'x' on type Int` |
 | `T024` | Unknown method or method call on a non-class value | `type 'Point' has no method 'foo'` / `cannot call method 'foo' on type Int` |
-| `T025` | Assignment to an immutable (`val`) field | `cannot assign to immutable field 'value'` |
+| `T025` | Assignment to an immutable (`final`) field | `cannot assign to immutable field 'value'` |
 | `T027` | `implements` clause names an unknown interface or repeats an interface | `unknown interface 'Nope'` / `class 'A' implements interface 'I' more than once` |
 | `T028` | Class does not implement an interface method with the required signature | `class 'Missing' does not implement method 'name' required by interface 'Shape'` |
 | `T029` | Invalid `extends` clause (unknown parent, interface parent, self-extension, cycle) | `unknown parent class 'Nope'` / `cyclic inheritance involving 'A'` |
@@ -182,5 +183,13 @@ innermost frame supplies the source span and each caller frame becomes a note
 ## Reserved for future milestones
 
 Warnings and additional ranges (`M` for modules, `G` for generics, `C` for
-capabilities) will be documented here when implemented. Version 0.1.0 emitted no
-warnings; the M2 work so far also emits no warnings.
+capabilities) will be documented here when implemented. The current development
+version emits no warnings.
+
+## Syntax history
+
+Version 0.4.0 replaced `val`/`var` with `final` and type-first declarations
+(`Int x = 1;`), removed the `fun` keyword and `->` return arrow
+(`Int add(Int a, Int b) { ... }`), made semicolons required, and made newlines
+ordinary whitespace. `P006` now reports missing semicolons (it previously
+rejected semicolons).

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.3.0 LANGUAGES CXX)
+project(vela VERSION 0.4.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,8 +9,13 @@ option(VELA_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer
 
 if(MSVC)
     set(VELA_WARNINGS /W4 /WX /permissive- /GR-)
-else()
+elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
     set(VELA_WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wshadow=local -Werror -fno-rtti)
+else()
+    # Clang has no -Wshadow=local; keep -Wshadow but allow constructor
+    # parameters to shadow the member they initialise (as GCC's =local does).
+    set(VELA_WARNINGS -Wall -Wextra -Wpedantic -Wconversion -Wshadow
+        -Wno-shadow-field-in-constructor -Werror -fno-rtti)
 endif()
 
 function(vela_configure_target target)

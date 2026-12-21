@@ -1,36 +1,36 @@
-class Animal(val name: String) {
-    fun speak() -> String {
-        return "..."
+class Animal(final String name) {
+    String speak() {
+        return "...";
     }
 
-    fun describe() -> String {
-        return "{name}: {speak()}"
-    }
-}
-
-class Dog(name: String, val breed: String) extends Animal(name) {
-    fun speak() -> String {
-        return "woof"
-    }
-
-    fun info() -> String {
-        return "{describe()} ({breed})"
+    String describe() {
+        return "{name}: {speak()}";
     }
 }
 
-class Puppy(name: String, val age: Int) extends Dog(name, "mixed") {
-    fun speak() -> String {
-        return "yip"
+class Dog(String name, final String breed) extends Animal(name) {
+    String speak() {
+        return "woof";
+    }
+
+    String info() {
+        return "{describe()} ({breed})";
     }
 }
 
-fun main() {
-    val animals: List<Animal> = [Animal("Generic"), Dog("Rex", "lab"), Puppy("Tiny", 1)]
-    for (animal in animals) {
-        println(animal.describe())
+class Puppy(String name, final Int age) extends Dog(name, "mixed") {
+    String speak() {
+        return "yip";
+    }
+}
+
+Void main() {
+    List<Animal> animals = [Animal("Generic"), Dog("Rex", "lab"), Puppy("Tiny", 1)];
+    for (Animal animal in animals) {
+        println(animal.describe());
     }
 
-    val d = Dog("Rex", "lab")
-    println(d.info())
-    println("name={d.name} breed={d.breed}")
+    Dog d = Dog("Rex", "lab");
+    println(d.info());
+    println("name={d.name} breed={d.breed}");
 }

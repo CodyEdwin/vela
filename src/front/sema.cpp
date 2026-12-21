@@ -379,15 +379,11 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         entry.implements.push_back(ref.name);
     }
 
-    // Primary constructor parameters declared with val/var become the first
-    // fields; plain constructor-only parameters are not stored as fields.
+    // Constructor parameters become the first fields (final = immutable).
     for (const ClassCtorParam& param : decl.ctor_params) {
         std::optional<Type> type = resolve_type(param.type, false);
         const Type param_type = type.value_or(Type::error());
         entry.ctor_param_types.push_back(param_type);
-        if (!param.is_field) {
-            continue;
-        }
         const auto existing = entry.field_index.find(param.name);
         if (existing != entry.field_index.end()) {
             Diagnostic& diagnostic = diagnostics_.error(
@@ -399,7 +395,7 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         } else {
             entry.field_index.emplace(param.name, static_cast<int>(entry.fields.size()));
         }
-        entry.fields.push_back(FieldInfo{param.name, param_type, param.is_var, param.name_span,
+        entry.fields.push_back(FieldInfo{param.name, param_type, !param.is_final, param.name_span,
                                          true, nullptr});
     }
     entry.ctor_arity = static_cast<int>(entry.ctor_param_types.size());
@@ -420,7 +416,7 @@ void TypeChecker::register_class_members(const ClassDecl& decl, int class_index)
         } else {
             entry.field_index.emplace(field.name, static_cast<int>(entry.fields.size()));
         }
-        entry.fields.push_back(FieldInfo{field.name, field_type, field.is_var, field.name_span,
+        entry.fields.push_back(FieldInfo{field.name, field_type, !field.is_final, field.name_span,
                                          false, field.init.get()});
     }
 
@@ -729,7 +725,7 @@ void TypeChecker::check_program_main(bool require_main) {
         return;
     }
     if (main_index_ < 0) {
-        diagnostics_.error("T010", Span{}, "program must define 'fun main()'");
+        diagnostics_.error("T010", Span{}, "program must define 'Void main()'");
         return;
     }
     const FunctionInfo& main = functions_[static_cast<std::size_t>(main_index_)];
@@ -737,7 +733,7 @@ void TypeChecker::check_program_main(bool require_main) {
     const bool bad_return = main.return_type.is_valid() && !main.return_type.is_unit();
     if (bad_params || bad_return) {
         diagnostics_.error("T010", main.name_span,
-                           "main must be declared as 'fun main()' with no parameters and no return type");
+                           "main must be declared as 'Void main()' with no parameters and return type Void");
     }
 }
 
@@ -897,20 +893,15 @@ HirFunction TypeChecker::check_constructor_function(const FunctionInfo& info) {
             std::make_unique<HirExprStmt>(parent_span, std::move(parent_call)));
     }
 
-    // 2. Store the primary fields (val/var constructor parameters) from the
-    //    constructor parameter locals. Plain parameters remain locals only.
-    int field_cursor = 0;
+    // 2. Store the primary fields from the constructor parameter locals.
     for (std::size_t i = 0; i < static_cast<std::size_t>(cls.ctor_arity); ++i) {
         const ClassCtorParam& param = decl.ctor_params[i];
-        if (!param.is_field) {
-            continue;
-        }
         const Type type = cls.ctor_param_types[i];
         auto value = std::make_unique<HirLocal>(param.name_span, type, static_cast<int>(i) + 1,
                                                 param.name);
         function.body.push_back(std::make_unique<HirFieldSet>(
-            param.span, make_this(), cls.base_offset + field_cursor, param.name, std::move(value)));
-        ++field_cursor;
+            param.span, make_this(), cls.base_offset + static_cast<int>(i), param.name,
+            std::move(value)));
     }
 
     // 3. Body-field initializers, in declaration order. During field k only
@@ -1155,7 +1146,7 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                 }
             }
 
-            const int slot = declare_local(decl.name, declared, decl.is_var, decl.name_span);
+            const int slot = declare_local(decl.name, declared, !decl.is_final, decl.name_span);
             out.push_back(std::make_unique<HirVarDecl>(decl.span, slot, decl.name, declared,
                                                        std::move(init)));
             return false;
@@ -1170,8 +1161,8 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                         "T006", assign.name_span,
                         "cannot assign to immutable variable '" + assign.name + "'");
                     diagnostic.notes.push_back(
-                        "variables declared with 'val' and function parameters cannot be reassigned; "
-                        "declare it with 'var' instead");
+                        "variables declared with 'final' and function parameters cannot be reassigned; "
+                        "remove 'final' or declare the variable inside the method");
                 }
                 if (value->type.is_valid() && !value->type.is_error() && var->type.is_valid() &&
                     !var->type.is_error() && !is_assignable(value->type, var->type)) {
@@ -1352,6 +1343,9 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
         }
         case StmtKind::For: {
             const auto& loop = static_cast<const ForStmt&>(stmt);
+            const std::optional<Type> resolved_var_type = resolve_type(loop.var_type, false);
+            const Type loop_var_type = resolved_var_type.value_or(Type::error());
+            const bool loop_var_valid = loop_var_type.is_valid() && !loop_var_type.is_error();
             if (loop.is_range) {
                 HirExprPtr start = check_expr(*loop.range_start, Type::int_type());
                 HirExprPtr end = check_expr(*loop.range_end, Type::int_type());
@@ -1365,10 +1359,15 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                     diagnostics_.error("T018", loop.range_end->span,
                                        "for range end must be Int, found " + end->type.name());
                 }
+                if (loop_var_valid && loop_var_type != Type::int_type()) {
+                    diagnostics_.error("T018", loop.var_type.span,
+                                       "for range loop variable must be Int, found " +
+                                           loop_var_type.name());
+                }
 
                 push_scope();
-                const int loop_slot =
-                    declare_local(loop.name, Type::int_type(), false, loop.name_span);
+                const int loop_slot = declare_local(
+                    loop.name, loop_var_valid ? loop_var_type : Type::error(), false, loop.name_span);
                 const int end_slot = allocate_hidden_local(Type::int_type(), loop.span);
                 auto hir_for = std::make_unique<HirFor>(loop.span, HirFor::Mode::Range, loop_slot);
                 hir_for->start = std::move(start);
@@ -1394,9 +1393,17 @@ bool TypeChecker::check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out) {
                     element = iterable_type.element_type();
                 }
             }
+            if (iterable_ok && iterable_type.is_list() && loop_var_valid &&
+                element.is_valid() && !element.is_error() &&
+                !is_assignable(element, loop_var_type)) {
+                diagnostics_.error("T001", loop.var_type.span,
+                                   "for-in loop variable of type " + loop_var_type.name() +
+                                       " cannot hold list element type " + element.name());
+            }
 
             push_scope();
-            const int loop_slot = declare_local(loop.name, element, false, loop.name_span);
+            const int loop_slot = declare_local(
+                loop.name, loop_var_valid ? loop_var_type : Type::error(), false, loop.name_span);
             const int iterable_slot = allocate_hidden_local(iterable_ok ? iterable_type : Type::error(),
                                                             loop.span);
             const int index_slot = allocate_hidden_local(Type::int_type(), loop.span);
