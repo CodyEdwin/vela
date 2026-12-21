@@ -101,6 +101,7 @@ Lexing always continues after an error. The token stream always ends with
 | `P006` | Statement/declaration must end with a newline; semicolons are rejected with a hint |
 | `P007` | A keyword reserved for a future milestone was used where a statement/declaration/expression was expected |
 | `P008` | Expected a top-level function declaration starting with `fun` |
+| `P009` | Invalid assignment target (only variables and list elements are assignable) |
 
 The parser recovers at statement and top-level boundaries so multiple independent
 syntax errors can be reported in one run. Compilation stops after the parsing phase
@@ -113,19 +114,27 @@ if any `P` error occurred.
 | `T001` | Type mismatch | `type mismatch: expected Int, found String` |
 | `T001` | Assignment type mismatch | `type mismatch in assignment: expected Int, found String` |
 | `T001` | Argument type mismatch | `argument 2 to 'add' expects Int, found String` |
-| `T001` | Builtin argument type | `print expects Int, Bool, or String, found Void` |
+| `T001` | Builtin argument type | `print expects Int, Bool, String, or List, found Void` |
+| `T001` | List element mismatch | `list element type mismatch: expected Int, found String` |
+| `T001` | Push type mismatch / non-list first argument | `cannot push String to List<Int>` / `push expects a List as its first argument, found Int` |
+| `T001` | `len` argument type | `len expects a List or String, found Int` |
 | `T002` | Undefined variable or function, with a suggestion when one is close | `undefined variable 'lenght'; did you mean 'length'?` |
 | `T002` | Function used as a value | `undefined variable 'helper'; 'helper' is a function — did you mean 'helper()'?` |
-| `T003` | Unknown type name | `unknown type 'int'; did you mean 'Int'?` |
+| `T003` | Unknown type name, wrong number of type arguments, or type arguments on a non-generic type | `unknown type 'int'; did you mean 'Int'?` / `type 'List' requires exactly one type argument, e.g. List<Int>` |
 | `T004` | Wrong number of arguments | `function 'add' expects 2 arguments, found 1` |
 | `T005` | Invalid operand type(s) for an operator | `operator '+' expects two Ints or two Strings, found Int and String` |
-| `T006` | Assignment to an immutable variable or parameter | `cannot assign to immutable variable 'x'` (note explains `val` vs `var`) |
+| `T006` | Assignment to an immutable variable, parameter, or loop variable | `cannot assign to immutable variable 'x'` (note explains `val` vs `var`) |
 | `T007` | Condition is not `Bool` | `condition must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
-| `T009` | Duplicate declaration (function, parameter, local), or a function name conflicting with a builtin | `duplicate function 'f'` |
+| `T009` | Duplicate declaration (function, parameter, local), or a function name conflicting with a builtin | `duplicate function 'f'` / `function name 'len' is reserved for a builtin` |
 | `T010` | Missing or invalid `main` | `program must define 'fun main()'` |
-| `T011` | A `Void` expression used where a value is required (variable initialization) | `cannot bind a Void value to a variable; 'x' needs a value` |
-| `T013` | `Void` used as a variable or parameter type | `type Void is only allowed as a function return type` |
+| `T011` | A `Void` expression used where a value is required (variable, list element, push, return) | `cannot bind a Void value to a variable; 'x' needs a value` |
+| `T013` | `Void` used as a variable, parameter, or list element type | `type Void is only allowed as a function return type` |
+| `T014` | Empty list literal without a known `List<T>` type | `cannot infer the type of an empty list; add an element or a List<T> annotation` |
+| `T015` | Indexing or index assignment on a non-list value | `cannot index a value of type Int; only List supports indexing` |
+| `T016` | List index is not `Int` | `list index must be Int, found String` |
+| `T018` | `for` range bound is not `Int` | `for range start must be Int, found String` |
+| `T019` | `for` iterable is not a `List` | `for-in expects a List, found Int` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are
@@ -141,6 +150,7 @@ innermost frame supplies the source span and each caller frame becomes a note
 |---|---|---|
 | `R001` | Integer division by zero | `division by zero` |
 | `R002` | Integer remainder by zero | `remainder by zero` |
+| `R003` | List index out of range in `xs[i]` or `xs[i] = v` | `list index 5 out of range (length 3)` |
 | `R090` | The VM detected malformed or internally inconsistent bytecode (defence in depth; compiler output never triggers this) | `invalid bytecode: ...` |
 | `R091` | Entry point metadata is missing or invalid | `program has no valid entry point` |
 
@@ -157,5 +167,5 @@ innermost frame supplies the source span and each caller frame becomes a note
 ## Reserved for future milestones
 
 Warnings and additional ranges (`M` for modules, `G` for generics, `C` for
-capabilities) will be documented here when implemented. Version 0.1.0 emits no
-warnings.
+capabilities) will be documented here when implemented. Version 0.1.0 emitted no
+warnings; the M2 work so far also emits no warnings.

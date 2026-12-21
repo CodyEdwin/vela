@@ -10,7 +10,6 @@ namespace {
 
 bool is_future_reserved(TokenKind kind) {
     switch (kind) {
-        case TokenKind::KwFor:
         case TokenKind::KwIn:
         case TokenKind::KwClass:
         case TokenKind::KwInterface:
@@ -256,11 +255,35 @@ bool Parser::parse_params(std::vector<Param>& out) {
 
 std::optional<TypeRef> Parser::parse_type_ref() {
     const Token* token =
-        expect_token(TokenKind::Identifier, "P004", "expected a type name (Int, Bool, String, or Void)");
+        expect_token(TokenKind::Identifier, "P004", "expected a type name (Int, Bool, String, Void, or List<T>)");
     if (token == nullptr) {
         return std::nullopt;
     }
-    return TypeRef{token->span, token->text};
+    TypeRef ref;
+    ref.span = token->span;
+    ref.name = token->text;
+    if (match(TokenKind::Less)) {
+        skip_newlines();
+        while (true) {
+            std::optional<TypeRef> argument = parse_type_ref();
+            if (!argument) {
+                return std::nullopt;
+            }
+            ref.args.push_back(std::move(*argument));
+            skip_newlines();
+            if (match(TokenKind::Comma)) {
+                skip_newlines();
+                continue;
+            }
+            break;
+        }
+        const Token* close = expect_token(TokenKind::Greater, "P001", "expected '>' after type arguments");
+        if (close == nullptr) {
+            return std::nullopt;
+        }
+        ref.span = merge_spans(ref.span, close->span);
+    }
+    return ref;
 }
 
 std::unique_ptr<BlockStmt> Parser::parse_block() {
@@ -307,6 +330,9 @@ StmtPtr Parser::parse_statement() {
     if (at(TokenKind::KwWhile)) {
         return parse_while();
     }
+    if (at(TokenKind::KwFor)) {
+        return parse_for();
+    }
     if (at(TokenKind::KwReturn)) {
         return parse_return();
     }
@@ -317,9 +343,6 @@ StmtPtr Parser::parse_statement() {
         error_at(peek(), "P006", "semicolons are not used in Vela; end the statement with a newline");
         synchronize_statement();
         return nullptr;
-    }
-    if (at(TokenKind::Identifier) && peek(1).kind == TokenKind::Equal) {
-        return parse_assignment();
     }
     if (is_future_reserved(peek().kind)) {
         const std::string word = reserved_word(peek().kind);
@@ -333,6 +356,41 @@ StmtPtr Parser::parse_statement() {
     if (!expr) {
         return nullptr;
     }
+
+    if (match(TokenKind::Equal)) {
+        skip_newlines();
+        ExprPtr value = parse_expression();
+        if (!value) {
+            return nullptr;
+        }
+        if (expr->kind == ExprKind::Name) {
+            const auto& name = static_cast<const NameExpr&>(*expr);
+            Span span = merge_spans(name.span, value->span);
+            std::string assigned_name = name.name;
+            Span name_span = name.span;
+            auto statement = std::make_unique<AssignStmt>(span, std::move(assigned_name), name_span,
+                                                          std::move(value));
+            expect_statement_end();
+            return statement;
+        }
+        if (expr->kind == ExprKind::Index) {
+            auto& index_expr = static_cast<IndexExpr&>(*expr);
+            Span span = merge_spans(index_expr.span, value->span);
+            auto statement = std::make_unique<IndexAssignStmt>(
+                span, std::move(index_expr.target), std::move(index_expr.index), std::move(value));
+            expect_statement_end();
+            return statement;
+        }
+        // Invalid target: report it, keep parsing the value for diagnostics,
+        // and preserve statement synchronization for recovery.
+        diagnostics_.error("P009", expr->span,
+                           "invalid assignment target; only variables and list elements can be assigned");
+        Span span = merge_spans(expr->span, value->span);
+        auto statement = std::make_unique<ExprStmt>(span, std::move(value));
+        expect_statement_end();
+        return statement;
+    }
+
     Span span = expr->span;
     auto statement = std::make_unique<ExprStmt>(span, std::move(expr));
     expect_statement_end();
@@ -375,16 +433,49 @@ StmtPtr Parser::parse_var_decl() {
     return statement;
 }
 
-StmtPtr Parser::parse_assignment() {
-    const Token& name = advance(); // identifier
-    advance();                     // '='
-    skip_newlines();
-    ExprPtr value = parse_expression();
-    if (!value) {
+StmtPtr Parser::parse_for() {
+    const Token& kw = advance(); // 'for'
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after 'for'")) {
         return nullptr;
     }
-    auto statement = std::make_unique<AssignStmt>(merge_spans(name.span, value->span), name.text,
-                                                  name.span, std::move(value));
+    const Token* name = expect_token(TokenKind::Identifier, "P001", "expected a loop variable name");
+    if (name == nullptr) {
+        return nullptr;
+    }
+    if (!expect_token(TokenKind::KwIn, "P001", "expected 'in' after the loop variable")) {
+        return nullptr;
+    }
+    skip_newlines();
+    ExprPtr first = parse_expression();
+    if (!first) {
+        return nullptr;
+    }
+    auto statement = std::make_unique<ForStmt>(kw.span);
+    statement->name = name->text;
+    statement->name_span = name->span;
+
+    if (match(TokenKind::DotDot)) {
+        skip_newlines();
+        ExprPtr end = parse_expression();
+        if (!end) {
+            return nullptr;
+        }
+        statement->is_range = true;
+        statement->range_start = std::move(first);
+        statement->range_end = std::move(end);
+    } else {
+        statement->iterable = std::move(first);
+    }
+
+    if (!expect_token(TokenKind::RParen, "P001", "expected ')' after the for header")) {
+        return nullptr;
+    }
+    std::unique_ptr<BlockStmt> body = parse_block();
+    if (!body) {
+        return nullptr;
+    }
+    statement->body = std::move(body);
+    statement->span = merge_spans(kw.span, statement->body->span);
     expect_statement_end();
     return statement;
 }
@@ -640,7 +731,30 @@ ExprPtr Parser::parse_unary() {
         Span span = merge_spans(op_token.span, operand->span);
         return std::make_unique<UnaryExpr>(span, op, std::move(operand));
     }
-    return parse_primary();
+    return parse_postfix();
+}
+
+ExprPtr Parser::parse_postfix() {
+    ExprPtr expr = parse_primary();
+    if (!expr) {
+        return nullptr;
+    }
+    while (match(TokenKind::LBracket)) {
+        skip_newlines();
+        ExprPtr index = parse_expression();
+        if (!index) {
+            return nullptr;
+        }
+        skip_newlines();
+        const Token* close =
+            expect_token(TokenKind::RBracket, "P001", "expected ']' after the index expression");
+        if (close == nullptr) {
+            return nullptr;
+        }
+        Span span = merge_spans(expr->span, close->span);
+        expr = std::make_unique<IndexExpr>(span, std::move(expr), std::move(index));
+    }
+    return expr;
 }
 
 ExprPtr Parser::parse_primary() {
@@ -683,10 +797,43 @@ ExprPtr Parser::parse_primary() {
             expr->span = merge_spans(token.span, rparen->span);
             return expr;
         }
+        case TokenKind::LBracket:
+            return parse_list_literal();
         default:
             error_at(token, "P002", "expected an expression, found " + describe_token(token));
             return nullptr;
     }
+}
+
+ExprPtr Parser::parse_list_literal() {
+    const Token& open = advance(); // '['
+    auto list = std::make_unique<ListLitExpr>(open.span);
+    skip_newlines();
+    if (!at(TokenKind::RBracket)) {
+        while (true) {
+            ExprPtr element = parse_expression();
+            if (!element) {
+                return nullptr;
+            }
+            list->elements.push_back(std::move(element));
+            skip_newlines();
+            if (match(TokenKind::Comma)) {
+                skip_newlines();
+                if (at(TokenKind::RBracket)) {
+                    break; // trailing comma is allowed
+                }
+                continue;
+            }
+            break;
+        }
+    }
+    const Token* close =
+        expect_token(TokenKind::RBracket, "P001", "expected ']' to close the list literal");
+    if (close == nullptr) {
+        return nullptr;
+    }
+    list->span = merge_spans(open.span, close->span);
+    return list;
 }
 
 ExprPtr Parser::parse_embedded_expression() {

@@ -1,0 +1,27 @@
+fun sum(values: List<Int>) -> Int {
+    var total = 0
+    for (value in values) {
+        total = total + value
+    }
+    return total
+}
+
+fun main() {
+    val numbers: List<Int> = []
+    for (i in 1..6) {
+        push(numbers, i * i)
+    }
+
+    println("squares: {numbers}")
+    println("count = {len(numbers)}, sum = {sum(numbers)}")
+    println("first = {numbers[0]}, last = {numbers[len(numbers) - 1]}")
+
+    // Lists are mutable even when the binding is a `val`.
+    numbers[0] = 100
+    println("updated: {numbers}")
+
+    val grid: List<List<Int>> = [[1, 2], [3, 4]]
+    push(grid[0], 9)
+    grid[1][1] = 40
+    println("grid: {grid}")
+}

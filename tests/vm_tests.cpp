@@ -346,6 +346,174 @@ TEST_CASE(vm_string_interpolation) {
                          "333\n"));
 }
 
+TEST_CASE(vm_lists_indexing_push_and_len) {
+    const RunResult result = run_ok(
+        "fun main() {\n"
+        "    val xs: List<Int> = []\n"
+        "    push(xs, 10)\n"
+        "    push(xs, 20)\n"
+        "    push(xs, 30)\n"
+        "    println(xs)\n"
+        "    println(len(xs))\n"
+        "    println(xs[0])\n"
+        "    println(xs[2])\n"
+        "    xs[1] = 99\n"
+        "    println(xs)\n"
+        "    println(xs[1] + 1)\n"
+        "    println(len(\"hello\"))\n"
+        "    println(toString(xs))\n"
+        "    println(\"list={xs}\")\n"
+        "}\n");
+    CHECK_EQ(result.output,
+             std::string("[10, 20, 30]\n"
+                         "3\n"
+                         "10\n"
+                         "30\n"
+                         "[10, 99, 30]\n"
+                         "100\n"
+                         "5\n"
+                         "[10, 99, 30]\n"
+                         "list=[10, 99, 30]\n"));
+}
+
+TEST_CASE(vm_nested_lists_and_matrix_assignment) {
+    const RunResult result = run_ok(
+        "fun make_row(count: Int, factor: Int) -> List<Int> {\n"
+        "    val row: List<Int> = []\n"
+        "    for (i in 0..count) {\n"
+        "        push(row, factor * i)\n"
+        "    }\n"
+        "    return row\n"
+        "}\n"
+        "fun main() {\n"
+        "    val matrix: List<List<Int>> = [make_row(3, 2), make_row(3, 5), []]\n"
+        "    push(matrix[2], 7)\n"
+        "    matrix[0][1] = 100\n"
+        "    println(matrix)\n"
+        "    println(matrix[1][2])\n"
+        "    for (row in matrix) {\n"
+        "        println(len(row))\n"
+        "    }\n"
+        "}\n");
+    CHECK_EQ(result.output,
+             std::string("[[0, 100, 4], [0, 5, 10], [7]]\n10\n3\n3\n1\n"));
+}
+
+TEST_CASE(vm_for_range_and_list_loops) {
+    const RunResult result = run_ok(
+        "fun main() {\n"
+        "    var total = 0\n"
+        "    for (i in 1..6) {\n"
+        "        total = total + i\n"
+        "    }\n"
+        "    println(total)\n"
+        "    for (i in 5..5) {\n"
+        "        println(\"never\")\n"
+        "    }\n"
+        "    for (i in 5..1) {\n"
+        "        println(\"never\")\n"
+        "    }\n"
+        "    for (i in -2..2) {\n"
+        "        print(toString(i) + \" \")\n"
+        "    }\n"
+        "    println()\n"
+        "    for (word in [\"a\", \"b\", \"c\"]) {\n"
+        "        print(word)\n"
+        "    }\n"
+        "    println()\n"
+        "    for (i in 0..3) {\n"
+        "        for (j in 0..2) {\n"
+        "            print(toString(i) + toString(j) + \" \")\n"
+        "        }\n"
+        "    }\n"
+        "    println()\n"
+        "}\n");
+    CHECK_EQ(result.output,
+             std::string("15\n-2 -1 0 1 \nabc\n00 01 10 11 20 21 \n"));
+}
+
+TEST_CASE(vm_loop_bounds_and_iterable_evaluated_once) {
+    const RunResult result = run_ok(
+        "fun start() -> Int {\n"
+        "    println(\"start\")\n"
+        "    return 1\n"
+        "}\n"
+        "fun bound() -> Int {\n"
+        "    println(\"bound\")\n"
+        "    return 3\n"
+        "}\n"
+        "fun items() -> List<Int> {\n"
+        "    println(\"items\")\n"
+        "    return [7, 8]\n"
+        "}\n"
+        "fun main() {\n"
+        "    for (i in start()..bound()) {\n"
+        "        println(i)\n"
+        "    }\n"
+        "    for (x in items()) {\n"
+        "        println(x)\n"
+        "    }\n"
+        "}\n");
+    CHECK_EQ(result.output, std::string("start\nbound\n1\n2\nitems\n7\n8\n"));
+}
+
+TEST_CASE(vm_list_iteration_sees_appended_items) {
+    const RunResult result = run_ok(
+        "fun main() {\n"
+        "    val xs = [1, 2]\n"
+        "    for (x in xs) {\n"
+        "        println(x)\n"
+        "        if (x < 3) {\n"
+        "            push(xs, 3)\n"
+        "        }\n"
+        "    }\n"
+        "    println(len(xs))\n"
+        "}\n");
+    CHECK_EQ(result.output, std::string("1\n2\n3\n3\n4\n"));
+}
+
+TEST_CASE(vm_list_index_out_of_range_is_runtime_error) {
+    {
+        const RunResult result = run_source(
+            "fun get(xs: List<Int>, i: Int) -> Int {\n"
+            "    return xs[i]\n"
+            "}\n"
+            "fun main() {\n"
+            "    println(\"before\")\n"
+            "    println(get([1, 2, 3], 5))\n"
+            "}\n");
+        CHECK(result.compiled);
+        CHECK(result.runtime_error);
+        CHECK_EQ(result.error_code, std::string("R003"));
+        CHECK(result.error_message.find("list index 5 out of range (length 3)") != std::string::npos);
+        CHECK_EQ(result.output, std::string("before\n"));
+        const std::vector<std::string> expected_trace = {"get", "main"};
+        CHECK(result.trace_functions == expected_trace);
+    }
+    {
+        const RunResult result = run_source(
+            "fun main() {\n"
+            "    val xs = [1, 2]\n"
+            "    println(xs[-1])\n"
+            "}\n");
+        CHECK(result.compiled);
+        CHECK(result.runtime_error);
+        CHECK_EQ(result.error_code, std::string("R003"));
+        CHECK(result.error_message.find("list index -1 out of range") != std::string::npos);
+    }
+    {
+        const RunResult result = run_source(
+            "fun main() {\n"
+            "    val xs = [1, 2]\n"
+            "    xs[2] = 9\n"
+            "}\n");
+        CHECK(result.compiled);
+        CHECK(result.runtime_error);
+        CHECK_EQ(result.error_code, std::string("R003"));
+        CHECK(result.output.empty());
+    }
+}
+
 TEST_CASE(vm_compile_error_prevents_execution) {
     const RunResult result = run_source("fun main() {\n    println(1 + true)\n}\n");
     CHECK(!result.compiled);

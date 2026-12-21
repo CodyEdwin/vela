@@ -78,12 +78,18 @@ const char* token_kind_name(TokenKind kind) {
             return "LBrace";
         case TokenKind::RBrace:
             return "RBrace";
+        case TokenKind::LBracket:
+            return "LBracket";
+        case TokenKind::RBracket:
+            return "RBracket";
         case TokenKind::Comma:
             return "Comma";
         case TokenKind::Colon:
             return "Colon";
         case TokenKind::Arrow:
             return "Arrow";
+        case TokenKind::DotDot:
+            return "DotDot";
         case TokenKind::Semicolon:
             return "Semicolon";
         case TokenKind::Plus:
@@ -186,9 +192,12 @@ std::string describe_token(const Token& token) {
     if (token.kind == TokenKind::RParen) return "')'";
     if (token.kind == TokenKind::LBrace) return "'{'";
     if (token.kind == TokenKind::RBrace) return "'}'";
+    if (token.kind == TokenKind::LBracket) return "'['";
+    if (token.kind == TokenKind::RBracket) return "']'";
     if (token.kind == TokenKind::Comma) return "','";
     if (token.kind == TokenKind::Colon) return "':'";
     if (token.kind == TokenKind::Arrow) return "'->'";
+    if (token.kind == TokenKind::DotDot) return "'..'";
     if (token.kind == TokenKind::Semicolon) return "';'";
     if (token.kind == TokenKind::Plus) return "'+'";
     if (token.kind == TokenKind::Minus) return "'-'";

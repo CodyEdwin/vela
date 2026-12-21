@@ -28,10 +28,10 @@ Status: **implemented and tested** for the M1 subset. Anything not listed under
   `private`, `public`, `record`, `return`, `sealed`, `true`, `type`, `val`, `var`,
   `while`.
 
-  Keywords other than `else`, `false`, `fun`, `if`, `return`, `true`, `val`, `var`,
-  and `while` are reserved for future milestones. They produce `P007` when used
-  where a statement or top-level declaration is expected; in expression position
-  they produce `P002`.
+  Keywords other than `else`, `false`, `for`, `fun`, `if`, `in` (only valid in a
+  `for` header), `return`, `true`, `val`, `var`, and `while` are reserved for
+  future milestones. They produce `P007` when used where a statement or top-level
+  declaration is expected; in expression position they produce `P002`.
 
 ### 1.1 Integer literals
 
@@ -63,8 +63,8 @@ Brace escaping and interpolation:
   `"a" + toString(x) + "b" + toString(y) + "c"` (left-associative string
   concatenation). A string with no interpolations is an ordinary string literal.
   Empty literal segments are omitted, so `"{x}"` is `toString(x)`.
-- Every interpolated expression must have a printable type (`Int`, `Bool`, or
-  `String`); otherwise the `toString` call reports `T001`.
+- Every interpolated expression must have a printable type (`Int`, `Bool`, `String`,
+  or `List<...>`); otherwise the `toString` call reports `T001`.
 - Inside an interpolation expression, nested string literals are written without
   escaping: `"outer {"inner"}"` prints `outer inner`.
 - The parser may produce `P002` for an empty interpolation or trailing tokens inside
@@ -98,6 +98,7 @@ The complete EBNF is in [`grammar.ebnf`](grammar.ebnf). The rules that matter mo
 | `Int` | Signed 64-bit two's-complement integer. Arithmetic wraps; see §5.2. |
 | `Bool` | `true` or `false`. |
 | `String` | Immutable UTF-8 byte sequence. |
+| `List<T>` | Mutable, growable sequence of `T` values. See §5.5. |
 | `Void` | Result type of expressions with no value. Only allowed as a function return type. |
 
 Rules:
@@ -106,9 +107,14 @@ Rules:
 - There is no truthiness: conditions must have type `Bool`.
 - `Void` is not a first-class value. It may not be the type of a variable or
   parameter (`T013`), and a `Void` expression may not be bound to a variable
-  (`T011`), returned as a value, or used as an operand.
-- Type names are case-sensitive and must be one of the built-in type names (`T003`).
-  `Void` without `->` is the implicit return type of a function.
+  (`T011`), stored in a list (`T011`), returned as a value, or used as an operand.
+- Type names are case-sensitive (`T003`). The built-in type names are `Int`, `Bool`,
+  `String`, `Void`, and `List`. `List` requires exactly one type argument
+  (`List<Int>`); other built-in types take none. An unknown name is `T003`.
+- Printable types are `Int`, `Bool`, `String`, and `List<T>` (lists print their
+  elements recursively). `==` and `!=` are defined for `Int`, `Bool`, and `String`
+  only; lists currently reject equality with `T005`.
+- Type names can be nested, e.g. `List<List<Int>>`.
 
 ## 4. Declarations
 
@@ -126,6 +132,10 @@ val name: Type = expression
 - Without a type annotation, the variable's type is the type of the initializer.
   The initializer's type must not be `Void` (`T011`).
 - With a type annotation, the initializer's type must match exactly (`T001`).
+- If the annotation or another expected-type context (assignment, return, argument
+  of a known parameter type, index assignment) is `List<T>`, an empty list literal
+  `[]` takes that type. An empty list literal with no `List<T>` expected type is
+  `T014`.
 - The initializer is type-checked **before** the variable enters scope, so
   `val x = x + 1` refers to an outer `x` if one exists and is undefined otherwise.
 - Declarations are block-scoped. Declaring a second variable with the same name in
@@ -221,6 +231,57 @@ Integer semantics (64-bit two's complement, wrapping):
   (`T001`).
 - Calls have the form `callee(arg1, arg2, ...)` where `callee` is a name. There are
   no first-class functions, function values, or method calls in M1.
+- Expected parameter types are used to type list literals passed as arguments, so
+  `sum([])` is valid when `sum` takes a `List<Int>`.
+
+### 5.5 Lists
+
+List literal:
+
+```
+[expr1, expr2, ...]
+```
+
+- Elements are evaluated left to right. A trailing comma is allowed; newlines are
+  ignored after `[`, after commas, and before `]`.
+- Without an expected type, the element type is the type of the first element, and
+  every later element must have the same type (`T001` otherwise). An empty list
+  literal needs a `List<T>` expected type (`T014`).
+- With an expected `List<T>` type, every element must have type `T` and the literal
+  has type `List<T>`.
+- A `Void` element is `T011`.
+- There are no list comprehensions or spread syntax.
+
+Indexing and index assignment:
+
+- `xs[i]` requires `xs` to have type `List<T>` (`T015` otherwise) and `i` to have
+  type `Int` (`T016` otherwise). Its type is `T`.
+- `xs[i] = value` requires the target to be a list (`T015`), the index to be `Int`
+  (`T016`), and the value to have the element type (`T001`; a `Void` value is
+  `T011`). It evaluates the target expression, then the index, then the value, and
+  stores the value in place. The statement's result is `Void`.
+- Both operations check bounds at runtime. An index that is negative or greater than
+  or equal to the list length is runtime error `R003`.
+- Index targets may be chained: `matrix[i][j] = value` assigns into the inner list.
+- A list's contents are mutable even when the variable binding is a `val`. `val xs`
+  prevents rebinding `xs`, not `xs[i] = ...` or `push(xs, ...)`. Rebinding a `var`
+  list with `xs = [...]` is allowed when the types match.
+
+Builtins operating on lists:
+
+- `len(xs)` returns the number of elements as `Int` (`List` only; `len` also accepts
+  `String` and returns its length in bytes).
+- `push(xs, value)` appends `value` to `xs` and returns `Void`. The value's type
+  must match the list's element type (`T001`); the first argument must be a list
+  (`T001`). Pushing a `Void` value is `T011`.
+
+Printing a list formats it as `[`, elements separated by `, ` and formatted with
+the normal printable rules, then `]`. Example: `[1, 2, 3]` and `[[1, 2], []]`.
+Strings inside a printed list are not quoted.
+
+Lists are compared neither structurally nor by identity with `==`/`!=` in M2
+(`T005`). A `Map` type, slices, sorting, and higher-order list operations are not
+implemented yet.
 
 ## 6. Statements
 
@@ -237,10 +298,24 @@ Integer semantics (64-bit two's complement, wrapping):
 - **`while (cond) { ... }`:** the condition must be `Bool` (`T007`). The body has its
   own scope and runs while the condition is `true`. There is no `break` or
   `continue` yet.
+- **`for (name in iterable) { ... }`:** iterates a list. The iterable expression is
+  evaluated once; its type must be `List<T>` (`T019` otherwise). On each iteration
+  `name` is bound to an immutable copy of the current element (type `T`). Assigning
+  to `name` is `T006`. The body has a new scope including `name`. The length is read
+  on every iteration, so elements appended during iteration are visited; element
+  updates made through indexing are visible on later iterations.
+- **`for (name in start..end) { ... }`:** iterates `Int` values from `start`
+  (inclusive) up to `end` (exclusive): `name = start; while (name < end) { ...;
+  name = name + 1 }`. Both bounds are evaluated once, left to right, before the
+  first iteration; each must be `Int` (`T018` otherwise). The loop variable is
+  immutable (`T006` on assignment). If `start >= end` the body never runs. Because
+  `name < end <= INT64_MAX`, incrementing `name` cannot overflow. The loop variable
+  is not in scope after the loop.
 - **`return` / `return expr`:** see §4.2.
 - **Block:** `{ statements }`. Introduces a new scope; statements execute in order.
 
-There is no `for` loop, `break`, `continue`, `match`, or exception handling in M1.
+There is no `for` over a generic iterable/iterator protocol yet, no `break` or
+`continue`, no `match`, and no exception handling.
 
 ## 7. Builtins
 
@@ -250,12 +325,20 @@ There is no `for` loop, `break`, `continue`, `match`, or exception handling in M
 - `toString(value)` converts a value to a `String` using the same formatting rules
   as `print`/`println`. It returns the original string unchanged when given a
   `String` (no copy is required at runtime).
-- The argument, when present, must be `Int`, `Bool`, or `String`. The wrong argument
-  count is `T004`; a `Void` or otherwise non-printable argument is `T001`.
+- `len(value)` returns the number of elements of a `List` or the length in bytes of
+  a `String` as `Int`. Any other argument type is `T001`; wrong arity is `T004`.
+- `push(list, value)` appends `value` to `list` and returns `Void`. The first
+  argument must be a `List`; the second must match its element type. See §5.5.
+- The argument to `print`/`println`/`toString`, when present, must be a printable
+  type: `Int`, `Bool`, `String`, or `List<...>`. The wrong argument count is `T004`;
+  a `Void` or otherwise non-printable argument is `T001`.
 - Formatting: `Int` in decimal with a leading `-` for negative values; `Bool` as
-  `true` or `false`; `String` exactly as stored (no quotes or escaping).
-- `print` and `println` return `Void`; `toString` returns `String`. All three names
-  are reserved builtins and cannot be defined as user functions (`T009`).
+  `true` or `false`; `String` exactly as stored (no quotes or escaping); `List` as
+  `[elem, elem, ...]` with elements formatted recursively.
+- `print` and `println` return `Void`; `toString` returns `String`; `len` returns
+  `Int`; `push` returns `Void`. All five names (`print`, `println`, `toString`,
+  `len`, `push`) are reserved builtins and cannot be defined as user functions
+  (`T009`).
 - String interpolation (§1.2) desugars to `toString` calls and string concatenation;
   it does not perform any other implicit conversion.
 - Program output is written to standard output. Diagnostics are written to standard
@@ -279,6 +362,7 @@ error is kept.
 |---|---|
 | `R001` | Division by zero |
 | `R002` | Remainder by zero |
+| `R003` | List index out of range (negative or `>= len`) in `xs[i]` or `xs[i] = v` |
 | `R090` | Invalid bytecode detected by the VM (never produced by the compiler) |
 | `R091` | Missing or invalid entry point metadata (never produced by the compiler) |
 
@@ -288,10 +372,11 @@ memory. Sandbox limits arrive in M6.
 ## 10. Out of scope for M1
 
 The following are planned and intentionally not accepted yet: classes, interfaces,
-inheritance, `record`, `enum`, `sealed`, pattern matching, generics, modules and
-imports, visibility modifiers, `for`/`in`, arrays/lists/maps, string interpolation,
-closures, nullable types, `Result`/`?`/`panic`, exceptions, concurrency, reflection,
-test blocks, and any form of metaprogramming.
+inheritance, `record`, `enum`, `sealed`, pattern matching, generics beyond the
+built-in `List<T>`, modules and imports, visibility modifiers, `break`/`continue`,
+`Map` and other collections, string indexing/slicing, closures, nullable types,
+`Result`/`?`/`panic`, exceptions, concurrency, reflection, test blocks, and any
+form of metaprogramming.
 
 ## 11. Change control
 

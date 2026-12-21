@@ -344,6 +344,23 @@ TEST_CASE(lexer_interpolation_errors) {
     }
 }
 
+TEST_CASE(lexer_brackets_and_range_operator) {
+    const Lexed lexed = lex_source("[1, 2][0] 0..5 .");
+    const std::vector<TokenKind> expected = {
+        TokenKind::LBracket, TokenKind::IntLiteral, TokenKind::Comma,    TokenKind::IntLiteral,
+        TokenKind::RBracket, TokenKind::LBracket,  TokenKind::IntLiteral, TokenKind::RBracket,
+        TokenKind::IntLiteral, TokenKind::DotDot,  TokenKind::IntLiteral, TokenKind::EndOfFile,
+    };
+    const std::vector<TokenKind> actual = kinds_of(lexed);
+    CHECK_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
+        CHECK_EQ(actual[i], expected[i]);
+    }
+    CHECK_EQ(lexed.diagnostics.error_count(), 1U);
+    CHECK(any_message_contains(lexed.diagnostics, "member access is not supported yet"));
+    CHECK(any_message_contains(lexed.diagnostics, "unexpected character '.'"));
+}
+
 TEST_CASE(lexer_describe_token) {
     Token token;
     token.kind = TokenKind::Identifier;

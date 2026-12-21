@@ -382,9 +382,116 @@ std::expected<void, RuntimeError> Vm::run() {
                 frames_.push_back(Frame{static_cast<std::size_t>(callee_index), 0, base});
                 break;
             }
+            case OpCode::MakeList: {
+                if (instruction.a < 0 || stack_.size() < static_cast<std::size_t>(instruction.a)) {
+                    return invalid("stack underflow in MakeList");
+                }
+                const auto count = static_cast<std::size_t>(instruction.a);
+                std::vector<Value> items(count);
+                for (std::size_t i = count; i > 0; --i) {
+                    items[i - 1] = std::move(stack_.back());
+                    stack_.pop_back();
+                }
+                ListObj* list = heap_.allocate_list();
+                list->items = std::move(items);
+                stack_.push_back(Value{list});
+                break;
+            }
+            case OpCode::ListGet: {
+                if (stack_.size() < 2) {
+                    return invalid("stack underflow in ListGet");
+                }
+                Value index_value = std::move(stack_.back());
+                stack_.pop_back();
+                Value list_value = std::move(stack_.back());
+                stack_.pop_back();
+                ListObj* list = as_list(list_value);
+                const auto* index = std::get_if<std::int64_t>(&index_value);
+                if (list == nullptr || index == nullptr) {
+                    return invalid("ListGet on non-List or non-Int index");
+                }
+                if (*index < 0 || static_cast<std::uint64_t>(*index) >= list->items.size()) {
+                    return fail("R003",
+                                "list index " + std::to_string(*index) + " out of range (length " +
+                                    std::to_string(list->items.size()) + ")",
+                                offset);
+                }
+                stack_.push_back(list->items[static_cast<std::size_t>(*index)]);
+                break;
+            }
+            case OpCode::ListSet: {
+                if (stack_.size() < 3) {
+                    return invalid("stack underflow in ListSet");
+                }
+                Value new_value = std::move(stack_.back());
+                stack_.pop_back();
+                Value index_value = std::move(stack_.back());
+                stack_.pop_back();
+                Value list_value = std::move(stack_.back());
+                stack_.pop_back();
+                ListObj* list = as_list(list_value);
+                const auto* index = std::get_if<std::int64_t>(&index_value);
+                if (list == nullptr || index == nullptr) {
+                    return invalid("ListSet on non-List or non-Int index");
+                }
+                if (*index < 0 || static_cast<std::uint64_t>(*index) >= list->items.size()) {
+                    return fail("R003",
+                                "list index " + std::to_string(*index) + " out of range (length " +
+                                    std::to_string(list->items.size()) + ")",
+                                offset);
+                }
+                list->items[static_cast<std::size_t>(*index)] = std::move(new_value);
+                break;
+            }
+            case OpCode::ListLen: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in ListLen");
+                }
+                Value list_value = std::move(stack_.back());
+                stack_.pop_back();
+                ListObj* list = as_list(list_value);
+                if (list == nullptr) {
+                    return invalid("ListLen on non-List value");
+                }
+                const auto size = static_cast<std::int64_t>(list->items.size());
+                stack_.push_back(Value{size});
+                break;
+            }
             case OpCode::CallBuiltin: {
                 const int builtin = instruction.a;
                 const int argc = instruction.b;
+                if (builtin == static_cast<int>(BuiltinKind::Len)) {
+                    if (argc != 1 || stack_.empty()) {
+                        return invalid("len expects 1 argument on the stack");
+                    }
+                    Value value = std::move(stack_.back());
+                    stack_.pop_back();
+                    if (ListObj* list = as_list(value)) {
+                        stack_.push_back(Value{static_cast<std::int64_t>(list->items.size())});
+                        break;
+                    }
+                    if (StringObj* string = as_string(value)) {
+                        stack_.push_back(Value{static_cast<std::int64_t>(string->data.size())});
+                        break;
+                    }
+                    return fail("R090", "invalid bytecode: len on " + type_of_value(value), offset);
+                }
+                if (builtin == static_cast<int>(BuiltinKind::Push)) {
+                    if (argc != 2 || stack_.size() < 2) {
+                        return invalid("push expects 2 arguments on the stack");
+                    }
+                    Value pushed_value = std::move(stack_.back());
+                    stack_.pop_back();
+                    Value list_value = std::move(stack_.back());
+                    stack_.pop_back();
+                    ListObj* list = as_list(list_value);
+                    if (list == nullptr) {
+                        return invalid("push on a non-List value");
+                    }
+                    list->items.push_back(std::move(pushed_value));
+                    stack_.push_back(Value{Unit{}});
+                    break;
+                }
                 if (builtin == static_cast<int>(BuiltinKind::ToString)) {
                     if (argc != 1 || stack_.empty()) {
                         return invalid("toString expects 1 argument on the stack");

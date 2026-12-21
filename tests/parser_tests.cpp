@@ -317,10 +317,10 @@ TEST_CASE(parser_top_level_error_recovery) {
 }
 
 TEST_CASE(parser_reserved_keyword_diagnostic) {
-    const Parsed parsed = parse_source("fun main() {\n    for\n}\n");
+    const Parsed parsed = parse_source("fun main() {\n    break\n}\n");
     CHECK_EQ(parsed.diagnostics.error_count(), 1U);
     CHECK(has_diagnostic(parsed.diagnostics, "P007"));
-    CHECK(any_message_contains(parsed.diagnostics, "'for' is reserved for a future version of Vela"));
+    CHECK(any_message_contains(parsed.diagnostics, "'break' is reserved for a future version of Vela"));
     CHECK_EQ(parsed.program.functions.size(), 1U);
     CHECK(parsed.program.functions[0].body->statements.empty());
 }
@@ -408,6 +408,138 @@ TEST_CASE(parser_interpolated_expression_errors) {
         const Parsed parsed = parse_source("fun main() {\n    println(\"a {1 2}\")\n}\n");
         CHECK(has_diagnostic(parsed.diagnostics, "P002"));
         CHECK(any_message_contains(parsed.diagnostics, "in string interpolation"));
+    }
+}
+
+TEST_CASE(parser_list_types_and_literals) {
+    const Parsed parsed = parse_source(
+        "fun sum(xs: List<Int>) -> Int {\n"
+        "    return xs[0]\n"
+        "}\n"
+        "fun main() {\n"
+        "    val nested: List<List<Int>> = [[1, 2], []]\n"
+        "    val xs = [1, 2, 3,]\n"
+        "    val first = xs[0]\n"
+        "    val chain = nested[0][1]\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    const FunctionDecl& sum_fn = parsed.program.functions[0];
+    CHECK_EQ(sum_fn.params[0].type.name, std::string("List"));
+    CHECK_EQ(sum_fn.params[0].type.args.size(), 1U);
+    if (!sum_fn.params[0].type.args.empty()) {
+        CHECK_EQ(sum_fn.params[0].type.args[0].name, std::string("Int"));
+    }
+    const auto& sum_return =
+        static_cast<const ReturnStmt&>(*sum_fn.body->statements[0]);
+    CHECK_EQ(sum_return.value->kind, ExprKind::Index);
+
+    const auto& main_body = parsed.program.functions[1].body->statements;
+    CHECK_EQ(main_body.size(), 4U);
+
+    const auto& nested_decl = static_cast<const VarDeclStmt&>(*main_body[0]);
+    CHECK(nested_decl.type.has_value());
+    CHECK_EQ(nested_decl.type->name, std::string("List"));
+    CHECK_EQ(nested_decl.type->args.size(), 1U);
+    if (!nested_decl.type->args.empty()) {
+        CHECK_EQ(nested_decl.type->args[0].name, std::string("List"));
+        CHECK_EQ(nested_decl.type->args[0].args.size(), 1U);
+        CHECK_EQ(nested_decl.type->args[0].args[0].name, std::string("Int"));
+    }
+    const auto& nested_list = static_cast<const ListLitExpr&>(*nested_decl.init);
+    CHECK_EQ(nested_list.elements.size(), 2U);
+    CHECK_EQ(nested_list.elements[0]->kind, ExprKind::ListLit);
+    CHECK_EQ(nested_list.elements[1]->kind, ExprKind::ListLit);
+    CHECK(static_cast<const ListLitExpr&>(*nested_list.elements[1]).elements.empty());
+
+    const auto& xs_decl = static_cast<const VarDeclStmt&>(*main_body[1]);
+    const auto& xs_list = static_cast<const ListLitExpr&>(*xs_decl.init);
+    CHECK_EQ(xs_list.elements.size(), 3U);
+
+    const auto& first_decl = static_cast<const VarDeclStmt&>(*main_body[2]);
+    CHECK_EQ(first_decl.init->kind, ExprKind::Index);
+    const auto& chain_decl = static_cast<const VarDeclStmt&>(*main_body[3]);
+    CHECK_EQ(chain_decl.init->kind, ExprKind::Index);
+    const auto& outer_index = static_cast<const IndexExpr&>(*chain_decl.init);
+    CHECK_EQ(outer_index.target->kind, ExprKind::Index);
+    CHECK_EQ(outer_index.index->kind, ExprKind::IntLit);
+}
+
+TEST_CASE(parser_for_loops) {
+    const Parsed parsed = parse_source(
+        "fun main() {\n"
+        "    for (i in 0..5) {\n"
+        "        println(i)\n"
+        "    }\n"
+        "    for (item in items) {\n"
+        "        println(item)\n"
+        "    }\n"
+        "}\n");
+    CHECK(parsed.diagnostics.empty());
+    const auto& body = parsed.program.functions[0].body->statements;
+    CHECK_EQ(body.size(), 2U);
+
+    const auto& range_loop = static_cast<const ForStmt&>(*body[0]);
+    CHECK_EQ(range_loop.kind, StmtKind::For);
+    CHECK(range_loop.is_range);
+    CHECK_EQ(range_loop.name, std::string("i"));
+    CHECK(range_loop.range_start != nullptr);
+    CHECK_EQ(range_loop.range_end->kind, ExprKind::IntLit);
+    CHECK(range_loop.iterable == nullptr);
+    CHECK_EQ(range_loop.body->statements.size(), 1U);
+
+    const auto& list_loop = static_cast<const ForStmt&>(*body[1]);
+    CHECK(!list_loop.is_range);
+    CHECK_EQ(list_loop.name, std::string("item"));
+    CHECK(list_loop.iterable != nullptr);
+    CHECK_EQ(list_loop.iterable->kind, ExprKind::Name);
+    CHECK(list_loop.range_start == nullptr);
+    CHECK(list_loop.range_end == nullptr);
+}
+
+TEST_CASE(parser_for_requires_in_and_parens) {
+    {
+        const Parsed parsed = parse_source("fun main() {\n    for x in 0..3 {\n    }\n}\n");
+        CHECK(has_diagnostic(parsed.diagnostics, "P001"));
+        CHECK(any_message_contains(parsed.diagnostics, "expected '(' after 'for'"));
+    }
+    {
+        const Parsed parsed = parse_source("fun main() {\n    for (x of 0..3) {\n    }\n}\n");
+        CHECK(has_diagnostic(parsed.diagnostics, "P001"));
+        CHECK(any_message_contains(parsed.diagnostics, "expected 'in' after the loop variable"));
+    }
+}
+
+TEST_CASE(parser_index_assignment_and_invalid_target) {
+    {
+        const Parsed parsed = parse_source(
+            "fun main() {\n"
+            "    xs[0] = 1\n"
+            "    nested[1][2] = 3\n"
+            "}\n");
+        CHECK(parsed.diagnostics.empty());
+        const auto& body = parsed.program.functions[0].body->statements;
+        CHECK_EQ(body.size(), 2U);
+        CHECK_EQ(body[0]->kind, StmtKind::IndexAssign);
+        const auto& first = static_cast<const IndexAssignStmt&>(*body[0]);
+        CHECK_EQ(first.target->kind, ExprKind::Name);
+        CHECK_EQ(first.value->kind, ExprKind::IntLit);
+        const auto& second = static_cast<const IndexAssignStmt&>(*body[1]);
+        CHECK_EQ(second.target->kind, ExprKind::Index);
+    }
+    {
+        const Parsed parsed = parse_source(
+            "fun helper() {\n"
+            "}\n"
+            "fun main() {\n"
+            "    helper() = 1\n"
+            "    val y = 2\n"
+            "}\n");
+        CHECK_EQ(parsed.diagnostics.error_count(), 1U);
+        CHECK(has_diagnostic(parsed.diagnostics, "P009"));
+        CHECK(any_message_contains(parsed.diagnostics, "invalid assignment target"));
+        const auto& body = parsed.program.functions[1].body->statements;
+        CHECK_EQ(body.size(), 2U);
+        CHECK_EQ(static_cast<const VarDeclStmt&>(*body[1]).name, std::string("y"));
     }
 }
 

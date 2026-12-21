@@ -73,7 +73,8 @@ errors.
 - `src/ir/` — `builtins.hpp`, `operators.hpp`, `type.hpp`, `hir.hpp`, `bytecode.hpp`, `value.hpp`.
 - `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
 - `src/middle/` — `bytecode_compiler.*`, `pipeline.*` (`compile_program`).
-- `src/vm/` — `vm.*` (interpreter, runtime errors, stack traces).
+- `src/vm/` — `heap.*` (GC heap: `GcObject`, `StringObj`, `ListObj`), `vm.*`
+  (interpreter, runtime errors, stack traces).
 - `src/cli/` — `main.cpp` (`vela run|check|version|help`, `--json`).
 - `tests/` — framework, helpers, and unit tests per subsystem.
 - `docs/` — spec, grammar, diagnostics, architecture.
@@ -83,26 +84,26 @@ errors.
 ## Quick language reference (M1)
 
 ```
-fun fib(n: Int) -> Int {
-    if (n < 2) {
-        return n
+fun squares(limit: Int) -> List<Int> {
+    val result: List<Int> = []
+    for (i in 1..limit) {
+        push(result, i * i)
     }
-    return fib(n - 1) + fib(n - 2)
+    return result
 }
 
 fun main() {
-    val greeting = "Hello"
-    var i = 0
-    while (i < 10) {
-        println(fib(i))
-        i = i + 1
+    val values = squares(6)
+    println("squares: {values}")
+    for (value in values) {
+        println(value)
     }
-    println(greeting + ", Vela!")
 }
 ```
 
-Types: `Int` (wrapping 64-bit), `Bool`, `String`, `Void` (return types only).
-Builtins: `print(x)`, `println()`, `println(x)`. Statements are newline-terminated.
+Types: `Int` (wrapping 64-bit), `Bool`, `String`, `List<T>` (mutable, GC-managed),
+`Void` (return types only). Builtins: `print(x)`, `println()`, `println(x)`,
+`toString(x)`, `len(x)`, `push(list, value)`. Statements are newline-terminated.
 Diagnostics are documented in `docs/diagnostics.md`.
 
 ## History

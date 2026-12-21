@@ -16,6 +16,7 @@ namespace vela {
 struct TypeRef {
     Span span;
     std::string name;
+    std::vector<TypeRef> args; // e.g. List<Int> has one argument
 };
 
 // ----------------------------------------------------------------- expressions
@@ -23,7 +24,7 @@ struct TypeRef {
 struct Expr;
 using ExprPtr = std::unique_ptr<Expr>;
 
-enum class ExprKind { IntLit, BoolLit, StringLit, Name, Unary, Binary, Call };
+enum class ExprKind { IntLit, BoolLit, StringLit, Name, Unary, Binary, Call, ListLit, Index };
 
 struct Expr {
     ExprKind kind;
@@ -78,12 +79,24 @@ struct CallExpr final : Expr {
         : Expr(ExprKind::Call, span), callee(std::move(callee)), callee_span(callee_span) {}
 };
 
+struct ListLitExpr final : Expr {
+    std::vector<ExprPtr> elements;
+    explicit ListLitExpr(Span span) : Expr(ExprKind::ListLit, span) {}
+};
+
+struct IndexExpr final : Expr {
+    ExprPtr target;
+    ExprPtr index;
+    IndexExpr(Span span, ExprPtr target, ExprPtr index)
+        : Expr(ExprKind::Index, span), target(std::move(target)), index(std::move(index)) {}
+};
+
 // ------------------------------------------------------------------ statements
 
 struct Stmt;
 using StmtPtr = std::unique_ptr<Stmt>;
 
-enum class StmtKind { VarDecl, Assign, If, While, Return, Expr, Block };
+enum class StmtKind { VarDecl, Assign, IndexAssign, If, While, For, Return, Expr, Block };
 
 struct Stmt {
     StmtKind kind;
@@ -118,6 +131,30 @@ struct AssignStmt final : Stmt {
 
     AssignStmt(Span span, std::string name, Span name_span, ExprPtr value)
         : Stmt(StmtKind::Assign, span), name(std::move(name)), name_span(name_span), value(std::move(value)) {}
+};
+
+struct IndexAssignStmt final : Stmt {
+    ExprPtr target; // evaluates to a List value
+    ExprPtr index;
+    ExprPtr value;
+
+    IndexAssignStmt(Span span, ExprPtr target, ExprPtr index, ExprPtr value)
+        : Stmt(StmtKind::IndexAssign, span),
+          target(std::move(target)),
+          index(std::move(index)),
+          value(std::move(value)) {}
+};
+
+struct ForStmt final : Stmt {
+    std::string name;
+    Span name_span;
+    bool is_range = false;
+    ExprPtr iterable;    // non-range: list expression
+    ExprPtr range_start; // range: inclusive lower bound
+    ExprPtr range_end;   // range: exclusive upper bound
+    std::unique_ptr<BlockStmt> body;
+
+    explicit ForStmt(Span span) : Stmt(StmtKind::For, span) {}
 };
 
 struct IfStmt final : Stmt {

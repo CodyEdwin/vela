@@ -20,7 +20,18 @@ namespace vela {
 struct HirExpr;
 using HirExprPtr = std::unique_ptr<HirExpr>;
 
-enum class HirExprKind { Error, IntLit, BoolLit, StringLit, Local, Unary, Binary, Call };
+enum class HirExprKind {
+    Error,
+    IntLit,
+    BoolLit,
+    StringLit,
+    Local,
+    Unary,
+    Binary,
+    Call,
+    ListLit,
+    Index
+};
 
 struct HirExpr {
     HirExprKind kind;
@@ -86,12 +97,28 @@ struct HirCall final : HirExpr {
         : HirExpr(HirExprKind::Call, type, span), callee(std::move(callee)) {}
 };
 
+struct HirListLit final : HirExpr {
+    std::vector<HirExprPtr> elements;
+    HirListLit(Span span, Type type, std::vector<HirExprPtr> elements)
+        : HirExpr(HirExprKind::ListLit, type, span), elements(std::move(elements)) {}
+};
+
+struct HirIndex final : HirExpr {
+    HirExprPtr target;
+    HirExprPtr index;
+
+    HirIndex(Span span, Type type, HirExprPtr target, HirExprPtr index)
+        : HirExpr(HirExprKind::Index, type, span),
+          target(std::move(target)),
+          index(std::move(index)) {}
+};
+
 // ------------------------------------------------------------- HIR statements
 
 struct HirStmt;
 using HirStmtPtr = std::unique_ptr<HirStmt>;
 
-enum class HirStmtKind { VarDecl, Assign, If, While, Return, Expr };
+enum class HirStmtKind { VarDecl, Assign, IndexAssign, If, While, For, Return, Expr };
 
 struct HirStmt {
     HirStmtKind kind;
@@ -126,6 +153,18 @@ struct HirAssign final : HirStmt {
         : HirStmt(HirStmtKind::Assign, span), slot(slot), name(std::move(name)), value(std::move(value)) {}
 };
 
+struct HirIndexAssign final : HirStmt {
+    HirExprPtr target;
+    HirExprPtr index;
+    HirExprPtr value;
+
+    HirIndexAssign(Span span, HirExprPtr target, HirExprPtr index, HirExprPtr value)
+        : HirStmt(HirStmtKind::IndexAssign, span),
+          target(std::move(target)),
+          index(std::move(index)),
+          value(std::move(value)) {}
+};
+
 struct HirIf final : HirStmt {
     HirExprPtr cond;
     std::vector<HirStmtPtr> then_body;
@@ -141,6 +180,28 @@ struct HirWhile final : HirStmt {
     std::vector<HirStmtPtr> body;
 
     HirWhile(Span span, HirExprPtr cond) : HirStmt(HirStmtKind::While, span), cond(std::move(cond)) {}
+};
+
+// A for-in loop lowered to explicit slots:
+//   Range: i = start; end_slot = end; while (i < end_slot) { body; i = i + 1 }
+//   List:  iterable_slot = iterable; index_slot = 0;
+//          while (index_slot < len(iterable_slot)) {
+//              loop_slot = iterable_slot[index_slot]; body; index_slot = index_slot + 1
+//          }
+struct HirFor final : HirStmt {
+    enum class Mode { Range, List };
+
+    Mode mode = Mode::Range;
+    int loop_slot = -1;
+    int end_slot = -1;
+    int iterable_slot = -1;
+    int index_slot = -1;
+    HirExprPtr start; // range start or list expression
+    HirExprPtr end;   // range end (Range mode only)
+    std::vector<HirStmtPtr> body;
+
+    HirFor(Span span, Mode mode, int loop_slot)
+        : HirStmt(HirStmtKind::For, span), mode(mode), loop_slot(loop_slot) {}
 };
 
 struct HirReturn final : HirStmt {

@@ -57,6 +57,45 @@ EOF
 )
 check_output "$ROOT/examples/tour.vela" "$tour_expected"
 
+lists_expected=$(cat <<'EOF'
+squares: [1, 4, 9, 16, 25]
+count = 5, sum = 55
+first = 1, last = 25
+updated: [100, 4, 9, 16, 25]
+grid: [[1, 2, 9], [3, 40]]
+EOF
+)
+check_output "$ROOT/examples/lists.vela" "$lists_expected"
+
+loops_expected=$(cat <<'EOF'
+0 1 2 3 4 
+hello, Vela
+hello, Java
+hello, C++
+1 2 3 
+2 4 6 
+3 6 9 
+EOF
+)
+check_output "$ROOT/examples/loops.vela" "$loops_expected"
+
+check_output "$ROOT/examples/fizzbuzz.vela" \
+    "1
+2
+Fizz
+4
+Buzz
+Fizz
+7
+8
+Fizz
+Buzz
+11
+Fizz
+13
+14
+FizzBuzz"
+
 # -------------------------------------------------------- compile errors
 cat > "$TMP/bad.vela" <<'EOF'
 fun main() {
@@ -144,7 +183,7 @@ echo "ok: run --json keeps program stdout clean and writes diagnostics to stderr
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.1\.0' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.2\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

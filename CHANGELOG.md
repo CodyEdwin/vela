@@ -25,6 +25,20 @@ semantic versioning for the toolchain.
   interpolation).
 - **`toString(value)` builtin** for `Int`, `Bool`, and `String`, returning `String`;
   reserved like `print`/`println`.
+- **Lists (`List<T>`) on the GC heap:** `ListObj` runtime object, generic `List<T>`
+  type syntax (nested types supported), list literals `[1, 2, 3]` with inference,
+  element type checking, empty literals via expected type, indexing `xs[i]`, index
+  assignment `xs[i] = v`, `len(list)`, `push(list, value)`, and recursive list
+  printing/interpolation. New bytecodes `MakeList`, `ListGet`, `ListSet`, `ListLen`;
+  runtime `R003` for out-of-range indices; new diagnostics `T014`, `T015`, `T016`,
+  `T018`, `T019`, `P009`; `T003` now validates type arguments.
+- **`for` loops:** `for (x in list)` and half-open `for (i in start..end)`, lowered
+  to explicit loop and hidden slots. Bounds/iterables are evaluated once; list
+  length is checked each iteration; loop variables are immutable. Lexer additions:
+  `[`, `]`, `..`.
+- **Examples and smoke coverage:** `examples/lists.vela`, `examples/loops.vela`,
+  `examples/fizzbuzz.vela`; GC tests for nested lists under pressure; 112 unit
+  tests.
 
 ### Changed
 
@@ -32,6 +46,10 @@ semantic versioning for the toolchain.
   constants use the separate compile-time `ConstantValue` variant.
 - **Breaking (pre-1.0):** unescaped `{` and `}` in string literals are now
   interpolation syntax; literal braces must be written `{{` and `}}`.
+- `toString`, `print`, and `println` now accept `List` values (formatted as
+  `[a, b]`); `len` and `push` are reserved builtin names. Builtin type-error messages
+  list printable types as `Int, Bool, String, or List`.
+- Version reported by the CLI is now `0.2.0-dev` (`M2-dev`).
 
 ## [0.1.0] — 2026-12-20 — M1 vertical slice
 

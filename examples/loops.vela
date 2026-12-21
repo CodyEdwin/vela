@@ -1,0 +1,21 @@
+fun main() {
+    // Half-open ranges: start inclusive, end exclusive.
+    for (i in 0..5) {
+        print("{i} ")
+    }
+    println()
+
+    // Iterate over a list; the loop variable is an immutable copy.
+    val names = ["Vela", "Java", "C++"]
+    for (name in names) {
+        println("hello, {name}")
+    }
+
+    // Nested loops.
+    for (row in 1..4) {
+        for (column in 1..4) {
+            print("{row * column} ")
+        }
+        println()
+    }
+}

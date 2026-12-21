@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.1 (M1 subset)
+(* Vela grammar — Draft 0.2 (M2 in progress)
    Terminals: IDENT, INT, STRING, NEWLINE, EOF, punctuation/keywords in quotes.
    Newline handling is pragmatic, not context-free: statement terminators are
    described in prose below. See docs/spec.md §2. *)
@@ -9,8 +9,8 @@ function_decl    = "fun" IDENT "(" [ param_list ] ")" [ "->" type ] block [ decl
 param_list       = param { "," param } ;
 param            = IDENT ":" type ;
 
-(* M1 only accepts the built-in type names; sema rejects everything else. *)
-type             = IDENT ;
+(* Only built-in type names exist in M2; sema validates arity and rejects the rest. *)
+type             = IDENT [ "<" type { "," type } ">" ] ;
 
 block            = "{" { NEWLINE | statement } "}" ;
 
@@ -18,18 +18,27 @@ statement        = var_decl
                  | assignment
                  | if_stmt
                  | while_stmt
+                 | for_stmt
                  | return_stmt
                  | nested_block
                  | expr_stmt ;
 
 var_decl         = ( "val" | "var" ) IDENT [ ":" type ] "=" expression stmt_end ;
 
-assignment       = IDENT "=" expression stmt_end ;
+(* Assignment targets are variables or indexing chains. The parser parses a
+   general expression first and then checks for "="; any other target is P009. *)
+assignment       = lvalue "=" expression stmt_end ;
+lvalue           = IDENT { "[" NEWLINE* expression NEWLINE* "]" } ;
 
 if_stmt          = "if" "(" expression ")" block [ else_part ] stmt_end ;
 else_part        = "else" ( block | if_stmt ) ;
 
 while_stmt       = "while" "(" expression ")" block stmt_end ;
+
+(* Both forms start with an expression; ".." after it switches to range mode.
+   List iteration: "for (x in xs)"; half-open range: "for (i in start..end)". *)
+for_stmt         = "for" "(" IDENT "in" NEWLINE* expression
+                   [ ".." NEWLINE* expression ] ")" block stmt_end ;
 
 return_stmt      = "return" [ expression ] stmt_end ;
 
@@ -42,9 +51,9 @@ expr_stmt        = expression stmt_end ;
      decl_end  = NEWLINE+ | lookahead(EOF)
    A semicolon is rejected with P006 ("semicolons are not used in Vela").
    `else` may appear after the closing "}" or after one or more NEWLINE tokens.
-   NEWLINE after "=", after a binary or unary operator, after "(", after ",", and
-   after "->" is ignored as continuation; a NEWLINE before a binary operator is not
-   part of the expression. *)
+   NEWLINE after "=", after a binary or unary operator, after "(", "->", "[", ",",
+   and within index brackets is ignored as continuation; a NEWLINE before a binary
+   operator is not part of the expression. *)
 
 expression       = or_expr ;
 or_expr          = and_expr { "||" NEWLINE* and_expr } ;
@@ -53,7 +62,9 @@ equality_expr    = comparison_expr { ( "==" | "!=" ) NEWLINE* comparison_expr } 
 comparison_expr  = term { ( "<" | "<=" | ">" | ">=" ) NEWLINE* term } ;
 term             = factor { ( "+" | "-" ) NEWLINE* factor } ;
 factor           = unary { ( "*" | "/" | "%" ) NEWLINE* unary } ;
-unary            = ( "-" | "!" ) NEWLINE* unary | primary ;
+unary            = ( "-" | "!" ) NEWLINE* unary | postfix ;
+
+postfix          = primary { "[" NEWLINE* expression NEWLINE* "]" } ;
 
 primary          = INT
                  | STRING
@@ -61,7 +72,10 @@ primary          = INT
                  | "false"
                  | IDENT "(" [ arg_list ] ")"
                  | IDENT
-                 | "(" NEWLINE* expression NEWLINE* ")" ;
+                 | "(" NEWLINE* expression NEWLINE* ")"
+                 | "[" NEWLINE* [ list_elements ] NEWLINE* "]" ;
+
+list_elements    = expression { "," NEWLINE* expression } [ "," ] ;
 
 arg_list         = argument { "," NEWLINE* argument } ;
 argument         = NEWLINE* expression NEWLINE* ;
@@ -86,5 +100,5 @@ EOF              = end of input ;
 
 (* Keywords: as break class continue else enum false for fun if implements import
    in interface is match module null private public record return sealed true type
-   val var while. Only fun, val, var, if, else, while, return, true, false are
-   accepted by the M1 parser; the rest report P007 when used. *)
+   val var while. Implemented: else false for fun if in return true val var while.
+   The remaining keywords report P007 when used in statement/declaration position. *)

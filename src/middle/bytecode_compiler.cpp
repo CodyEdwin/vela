@@ -102,6 +102,60 @@ void BytecodeCompiler::compile_stmt(const HirStmt& stmt, FunctionBytecode& out) 
             emit(out, OpCode::SetLocal, assign.slot, 0, offset);
             break;
         }
+        case HirStmtKind::IndexAssign: {
+            const auto& assign = static_cast<const HirIndexAssign&>(stmt);
+            compile_expr(*assign.target, out);
+            compile_expr(*assign.index, out);
+            compile_expr(*assign.value, out);
+            emit(out, OpCode::ListSet, 0, 0, offset);
+            break;
+        }
+        case HirStmtKind::For: {
+            const auto& loop = static_cast<const HirFor&>(stmt);
+            const int one_index = add_constant(out, ConstantValue{std::int64_t{1}});
+            if (loop.mode == HirFor::Mode::Range) {
+                compile_expr(*loop.start, out);
+                emit(out, OpCode::SetLocal, loop.loop_slot, 0, offset);
+                compile_expr(*loop.end, out);
+                emit(out, OpCode::SetLocal, loop.end_slot, 0, offset);
+                const std::size_t loop_start = out.code.size();
+                emit(out, OpCode::GetLocal, loop.loop_slot, 0, offset);
+                emit(out, OpCode::GetLocal, loop.end_slot, 0, offset);
+                emit(out, OpCode::Less, 0, 0, offset);
+                const std::size_t jump_end = emit_jump(out, OpCode::JumpIfFalse, offset);
+                compile_stmts(loop.body, out);
+                emit(out, OpCode::GetLocal, loop.loop_slot, 0, offset);
+                emit(out, OpCode::Constant, one_index, 0, offset);
+                emit(out, OpCode::Add, 0, 0, offset);
+                emit(out, OpCode::SetLocal, loop.loop_slot, 0, offset);
+                emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
+                patch_jump(out, jump_end, out.code.size());
+            } else {
+                compile_expr(*loop.start, out);
+                emit(out, OpCode::SetLocal, loop.iterable_slot, 0, offset);
+                const int zero_index = add_constant(out, ConstantValue{std::int64_t{0}});
+                emit(out, OpCode::Constant, zero_index, 0, offset);
+                emit(out, OpCode::SetLocal, loop.index_slot, 0, offset);
+                const std::size_t loop_start = out.code.size();
+                emit(out, OpCode::GetLocal, loop.index_slot, 0, offset);
+                emit(out, OpCode::GetLocal, loop.iterable_slot, 0, offset);
+                emit(out, OpCode::ListLen, 0, 0, offset);
+                emit(out, OpCode::Less, 0, 0, offset);
+                const std::size_t jump_end = emit_jump(out, OpCode::JumpIfFalse, offset);
+                emit(out, OpCode::GetLocal, loop.iterable_slot, 0, offset);
+                emit(out, OpCode::GetLocal, loop.index_slot, 0, offset);
+                emit(out, OpCode::ListGet, 0, 0, offset);
+                emit(out, OpCode::SetLocal, loop.loop_slot, 0, offset);
+                compile_stmts(loop.body, out);
+                emit(out, OpCode::GetLocal, loop.index_slot, 0, offset);
+                emit(out, OpCode::Constant, one_index, 0, offset);
+                emit(out, OpCode::Add, 0, 0, offset);
+                emit(out, OpCode::SetLocal, loop.index_slot, 0, offset);
+                emit(out, OpCode::Jump, static_cast<std::int32_t>(loop_start), 0, offset);
+                patch_jump(out, jump_end, out.code.size());
+            }
+            break;
+        }
         case HirStmtKind::If: {
             const auto& branch = static_cast<const HirIf&>(stmt);
             compile_expr(*branch.cond, out);
@@ -192,6 +246,21 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
         case HirExprKind::Call:
             compile_call(static_cast<const HirCall&>(expr), out);
             break;
+        case HirExprKind::ListLit: {
+            const auto& list = static_cast<const HirListLit&>(expr);
+            for (const HirExprPtr& element : list.elements) {
+                compile_expr(*element, out);
+            }
+            emit(out, OpCode::MakeList, static_cast<std::int32_t>(list.elements.size()), 0, offset);
+            break;
+        }
+        case HirExprKind::Index: {
+            const auto& index = static_cast<const HirIndex&>(expr);
+            compile_expr(*index.target, out);
+            compile_expr(*index.index, out);
+            emit(out, OpCode::ListGet, 0, 0, offset);
+            break;
+        }
     }
 }
 

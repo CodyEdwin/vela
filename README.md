@@ -19,8 +19,12 @@ called Vela; the compiler binary is `vela`.
 ```vela
 fun main() {
     val name = "Vela"
-    val count = 3
-    println("{name} has {count * 2} doubled items")
+    val squares: List<Int> = []
+    for (i in 1..6) {
+        push(squares, i * i)
+    }
+    println("{name} squares: {squares}")
+    println("first={squares[0]} last={squares[len(squares) - 1]}")
     println("nested: {"inner {1 + 2}"} and {{literal braces}}")
 }
 ```
@@ -28,9 +32,14 @@ fun main() {
 Outputs:
 
 ```
-Vela has 6 doubled items
+Vela squares: [1, 4, 9, 16, 25]
+first=1 last=25
 nested: inner 3 and {literal braces}
 ```
+
+M2 also adds a precise mark-and-sweep garbage collector for heap strings and
+lists, `toString`, `len`, `push`, list indexing/assignment, and `for` loops over
+lists and half-open ranges (`for (i in start..end)`). See the [Roadmap](#roadmap).
 
 ## Quick start
 
@@ -115,7 +124,7 @@ fun main() {
 ```
 
 More examples live in [`examples/`](examples): `hello.vela`, `factorial.vela`,
-`fibonacci.vela`, and `tour.vela`.
+`fibonacci.vela`, `tour.vela`, `lists.vela`, `loops.vela`, and `fizzbuzz.vela`.
 
 ### Diagnostics
 
@@ -162,11 +171,11 @@ error[R001]: division by zero
 ### Not implemented yet
 
 Classes, interfaces, inheritance, `record`, `enum`, `sealed`, pattern matching,
-generics, modules/imports, `for` loops, collections/arrays, string interpolation,
-closures, `Result`/`?`/`panic`, null safety, the garbage collector, formatter, package
-manager, test blocks, capability sandbox, LSP, and `vela mcp`. Reserved keywords such
-as `class`, `for`, `match`, and `import` are tokenized now but report a clear
-"reserved for a future version" error.
+user-defined generics, modules/imports, `Map` and other collections, closures,
+`Result`/`?`/`panic`, null safety, `break`/`continue`, standard library modules,
+formatter, package manager, test blocks, capability sandbox, LSP, and `vela mcp`.
+Reserved keywords such as `class`, `match`, and `import` are tokenized now but
+report a clear "reserved for a future version" error.
 
 ## Design decisions (locked for v0.x)
 

@@ -37,7 +37,11 @@ enum class OpCode : std::uint8_t {
     JumpIfTrue,  // a = target instruction; pops Bool
     Call,        // a = function index, b = argument count
     CallBuiltin, // a = BuiltinKind, b = argument count
-    Return       // pops the return value
+    Return,      // pops the return value
+    MakeList,    // a = element count; pops values into a new List
+    ListGet,     // pops index then list; pushes element
+    ListSet,     // pops value, index, list; mutates in place
+    ListLen      // pops list; pushes length as Int
 };
 
 inline const char* opcode_name(OpCode op) {
@@ -88,6 +92,14 @@ inline const char* opcode_name(OpCode op) {
             return "CallBuiltin";
         case OpCode::Return:
             return "Return";
+        case OpCode::MakeList:
+            return "MakeList";
+        case OpCode::ListGet:
+            return "ListGet";
+        case OpCode::ListSet:
+            return "ListSet";
+        case OpCode::ListLen:
+            return "ListLen";
     }
     return "?";
 }

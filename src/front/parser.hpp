@@ -38,9 +38,9 @@ private:
 
     StmtPtr parse_statement();
     StmtPtr parse_var_decl();
-    StmtPtr parse_assignment();
     StmtPtr parse_if(bool require_end);
     StmtPtr parse_while();
+    StmtPtr parse_for();
     StmtPtr parse_return();
     StmtPtr parse_block_statement();
 
@@ -52,8 +52,10 @@ private:
     ExprPtr parse_term();
     ExprPtr parse_factor();
     ExprPtr parse_unary();
+    ExprPtr parse_postfix();
     ExprPtr parse_primary();
     ExprPtr parse_call();
+    ExprPtr parse_list_literal();
     ExprPtr parse_interpolated_string(const Token& token);
 
     const std::vector<Token>& tokens_;

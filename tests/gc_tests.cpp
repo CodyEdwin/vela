@@ -125,6 +125,52 @@ TEST_CASE(vm_preserves_live_strings_under_gc_pressure) {
     CHECK_EQ(out.str(), expected);
 }
 
+TEST_CASE(vm_gc_keeps_lists_and_nested_items_alive_under_pressure) {
+    SourceManager sources;
+    const FileId file = sources.add("gc_lists.vela",
+        "fun build(count: Int) -> List<List<Int>> {\n"
+        "    val outer: List<List<Int>> = []\n"
+        "    var i = 0\n"
+        "    while (i < count) {\n"
+        "        val inner: List<Int> = []\n"
+        "        push(inner, i)\n"
+        "        push(inner, i * 2)\n"
+        "        push(outer, inner)\n"
+        "        i = i + 1\n"
+        "    }\n"
+        "    return outer\n"
+        "}\n"
+        "fun main() {\n"
+        "    val data = build(100)\n"
+        "    for (row in data) {\n"
+        "        if (len(row) != 2) {\n"
+        "            println(\"bad length\")\n"
+        "        }\n"
+        "        if (row[1] != row[0] * 2) {\n"
+        "            println(\"bad value\")\n"
+        "        }\n"
+        "    }\n"
+        "    println(len(data))\n"
+        "    println(data[99])\n"
+        "}\n");
+    DiagnosticBag bag;
+    CompiledProgram compiled = compile_program(sources, file, bag, true);
+    CHECK(compiled.ok());
+    if (!compiled.ok()) {
+        return;
+    }
+
+    std::ostringstream out;
+    VmOptions options;
+    options.gc_threshold = 64;
+    Vm vm(*compiled.bytecode, out, options);
+    auto result = vm.run();
+    CHECK(result.has_value());
+    CHECK_EQ(out.str(), std::string("100\n[99, 198]\n"));
+    CHECK(vm.heap().collections() > 0U);
+    CHECK(vm.heap().object_count() >= 101U); // outer list + 100 inner lists
+}
+
 TEST_CASE(vm_can_run_twice_with_fresh_heap_state) {
     SourceManager sources;
     const FileId file = sources.add("rerun.vela",

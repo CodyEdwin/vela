@@ -175,8 +175,11 @@ vertical slice small and correct, and defers these without changing the pipeline
   The VM collects at instruction boundaries, with the value stack and all
   materialised constant pools as roots. No collection happens inside an instruction,
   so raw pointers held across an allocation within one instruction are safe.
-  M2 extends this heap with lists and (later) class instances; M5/M6 may tune the GC
-  (generational/compaction) if benchmarks justify it.
+  M2 extends this heap with lists (`ListObj`, `MakeList`/`ListGet`/`ListSet`/
+  `ListLen` bytecodes) and later class instances. List iteration and ranges are
+  lowered to jumps plus hidden frame slots in sema/HIR, so the VM has no special
+  loop opcodes. M5/M6 may tune the GC (generational/compaction) if benchmarks
+  justify it.
 - **Bytecode format:** in-memory `Instruction` structs. A compact byte encoding,
   module serialization (`.velc`), and a bytecode verifier come with the agent/sandbox
   milestone. Runtime checks in the VM provide safety in the meantime.

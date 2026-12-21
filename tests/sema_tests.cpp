@@ -292,7 +292,7 @@ TEST_CASE(sema_checks_builtin_calls) {
     CHECK_EQ(count_code(bag, "T001"), 1U);
     CHECK(any_message_contains(bag, "println expects 0 or 1 arguments, found 2"));
     CHECK(any_message_contains(bag, "print expects 1 argument, found 0"));
-    CHECK(any_message_contains(bag, "print expects Int, Bool, or String, found Void"));
+    CHECK(any_message_contains(bag, "print expects Int, Bool, String, or List, found Void"));
 }
 
 TEST_CASE(sema_allows_forward_references) {
@@ -369,9 +369,141 @@ TEST_CASE(sema_rejects_invalid_interpolation) {
         "}\n");
     CHECK_EQ(count_code(bag, "T001"), 2U);
     CHECK_EQ(count_code(bag, "T004"), 2U);
-    CHECK(any_message_contains(bag, "toString expects Int, Bool, or String, found Void"));
+    CHECK(any_message_contains(bag, "toString expects Int, Bool, String, or List, found Void"));
     CHECK(any_message_contains(bag, "toString expects 1 argument, found 0"));
     CHECK(any_message_contains(bag, "toString expects 1 argument, found 2"));
+}
+
+TEST_CASE(sema_accepts_lists_indexing_push_len) {
+    const DiagnosticBag bag = analyze_source(
+        "fun sum(xs: List<Int>) -> Int {\n"
+        "    var total = 0\n"
+        "    for (x in xs) {\n"
+        "        total = total + x\n"
+        "    }\n"
+        "    return total\n"
+        "}\n"
+        "fun empty() -> List<Int> {\n"
+        "    return []\n"
+        "}\n"
+        "fun main() {\n"
+        "    val empty_ints: List<Int> = []\n"
+        "    push(empty_ints, 1)\n"
+        "    val nums = [1, 2, 3]\n"
+        "    nums[0] = 10\n"
+        "    val nested: List<List<Int>> = [[1], []]\n"
+        "    push(nested, [4, 5])\n"
+        "    push(nested[1], 9)\n"
+        "    val value: Int = nested[0][0]\n"
+        "    println(nums)\n"
+        "    println(\"{nums} len={len(nums)} bytes={len(\"hello\")}\")\n"
+        "    val text: String = toString(nums)\n"
+        "    println(sum([]))\n"
+        "    println(sum(nums))\n"
+        "    println(empty())\n"
+        "    var copy = nums\n"
+        "    copy = []\n"
+        "}\n");
+    CHECK(bag.empty());
+}
+
+TEST_CASE(sema_empty_and_mismatched_lists) {
+    const DiagnosticBag bag = analyze_source(
+        "fun main() {\n"
+        "    val a = []\n"
+        "    val b: List<Int> = [\"x\"]\n"
+        "    val c = [1, \"x\", true]\n"
+        "    val d: Int = []\n"
+        "    val e: List<Int> = [println(\"x\")]\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T014"), 2U);
+    CHECK_EQ(count_code(bag, "T001"), 3U);
+    CHECK_EQ(count_code(bag, "T011"), 1U);
+    CHECK(any_message_contains(bag, "cannot infer the type of an empty list"));
+    CHECK(any_message_contains(bag, "an empty list literal cannot have type Int"));
+    CHECK(any_message_contains(bag, "list element type mismatch: expected Int, found String"));
+    CHECK(any_message_contains(bag, "list element type mismatch: expected Int, found Bool"));
+    CHECK(any_message_contains(bag, "cannot store a Void value in a list"));
+}
+
+TEST_CASE(sema_list_type_errors) {
+    const DiagnosticBag bag = analyze_source(
+        "fun f(a: List<Int, String>, b: List, c: List<Void>, d: Nope<Int>, e: Int<String>) {\n"
+        "}\n"
+        "fun main() {\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T003"), 4U);
+    CHECK_EQ(count_code(bag, "T013"), 1U);
+    CHECK(any_message_contains(bag, "type 'List' requires exactly one type argument"));
+    CHECK(any_message_contains(bag, "type 'Int' does not take type arguments"));
+    CHECK(any_message_contains(bag, "unknown type 'Nope'"));
+}
+
+TEST_CASE(sema_list_index_and_builtin_errors) {
+    const DiagnosticBag bag = analyze_source(
+        "fun main() {\n"
+        "    val xs = [1, 2]\n"
+        "    val d = 5\n"
+        "    println(d[0])\n"
+        "    d[0] = 1\n"
+        "    println(xs[\"bad\"])\n"
+        "    xs[\"bad\"] = 1\n"
+        "    xs[1] = \"bad\"\n"
+        "    push(xs, \"bad\")\n"
+        "    push(d, 1)\n"
+        "    push(xs)\n"
+        "    push(xs, 1, 2)\n"
+        "    push(xs, println(\"x\"))\n"
+        "    val n = len(d)\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T015"), 2U);
+    CHECK_EQ(count_code(bag, "T016"), 2U);
+    CHECK_EQ(count_code(bag, "T004"), 2U);
+    CHECK_EQ(count_code(bag, "T001"), 4U);
+    CHECK_EQ(count_code(bag, "T011"), 1U);
+    CHECK(any_message_contains(bag, "only List supports indexing"));
+    CHECK(any_message_contains(bag, "list index must be Int, found String"));
+    CHECK(any_message_contains(bag, "push expects a List as its first argument, found Int"));
+    CHECK(any_message_contains(bag, "cannot push String to List<Int>"));
+    CHECK(any_message_contains(bag, "len expects a List or String, found Int"));
+    CHECK(any_message_contains(bag, "cannot push a Void value to a list"));
+}
+
+TEST_CASE(sema_for_loop_errors) {
+    const DiagnosticBag bag = analyze_source(
+        "fun main() {\n"
+        "    for (i in \"a\"..true) {\n"
+        "        i = 2\n"
+        "    }\n"
+        "    for (x in 5) {\n"
+        "        println(x)\n"
+        "    }\n"
+        "    val xs = [1, 2]\n"
+        "    for (x in xs) {\n"
+        "        x = 3\n"
+        "    }\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T018"), 2U);
+    CHECK_EQ(count_code(bag, "T019"), 1U);
+    CHECK_EQ(count_code(bag, "T006"), 2U);
+    CHECK(any_message_contains(bag, "for range start must be Int, found String"));
+    CHECK(any_message_contains(bag, "for range end must be Int, found Bool"));
+    CHECK(any_message_contains(bag, "for-in expects a List, found Int"));
+    CHECK(any_message_contains(bag, "cannot assign to immutable variable 'i'"));
+    CHECK(any_message_contains(bag, "cannot assign to immutable variable 'x'"));
+}
+
+TEST_CASE(sema_reserves_list_builtins) {
+    const DiagnosticBag bag = analyze_source(
+        "fun len(x: Int) {\n"
+        "}\n"
+        "fun push(x: Int) {\n"
+        "}\n"
+        "fun main() {\n"
+        "}\n");
+    CHECK_EQ(count_code(bag, "T009"), 2U);
+    CHECK(any_message_contains(bag, "function name 'len' is reserved for a builtin"));
+    CHECK(any_message_contains(bag, "function name 'push' is reserved for a builtin"));
 }
 
 TEST_CASE(sema_reserves_to_string_builtin) {

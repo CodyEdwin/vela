@@ -479,6 +479,20 @@ std::vector<Token> Lexer::tokenize() {
             case '}':
                 add_token(TokenKind::RBrace, start, static_cast<std::uint32_t>(pos_));
                 break;
+            case '[':
+                add_token(TokenKind::LBracket, start, static_cast<std::uint32_t>(pos_));
+                break;
+            case ']':
+                add_token(TokenKind::RBracket, start, static_cast<std::uint32_t>(pos_));
+                break;
+            case '.':
+                if (match_char('.')) {
+                    add_token(TokenKind::DotDot, start, static_cast<std::uint32_t>(pos_));
+                } else {
+                    diagnostics_.error("L001", make_span(start, static_cast<std::uint32_t>(pos_)),
+                                       "unexpected character '.'; member access is not supported yet");
+                }
+                break;
             case ',':
                 add_token(TokenKind::Comma, start, static_cast<std::uint32_t>(pos_));
                 break;
