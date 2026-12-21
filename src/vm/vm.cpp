@@ -32,6 +32,7 @@ std::string type_of_value(const Value& value) {
     if (std::holds_alternative<StringObj*>(value)) return "String";
     if (std::holds_alternative<ListObj*>(value)) return "List";
     if (std::holds_alternative<EnumObj*>(value)) return "Enum";
+    if (std::holds_alternative<ResultObj*>(value)) return "Result";
     return "Instance";
 }
 
@@ -710,6 +711,45 @@ std::expected<void, RuntimeError> Vm::run() {
                 const auto extra = static_cast<std::size_t>(callee.local_count - argc);
                 stack_.resize(stack_.size() + extra, Value{Unit{}});
                 frames_.push_back(Frame{static_cast<std::size_t>(callee_index), 0, base});
+                break;
+            }
+            case OpCode::MakeResult: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in MakeResult");
+                }
+                if (instruction.a != 0 && instruction.a != 1) {
+                    return invalid("invalid MakeResult tag");
+                }
+                Value payload = std::move(stack_.back());
+                stack_.pop_back();
+                ResultObj* result = heap_.allocate_result(instruction.a == 0, std::move(payload));
+                stack_.push_back(Value{result});
+                break;
+            }
+            case OpCode::ResultIsOk: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in ResultIsOk");
+                }
+                Value value = std::move(stack_.back());
+                stack_.pop_back();
+                ResultObj* result = as_result(value);
+                if (result == nullptr) {
+                    return invalid("ResultIsOk on a non-Result value");
+                }
+                stack_.push_back(Value{result->ok});
+                break;
+            }
+            case OpCode::ResultPayload: {
+                if (stack_.empty()) {
+                    return invalid("stack underflow in ResultPayload");
+                }
+                Value value = std::move(stack_.back());
+                stack_.pop_back();
+                ResultObj* result = as_result(value);
+                if (result == nullptr) {
+                    return invalid("ResultPayload on a non-Result value");
+                }
+                stack_.push_back(std::move(result->payload));
                 break;
             }
             case OpCode::CallBuiltin: {

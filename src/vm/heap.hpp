@@ -11,7 +11,7 @@
 
 namespace vela {
 
-enum class GcKind : std::uint8_t { String, List, Instance, Enum };
+enum class GcKind : std::uint8_t { String, List, Instance, Enum, Result };
 
 // Base class for every heap object. Objects are owned by Heap and addressed by
 // non-owning pointers inside Values; the collector frees unreachable objects.
@@ -77,6 +77,17 @@ public:
           display(std::move(display)) {}
 };
 
+// A Result<T, E> value: either Ok(payload) or Err(payload). The payload is a
+// runtime Value enforced by the type checker and traced by the GC.
+class ResultObj final : public GcObject {
+public:
+    bool ok = true;
+    Value payload;
+
+    ResultObj(bool ok, Value payload)
+        : GcObject(GcKind::Result), ok(ok), payload(std::move(payload)) {}
+};
+
 // A precise, non-moving mark-and-sweep heap.
 //
 // Collection is driven by the VM at instruction boundaries: the VM calls
@@ -97,6 +108,7 @@ public:
     InstanceObj* allocate_instance(int class_id, std::size_t field_count, std::string type_name,
                                    bool is_record);
     EnumObj* allocate_enum(int enum_index, int value_index, std::string display);
+    ResultObj* allocate_result(bool ok, Value payload);
 
     // Marks everything reachable from the roots visited by `visit_roots`, then
     // frees unmarked objects. `visit_roots` must call `mark()` for every root.
@@ -160,6 +172,15 @@ inline EnumObj* as_enum(const Value& value) {
 
 inline bool is_enum(const Value& value) {
     return as_enum(value) != nullptr;
+}
+
+inline ResultObj* as_result(const Value& value) {
+    auto* slot = std::get_if<ResultObj*>(&value);
+    return slot == nullptr ? nullptr : *slot;
+}
+
+inline bool is_result(const Value& value) {
+    return as_result(value) != nullptr;
 }
 
 // Value formatting for print/println and string interpolation.

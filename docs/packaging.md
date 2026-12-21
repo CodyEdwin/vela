@@ -150,7 +150,7 @@ inputs. The archive contains:
 
 ```
 Manifest-Version: 1.0
-Vela-Version: 0.15.0-dev
+Vela-Version: 0.16.0-dev
 Package-Name: com.example.app
 Package-Version: 1.2.3
 Main-Function: com.example.app.main
@@ -164,7 +164,7 @@ versions.
 
 The artifact is a little-endian binary file:
 
-- Magic `VELC`, version `u32` (currently `3`; earlier versions are rejected as incompatible).
+- Magic `VELC`, version `u32` (currently `4`; earlier versions are rejected as incompatible).
 - Functions: name, arity, local count, source file id, return type, constant pool,
   instruction stream (`opcode:u8, a:i32, b:i32, offset:u32`).
 - Classes: name, record flag, parent index, field count, constructor arity/index,

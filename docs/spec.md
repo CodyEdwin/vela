@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.15 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.16 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -6,8 +6,9 @@ type-first Java-style declarations, required semicolons, functions without a
 interfaces with multiple interface inheritance, enums, records, sealed types,
 `match` expressions with class/interface type patterns, binding patterns, and
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
-tests and casts (`is`/`as`), flow-sensitive null safety (`T?`, `null`, `!`),
-lists, loops, and the built-in error primitives. It is the normative reference for what `vela` accepts
+tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
+propagation, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
 Diagnostics referenced by code are listed in [`diagnostics.md`](diagnostics.md).
@@ -169,11 +170,12 @@ Void main() {
 | `Bool` | `true` or `false`. |
 | `String` | Immutable UTF-8 byte sequence. |
 | `List<T>` | Mutable, growable sequence of `T`. See §5.5. |
+| `Result<T, E>` | Immutable success (`Ok`) or failure (`Err`) value carrying a `T` or `E` payload. See §5.10. |
 | class type | Nominal type named by a `class` declaration. Values are references to GC-managed instances. |
 | interface type | Nominal type named by an `interface` declaration. Values reference implementing class instances. |
 | enum type | Nominal type named by an `enum` declaration. Values are the enum's named constants. See §4.5. |
 | record type | Nominal value type named by a `record` declaration. Values are immutable GC-managed tuples with structural equality and printing. See §4.6. |
-| nullable type `T?` | Either a value of reference type `T` or `null`. Only `String`, `List<T>`, class, interface, enum, and record types can be nullable. See §5.8. |
+| nullable type `T?` | Either a value of reference type `T` or `null`. Only `String`, `List<T>`, `Result<T, E>`, class, interface, enum, and record types can be nullable. See §5.8. |
 | `Void` | No-value return type of functions and builtins. Only allowed as a function return type. |
 
 Rules:
@@ -188,23 +190,28 @@ Rules:
   written in source. A `Never` expression is assignable to every type, and an
   expression statement whose expression has type `Never` counts as a return path
   for return-path checking.
-- Printable types are `Int`, `Bool`, `String`, `List<T>`, enum types, and record
-  types (lists print their elements recursively; enum values print as
+- Printable types are `Int`, `Bool`, `String`, `List<T>`, `Result<T, E>`, enum
+  types, and record types (lists print their elements recursively; results print
+  as `Ok(payload)`/`Err(payload)` recursively; enum values print as
   `Enum.Value`; records print as `Name(field, ...)`). Nullable types are not
   directly printable; narrow or unwrap them first. `==`/`!=` are defined for
   `Int`, `Bool`, `String`, enum types, and record types, plus `null` tests and
-  same-base nullable comparisons as described in §5.8; lists and
-  class/interface instances reject equality (`T005`).
+  same-base nullable comparisons as described in §5.8; lists, `Result` values,
+  and class/interface instances reject equality (`T005`).
 - A trailing `?` marks a reference type as nullable (`String?`, `Point?`,
-  `List<Int>?`, `Color?`, `Note?`). `?` on `Int`, `Bool`, `Void`, or a non-type
-  is `T036`. Nullable element types are allowed (`List<String?>`).
+  `List<Int>?`, `Result<Int, String>?`, `Color?`, `Note?`). `?` on `Int`, `Bool`,
+  `Void`, or a non-type is `T036`. Nullable element types are allowed
+  (`List<String?>`, `Result<Int?, String>`).
 - The `null` literal has the internal type `Null`, which is assignable only to
   nullable reference types (§3.1).
-- Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`. `List` requires
-  exactly one type argument (`List<Int>`); other built-in types take none; class,
-  interface, enum, and record types take none (`T003`). Type names can nest and
-  may be package-qualified: `List<List<Int>>`, `List<Shape>`, `List<Color>`,
-  `com.example.util.Point`, `List<com.example.util.Point?>`.
+- Built-in type names: `Int`, `Bool`, `String`, `Void`, `List`, `Result`.
+  `List` requires exactly one type argument (`List<Int>`), `Result` requires
+  exactly two (`Result<Int, String>`), and neither payload may be `Void`
+  (`T003`/`T013`); other built-in types take none; class, interface, enum, and
+  record types take none (`T003`). Type names can nest and may be
+  package-qualified: `List<List<Int>>`, `Result<List<Int>, String>`,
+  `List<Shape>`, `List<Color>`, `com.example.util.Point`,
+  `List<com.example.util.Point?>`.
 - A class, interface, enum, or record name becomes a type name, qualified by its
   package when packaged (§2.1). Within a package, top-level names (types,
   functions, builtins, built-in type names) share one namespace:
@@ -227,11 +234,15 @@ Rules:
 - `to` is an interface type and `from` is a class type that implements `to`
   directly, through a superinterface, or through its ancestor chain; or
 - `to` and `from` are class types and `from` is the same class or a descendant
-  (via `extends`) of `to`.
+  (via `extends`) of `to`; or
+- `to` and `from` are `Result<T, E>` types and `from`'s value type is assignable
+  to `to`'s value type and `from`'s error type is assignable to `to`'s error
+  type (payloads are covariant because result payloads are immutable).
 
 A nullable value is never assignable to a non-nullable type (`T001`). All other
 combinations require identical types. `List<T>` is invariant
-(`List<Rect>` is not assignable to `List<Shape>`), though an individual element
+(`List<Rect>` is not assignable to `List<Shape>`) while `Result` payloads are
+covariant; an individual element
 of a `List<Shape>` literal or a `push` to it may be any class implementing
 `Shape`. Assignability is checked for
 variable initializers, assignments, field initializers/assignments, return
@@ -611,7 +622,7 @@ Lowest to highest:
 | 6 | `+`, `-` | left |
 | 7 | `*`, `/`, `%` | left |
 | 8 | unary `-`, `!` | right |
-| 9 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion) | left-to-right |
+| 9 | postfix: literals/names/calls/`(...)`/`[...]` literals, then `[index]`, `.field`, `.method(args)`, `!` (non-null assertion), `?` (error propagation) | left-to-right |
 
 ### 5.2 Operators
 
@@ -762,6 +773,10 @@ String shapeName(Shape shape) {
   - **binding pattern:** a bare identifier `name` matches any value and binds the
     scrutinee to immutable local `name` (type = scrutinee type). It is a
     catch-all like `_` but keeps the value.
+  - **result patterns:** `Ok(name)` and `Err(name)` match a `Result<T, E>`
+    scrutinee by variant and bind `name` to the immutable payload with static
+    type `T` or `E`; `Ok(_)`/`Err(_)` match the variant without binding. See
+    §5.10.
   - **wildcard** `_`.
   Pattern bindings are immutable locals scoped to their arm guard and
   expression; duplicate binding names in one arm are not an issue because an
@@ -795,7 +810,9 @@ String shapeName(Shape shape) {
   - guarded arms do not count as coverage: a guarded arm never makes a later
     arm unreachable (guarded duplicates and subtypes after guarded supertypes
     remain reachable), but an earlier unguarded arm that already covers the
-    pattern still makes a later guarded arm unreachable (`T032`).
+    pattern still makes a later guarded arm unreachable (`T032`);
+  - `Ok`/`Err` patterns require a `Result<T, E>` scrutinee (`T032` otherwise)
+    and follow the same duplicate/guard rules independently for each variant.
 - The scrutinee is evaluated once. Arms are tested top to bottom; the first
   arm whose pattern matches and whose guard (if any) evaluates to `true` has its
   expression evaluated and becomes the result. Evaluation is lazy: guards are
@@ -809,11 +826,14 @@ String shapeName(Shape shape) {
   result type and do not determine the common type. If every arm is `Never`, the
   match has type `Never` (or the expected type when one is known).
 - Exhaustiveness is required (`T033`); guarded arms never contribute to
-  coverage (a guarded catch-all, literal, enum value, or subtype does not count
-  as covered — follow it with an unguarded arm or catch-all):
+  coverage (a guarded catch-all, literal, enum value, subtype, `Ok`, or `Err`
+  does not count as covered — follow it with an unguarded arm or catch-all):
   - `Bool`: must cover `true` and `false`, or include a catch-all;
   - enum: must cover every enum value, or include a catch-all;
   - `Int` and `String`: must include a catch-all (`_`/binding);
+  - `Result<T, E>`: must cover both `Ok(...)` and `Err(...)` with unguarded
+    patterns, or include a catch-all; missing variants report
+    `non-exhaustive match on Result: missing Ok` / `Err` / `Ok, Err`;
   - unsealed class/interface: must include a catch-all unless a type pattern
     matches the entire scrutinee type (a pattern of the same type covers all
     values);
@@ -924,7 +944,8 @@ if (animal is Dog) {
   `(a + 1) as Int`; `a as Animal as Dog` casts left to right.
 - **Operand and target types:** both must have nominal reference types: class
   (including records), interface, or enum (`T040` otherwise; `Int`, `Bool`,
-  `String`, `List<T>`, `Void`, and `null` operands/targets are not nominal).
+  `String`, `List<T>`, `Result<T, E>`, `Void`, and `null` operands/targets are not
+  nominal).
   The operand may be nullable, and `as` targets may be nullable (`Dog?`, which
   includes null); `is` targets must be non-nullable (`T040` for `is Dog?`).
 - **Static possibility (`T040`):** a test/cast is allowed when the operand and
@@ -949,6 +970,101 @@ if (animal is Dog) {
 - `as` can be chained (`value as Animal as Dog`), with each cast checked at
   runtime. `is`/`as` never mutate the value; they operate on the existing
   reference.
+
+### 5.10 Result and error propagation
+
+```
+enum ParseError { Empty, Negative }
+
+Result<Int, ParseError> parse(Int n) {
+    if (n < 0) {
+        return Err(ParseError.Negative);
+    }
+    if (n == 0) {
+        return Err(ParseError.Empty);
+    }
+    return Ok(n);
+}
+
+Result<Int, ParseError> parseDouble(Int a, Int b) {
+    Int x = parse(a)?;
+    Int y = parse(b)?;
+    return Ok(x + y);
+}
+
+String describe(Result<Int, ParseError> result) {
+    return match (result) {
+        Ok(value) if value > 10 => "big:{value}",
+        Ok(value) => "ok:{value}",
+        Err(error) if error == ParseError.Negative => "negative",
+        Err(error) => "empty",
+    };
+}
+```
+
+- **Type:** `Result<T, E>` is a built-in immutable result type with success
+  payload type `T` and error payload type `E` (two type arguments, neither
+  `Void`; `T003`/`T013`). `Result<T, E>?` is a nullable result and behaves like
+  other nullable references for null tests, `!`, and `T036`/`T001`; `match` and
+  `?` require a non-nullable result (unwrap or narrow first). Both payloads may
+  themselves be nullable or generic (for example `Result<Int?, String>` or
+  `Result<Result<Int, String>, String>`).
+- **Constructors:** `Ok(expr)` and `Err(expr)` each take exactly one payload
+  expression (`T004` otherwise) and are valid only in a `Result<T, E>` expected
+  context (variable/field initializer, assignment, return, argument, list
+  element, match arm, or nested constructor payload). The payload is checked
+  against `T`/`E` (`T001` mismatch; `T011` for a `Void` payload) and the
+  expression has the non-nullable type `Result<T, E>` from that context, so
+  `Result<Animal, String> r = Ok(Dog());` and
+  `Result<Int, String>? maybe = Ok(1);` both work. Without a result context,
+  or with a non-result context, `Ok(...)`/`Err(...)` report `T041` (cannot infer
+  the result type / requires a Result context). `Ok` and `Err` are reserved
+  builtin names (`T009`).
+- **Covariance:** `Result<T1, E1>` is assignable to `Result<T2, E2>` when `T1`
+  is assignable to `T2` and `E1` is assignable to `E2` (payloads are immutable);
+  this lets a narrow success/error result widen to a supertype result without
+  runtime checks.
+- **Printing and equality:** `Result` values are printable with `print`,
+  `println`, `toString`, and interpolation as `Ok(payload)` or `Err(payload)`
+  recursively (a payload that is a class instance renders `<instance>` as in
+  lists). `==`/`!=` are not defined on `Result` (`T005`); use `match`, and
+  nullable results support null tests/same-base nullable comparisons (§5.8).
+- **Patterns:** `match` on `Result<T, E>` supports `Ok(name)`/`Err(name)` and
+  `Ok(_)`/`Err(_)`, including pattern guards. `Ok(name)` binds `T` and
+  `Err(name)` binds `E` (immutable locals scoped to the guard and arm value).
+  Exhaustiveness requires unguarded `Ok` and `Err` arms or a catch-all;
+  guarded arms do not count as coverage or make later arms unreachable
+  (§5.7). Matching a non-`Result` scrutinee with `Ok`/`Err` is `T032`;
+  nullable result scrutinees are not matchable (`T031`).
+- **Error propagation `?`:** postfix `expr?` is valid when:
+  1. `expr` has non-nullable type `Result<T, E>` (`T041` otherwise, including
+     nullable or non-result operands), and
+  2. the enclosing function's declared return type is non-nullable
+     `Result<U, F>` with `E` assignable to `F` (`T041` otherwise; `?` is not
+     allowed in `Void`, non-result, nullable-result, or field-initializer
+     contexts).
+  Its static result type is `T`. Evaluation evaluates `expr`; if the result is
+  `Ok(payload)`, `?` produces `payload` and evaluation continues; if it is
+  `Err(error)`, the enclosing function immediately returns that `Err` result
+  value (an effective early `return`, preserving the original error payload and
+  discarding any outer temporaries/arguments already evaluated). Thus
+  `Ok(1)?` yields `1`, `Err("x")?` returns `Err("x")`, and chained statements
+  such as `Int y = parse(b)?;` do not evaluate later subexpressions after a
+  failure. `?` binds as a postfix operator alongside `!` (for example
+  `10 + parse(a)? * 2` means `10 + ((parse(a)?) * 2)`), can appear inside
+  conditions, guards, match arms, and nested calls, and a successful `?` does
+  not itself create a runtime error code. `Err` propagation carries the runtime
+  result object unchanged, so covariant error payloads remain type-safe.
+- **Runtime representation:** results are GC-managed immutable objects with a
+  variant tag and one payload value; the GC traces payloads. Constructors and
+  `?`/patterns use `MakeResult`, `ResultIsOk`, and `ResultPayload` bytecode
+  operations; malformed bytecode (bad tag, wrong stack, non-result value) is
+  `R090`. `VELC` artifact version 4 serializes both result payload types.
+- **Diagnostics:** `T041` covers invalid `Ok`/`Err` context and invalid `?`
+  usage (non-result/nullable operand, non-result-returning function, or error
+  type mismatch); `T003`/`T013` cover invalid result types; `T004`/`T001`/`T011`
+  cover constructor arity/payloads; `T005` covers result equality; `T031`/`T032`/
+  `T033` cover result matching.
 
 ## 6. Statements
 
@@ -1005,17 +1121,21 @@ an expression; see §5.7).
 - `assert(condition)` evaluates a `Bool`; returns `Void` when `true`, aborts with
   runtime error `R005` (`assertion failed`) when `false`. Assertions are not
   stripped in any build mode.
+- `Ok(value)` / `Err(value)` construct a `Result<T, E>` value in an expected
+  `Result<T, E>` context (§5.10); they are built-in constructors rather than
+  ordinary function calls.
 - Argument/type errors: wrong argument count is `T004`; wrong argument type is
   `T001`.
 - Formatting: `Int` decimal with `-` for negatives; `Bool` `true`/`false`;
-  `String` raw without quotes; `List` as `[elem, elem, ...]` recursively; enum
+  `String` raw without quotes; `List` as `[elem, elem, ...]` recursively;
+  `Result` as `Ok(payload)`/`Err(payload)` recursively; enum
   values as `EnumName.Value`; records as `Name(component, ...)` recursively;
   nullable values that are `null` render as `null` inside lists and records.
   Nullable values passed directly to `print`/`println`/`toString` are rejected
   (`T001`) until narrowed or unwrapped.
 - Reserved builtin names (cannot be user function/class/interface/enum/record
   names; `T009`): `print`, `println`, `toString`, `len`, `push`, `panic`,
-  `assert`.
+  `assert`, `Ok`, `Err`. `Result` is a reserved built-in type name.
 
 ## 8. Program entry point
 
@@ -1053,8 +1173,8 @@ Not implemented yet: user-defined generics, a named `module` system beyond
 packages, static members,
 secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
 `Map` and other collections, string indexing/slicing, closures/first-class
-functions, field-level flow-narrowing, smart casts, `Result`/`?`,
-exceptions, concurrency, reflection, test blocks, dependency resolution,
+functions, field-level flow-narrowing, smart casts, exceptions, concurrency,
+reflection, test blocks, dependency resolution,
 formatter, and metaprogramming.
 
 ## 11. Change control

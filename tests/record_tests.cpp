@@ -69,7 +69,7 @@ TEST_CASE(sema_record_usage_errors) {
     CHECK(any_message_contains(bag, "operator '==' expects operands of the same type, found Point and Box"));
     CHECK(any_message_contains(bag, "operator '==' expects operands of the same type, found Point and Int"));
     CHECK(any_message_contains(bag, "operator '==' expects operands of the same type, found Box and Box"));
-    CHECK(any_message_contains(bag, "println expects Int, Bool, String, List, Enum, or Record, found Box"));
+    CHECK(any_message_contains(bag, "println expects Int, Bool, String, List, Result, Enum, or Record, found Box"));
 }
 
 TEST_CASE(sema_record_declaration_errors) {

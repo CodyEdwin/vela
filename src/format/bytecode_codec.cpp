@@ -10,7 +10,7 @@ namespace vela {
 
 namespace {
 
-constexpr std::uint32_t kVersion = 3;
+constexpr std::uint32_t kVersion = 4;
 constexpr unsigned char kMagic[4] = {'V', 'E', 'L', 'C'};
 constexpr std::uint32_t kMaxItems = 10000000U;
 constexpr int kMaxTypeDepth = 64;
@@ -48,6 +48,9 @@ void put_type(std::string& out, const Type& type) {
     put_string(out, type.class_name);
     if (type.kind == TypeKind::List) {
         put_type(out, type.element_type());
+    } else if (type.kind == TypeKind::Result) {
+        put_type(out, type.result_value_type());
+        put_type(out, type.result_error_type());
     }
 }
 
@@ -183,6 +186,14 @@ Type read_type(Reader& reader, int depth) {
             return Type::error();
         }
         type.element = std::make_shared<Type>(std::move(element));
+    } else if (type.kind == TypeKind::Result) {
+        Type success = read_type(reader, depth + 1);
+        Type error = read_type(reader, depth + 1);
+        if (!reader.ok()) {
+            return Type::error();
+        }
+        type.element = std::make_shared<Type>(std::move(success));
+        type.error_element = std::make_shared<Type>(std::move(error));
     }
     return type;
 }
@@ -370,7 +381,7 @@ std::optional<CompiledArtifact> decode_artifact(std::string_view bytes, std::str
             if (!body.ok()) {
                 break;
             }
-            if (op > static_cast<std::uint8_t>(OpCode::CastInstance)) {
+            if (op > static_cast<std::uint8_t>(OpCode::ResultPayload)) {
                 body.fail("invalid opcode in bytecode");
                 break;
             }

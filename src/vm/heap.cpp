@@ -43,6 +43,14 @@ EnumObj* Heap::allocate_enum(int enum_index, int value_index, std::string displa
     return raw;
 }
 
+ResultObj* Heap::allocate_result(bool ok, Value payload) {
+    auto object = std::make_unique<ResultObj>(ok, std::move(payload));
+    ResultObj* raw = object.get();
+    bytes_allocated_ += object_size(*raw);
+    objects_.push_back(std::move(object));
+    return raw;
+}
+
 std::size_t Heap::object_size(const GcObject& object) {
     switch (object.kind) {
         case GcKind::String: {
@@ -62,6 +70,8 @@ std::size_t Heap::object_size(const GcObject& object) {
             const auto& enum_value = static_cast<const EnumObj&>(object);
             return sizeof(EnumObj) + enum_value.display.capacity();
         }
+        case GcKind::Result:
+            return sizeof(ResultObj);
     }
     return sizeof(GcObject);
 }
@@ -89,6 +99,10 @@ void Heap::mark(const Value& value) {
     }
     if (const auto* enum_value = std::get_if<EnumObj*>(&value)) {
         mark_object(*enum_value);
+        return;
+    }
+    if (const auto* result = std::get_if<ResultObj*>(&value)) {
+        mark_object(*result);
     }
 }
 
@@ -115,6 +129,11 @@ void Heap::trace_worklist() {
             }
             case GcKind::Enum:
                 break;
+            case GcKind::Result: {
+                auto& result = static_cast<ResultObj&>(*object);
+                mark(result.payload);
+                break;
+            }
         }
     }
 }
@@ -211,6 +230,17 @@ std::string format_value(const Value& value, int depth) {
     if (const auto* enum_value = std::get_if<EnumObj*>(&value)) {
         return *enum_value == nullptr ? std::string("<enum>") : (*enum_value)->display;
     }
+    if (const auto* result = std::get_if<ResultObj*>(&value)) {
+        ResultObj* object = *result;
+        if (object == nullptr) {
+            return "<result>";
+        }
+        const std::string prefix = object->ok ? "Ok(" : "Err(";
+        if (depth >= 8) {
+            return prefix + "...)";
+        }
+        return prefix + format_value(object->payload, depth + 1) + ")";
+    }
     return {};
 }
 
@@ -260,6 +290,9 @@ bool values_equal_at(const Value& lhs, const Value& rhs, int depth) {
         }
         return (*left)->enum_index == right->enum_index &&
                (*left)->value_index == right->value_index;
+    }
+    if (const auto* left = std::get_if<ResultObj*>(&lhs)) {
+        return *left == std::get<ResultObj*>(rhs);
     }
     return lhs == rhs;
 }

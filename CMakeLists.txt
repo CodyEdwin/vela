@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.15.0 LANGUAGES CXX)
+project(vela VERSION 0.16.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -97,6 +97,7 @@ add_executable(vela_tests
     tests/default_methods_tests.cpp
     tests/top_level_visibility_tests.cpp
     tests/pattern_guards_tests.cpp
+    tests/result_tests.cpp
     tests/type_tests_tests.cpp
 )
 vela_configure_target(vela_tests)

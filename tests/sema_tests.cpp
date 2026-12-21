@@ -296,7 +296,7 @@ TEST_CASE(sema_checks_builtin_calls) {
     CHECK_EQ(count_code(bag, "T001"), 1U);
     CHECK(any_message_contains(bag, "println expects 0 or 1 arguments, found 2"));
     CHECK(any_message_contains(bag, "print expects 1 argument, found 0"));
-    CHECK(any_message_contains(bag, "print expects Int, Bool, String, List, Enum, or Record, found Void"));
+    CHECK(any_message_contains(bag, "print expects Int, Bool, String, List, Result, Enum, or Record, found Void"));
 }
 
 TEST_CASE(sema_allows_forward_references) {
@@ -373,7 +373,7 @@ TEST_CASE(sema_rejects_invalid_interpolation) {
         "}\n");
     CHECK_EQ(count_code(bag, "T001"), 2U);
     CHECK_EQ(count_code(bag, "T004"), 2U);
-    CHECK(any_message_contains(bag, "toString expects Int, Bool, String, List, Enum, or Record, found Void"));
+    CHECK(any_message_contains(bag, "toString expects Int, Bool, String, List, Result, Enum, or Record, found Void"));
     CHECK(any_message_contains(bag, "toString expects 1 argument, found 0"));
     CHECK(any_message_contains(bag, "toString expects 1 argument, found 2"));
 }

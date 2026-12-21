@@ -39,7 +39,9 @@ enum class HirExprKind {
     Match,
     NonNull,
     Is,
-    As
+    As,
+    ResultConstruct,
+    Try
 };
 
 struct HirExpr {
@@ -92,6 +94,21 @@ struct HirIsTest final : HirExpr {
           operand(std::move(operand)),
           target_kind(target_kind),
           target_index(target_index) {}
+};
+
+struct HirResultConstruct final : HirExpr {
+    bool is_ok = true;
+    HirExprPtr payload;
+    HirResultConstruct(Span span, Type type, bool is_ok, HirExprPtr payload)
+        : HirExpr(HirExprKind::ResultConstruct, type, span),
+          is_ok(is_ok),
+          payload(std::move(payload)) {}
+};
+
+struct HirTry final : HirExpr {
+    HirExprPtr operand;
+    HirTry(Span span, Type type, HirExprPtr operand)
+        : HirExpr(HirExprKind::Try, type, span), operand(std::move(operand)) {}
 };
 
 struct HirAsCast final : HirExpr {
@@ -194,7 +211,17 @@ struct HirEnumValue final : HirExpr {
 };
 
 struct HirPattern {
-    enum class Kind { Wildcard, IntLit, BoolLit, StringLit, EnumValue, Type, Binding };
+    enum class Kind {
+        Wildcard,
+        IntLit,
+        BoolLit,
+        StringLit,
+        EnumValue,
+        Type,
+        Binding,
+        ResultOk,
+        ResultErr
+    };
 
     Kind kind = Kind::Wildcard;
     Span span;

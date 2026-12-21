@@ -26,7 +26,7 @@ vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
 - `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
   lowering).
 - `src/format`: `archive` (stored ZIP `.vpk` reader/writer), `bytecode_codec`
-  (`VELC` v1 artifact encode/decode plus source snapshots), `manifest`
+  (`VELC` v4 artifact encode/decode plus source snapshots), `manifest`
   (`META-INF/MANIFEST.MF` and `vela.toml` parsers).
 - `src/middle`: `packages` (package/import resolution and qualified-name
   rewriting), `project` (source/classpath/.vpk loader with package validation),
@@ -132,10 +132,17 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
 - `&&` / `||` compile to jumps plus a constant result with short-circuit semantics.
   `if`/`while` use `JumpIfFalse`/`Jump` with absolute instruction indices patched
   after emission.
-- `match` compiles each arm as pattern test (equality or `IsInstance`) followed
-  by binding slots and an optional guard jump: a failing pattern or guard jumps to
-  the next arm, and only a passing arm evaluates its value. Guarded catch-alls do
-  not stop arm compilation; unguarded catch-alls do.
+- `match` compiles each arm as pattern test (equality, `IsInstance`, or
+  `ResultIsOk`) followed by binding slots and an optional guard jump: a failing
+  pattern or guard jumps to the next arm, and only a passing arm evaluates its
+  value. Guarded catch-alls do not stop arm compilation; unguarded catch-alls do.
+- `Result<T, E>` values are GC-managed objects with a variant bool and one
+  payload `Value`; the GC traces the payload. `MakeResult` constructs `Ok`/`Err`,
+  `ResultIsOk` tests the variant, and `ResultPayload` extracts the payload.
+  Postfix `?` compiles to `Dup`, `ResultIsOk`, `JumpIfFalse` to an early `Return`
+  of the original `Err` result object, `ResultPayload` on the success path, and
+  a jump around the early-return branch. VELC v4 serializes both result payload
+  types and validates the new opcode numbers.
 - Every function ends with a default value of its return type and `Return`, so even
   paths sema proved unreachable leave the stack balanced.
 - Constants are deduplicated within a function via `values_equal`.
@@ -236,9 +243,10 @@ vertical slice small and correct, and defers these without changing the pipeline
 - **Call stack limits:** frames live on the host heap (`std::vector<Frame>`), so
   guest recursion does not consume the C++ call stack. There is no configured depth
   or memory limit yet; M6 adds sandbox limits.
-- **Error model:** the `Result`/`?`/`panic` surface syntax is planned for M2/M3.
-  M1 programs report recoverable runtime failures (division by zero) as runtime
-  errors that abort with a diagnostic; there is no catching mechanism.
+- **Error model:** recoverable failures use `Result<T, E>` values with `Ok`/`Err`
+  constructors, `Ok`/`Err` match patterns, and `?` early-return propagation;
+  `panic`/`assert` remain for fatal bugs. There is no exception/unwinding
+  mechanism; runtime errors such as division by zero abort with a diagnostic.
 - **`main` requirement:** `TypeChecker::check` and `compile_program` accept
   `require_main` (default true). The CLI always requires `main`; this parameter is
   what future library/module compilation will use.
@@ -275,8 +283,8 @@ work. Field slots are indices in the instance's `fields` vector.
 
 ## Roadmap hooks
 
-- Remaining M2 (closures, `Result`/`?`/`panic`) extends `ir/value.hpp` with callable
-  objects and HIR/opcodes for closures; the compiler pipeline stays the same.
+- Remaining M2 (closures) extends `ir/value.hpp` with callable objects and
+  HIR/opcodes for closures; the compiler pipeline stays the same.
 - Remaining M3 (interfaces, inheritance, records/enums, pattern matching, null
   safety) adds virtual dispatch/interface tables, nominal subtyping, and nullable
   reference types to `Type` and the runtime class descriptors.

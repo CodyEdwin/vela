@@ -20,6 +20,7 @@ class StringObj;
 class ListObj;
 class InstanceObj;
 class EnumObj;
+class ResultObj;
 
 // Compile-time reference to an enum constant; materialized into an EnumObj.
 struct EnumConstant {
@@ -33,7 +34,7 @@ struct EnumConstant {
 // into the VM's garbage-collected heap; every live Value must be reachable
 // from a GC root at instruction boundaries. Values are cheap to copy.
 using Value = std::variant<Unit, NullValue, std::int64_t, bool, StringObj*, ListObj*,
-                           InstanceObj*, EnumObj*>;
+                           InstanceObj*, EnumObj*, ResultObj*>;
 
 // Compile-time constant payload stored in bytecode. Kept separate from Value
 // so the compiler does not depend on (or allocate into) the runtime heap.

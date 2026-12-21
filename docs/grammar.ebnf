@@ -1,4 +1,4 @@
-(* Vela grammar — Draft 0.15 (M3/M4 in progress)
+(* Vela grammar — Draft 0.16 (M3/M4 in progress)
    Terminals: IDENT, INT, STRING, EOF, punctuation/keywords in quotes.
    Newlines are ordinary whitespace; statements end with ';'. *)
 
@@ -42,8 +42,9 @@ enum_value       = IDENT ;
 record_decl      = "record" IDENT "(" [ record_component { "," record_component } [ "," ] ] ")" ";" ;
 record_component = type IDENT ;
 
-(* Only built-in type names and declared/imported classes/interfaces/enums/records
-   exist; names may be package-qualified. sema validates arity and rejects unknown
+(* Only built-in type names (Int, Bool, String, Void, List, Result) and
+   declared/imported classes/interfaces/enums/records exist; names may be
+   package-qualified. sema validates arity (List 1, Result 2) and rejects unknown
    names. *)
 type             = qualified_name [ "<" type { "," type } ">" ] [ "?" ] ;
 
@@ -95,7 +96,8 @@ unary            = ( "-" | "!" ) unary | postfix ;
 
 postfix          = primary { "[" expression "]"
                            | "." IDENT [ "(" [ arg_list ] ")" ]
-                           | "!" } ;   (* postfix '!' is non-null assertion *)
+                           | "!"
+                           | "?" } ;   (* postfix '!' non-null assertion; '?' error propagation *)
 
 primary          = INT
                  | STRING
@@ -111,6 +113,7 @@ primary          = INT
 
 match_arm        = pattern [ "if" expression ] "=>" expression ;
 pattern          = "_"
+                 | ( "Ok" | "Err" ) "(" ( IDENT | "_" ) ")"   (* result variant pattern *)
                  | [ "-" ] INT
                  | STRING
                  | "true"

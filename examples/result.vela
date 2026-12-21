@@ -1,0 +1,64 @@
+enum ParseError {
+    Empty,
+    Negative,
+    TooBig,
+}
+
+Result<Int, ParseError> parse(Int n) {
+    if (n < 0) {
+        return Err(ParseError.Negative);
+    }
+    if (n > 100) {
+        return Err(ParseError.TooBig);
+    }
+    if (n == 0) {
+        return Err(ParseError.Empty);
+    }
+    return Ok(n);
+}
+
+Result<Int, ParseError> parseTwice(Int a, Int b) {
+    Int x = parse(a)?;
+    Int y = parse(b)?;
+    return Ok(x + y);
+}
+
+Result<Int, ParseError> scaled(Int n, Int factor) {
+    Int value = parse(n)?;
+    return Ok(value * factor);
+}
+
+String describe(Result<Int, ParseError> result) {
+    return match (result) {
+        Ok(value) if value > 50 => "big:{value}",
+        Ok(value) => "ok:{value}",
+        Err(error) if error == ParseError.Negative => "negative",
+        Err(error) if error == ParseError.TooBig => "too-big",
+        Err(error) => "empty",
+    };
+}
+
+Void main() {
+    Result<Int, ParseError> good = parse(12);
+    Result<Int, ParseError> bad = parse(-3);
+    println(good);
+    println(bad);
+    println(describe(good));
+    println(describe(bad));
+
+    println(parseTwice(4, 5));
+    println(parseTwice(4, -1));
+    println(scaled(20, 3));
+    println(scaled(200, 3));
+
+    println(match (good) {
+        Ok(value) if value > 10 => "guarded-ok:{value}",
+        Ok(value) => "small:{value}",
+        Err(error) => "unexpected",
+    });
+
+    Result<Int, ParseError>? maybe = null;
+    println(maybe == null);
+    maybe = Ok(7);
+    println(maybe!);
+}

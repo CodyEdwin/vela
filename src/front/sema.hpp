@@ -214,8 +214,11 @@ private:
     bool check_stmt(const Stmt& stmt, std::vector<HirStmtPtr>& out);
     HirExprPtr check_expr(const Expr& expr, const Type& expected = Type::error());
 
-    HirExprPtr check_call(const CallExpr& call);
-    HirExprPtr check_builtin_call(const CallExpr& call, BuiltinKind builtin);
+    HirExprPtr check_call(const CallExpr& call, const Type& expected);
+    HirExprPtr check_builtin_call(const CallExpr& call, BuiltinKind builtin,
+                                  const Type& expected);
+    HirExprPtr check_result_construct(const CallExpr& call, bool is_ok, const Type& expected);
+    HirExprPtr check_try(const TryExpr& expr);
     HirExprPtr check_binary(const BinaryExpr& binary);
     HirExprPtr check_unary(const UnaryExpr& unary);
     HirExprPtr check_list_literal(const ListLitExpr& list, const Type& expected);

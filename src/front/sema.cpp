@@ -71,6 +71,12 @@ std::optional<BuiltinKind> builtin_kind(std::string_view name) {
     if (name == "assert") {
         return BuiltinKind::Assert;
     }
+    if (name == "Ok") {
+        return BuiltinKind::Ok;
+    }
+    if (name == "Err") {
+        return BuiltinKind::Err;
+    }
     return std::nullopt;
 }
 
@@ -79,7 +85,7 @@ std::string plural_arguments(std::size_t count) {
 }
 
 const char* printable_types() {
-    return "Int, Bool, String, List, Enum, or Record";
+    return "Int, Bool, String, List, Result, Enum, or Record";
 }
 
 std::string package_of(const std::string& qualified_name) {
@@ -215,7 +221,8 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
 namespace {
 
 bool is_builtin_type_name(const std::string& name) {
-    return name == "Int" || name == "Bool" || name == "String" || name == "Void" || name == "List";
+    return name == "Int" || name == "Bool" || name == "String" || name == "Void" ||
+           name == "List" || name == "Result";
 }
 
 } // namespace
@@ -1709,6 +1716,10 @@ bool TypeChecker::is_assignable(const Type& from, const Type& to) const {
     if (from.is_nullable_reference() || to.is_nullable()) {
         return false; // a nullable value cannot flow into a non-nullable type
     }
+    if (to.kind == TypeKind::Result && from.kind == TypeKind::Result) {
+        return is_assignable(from.result_value_type(), to.result_value_type()) &&
+               is_assignable(from.result_error_type(), to.result_error_type());
+    }
     if (to.is_interface() && from.is_interface()) {
         return interface_extends(from.class_name, to.class_name);
     }
@@ -2085,6 +2096,18 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
             return std::nullopt;
         }
         resolved = Type::list_of(*element);
+    } else if (ref.name == "Result") {
+        if (ref.args.size() != 2) {
+            diagnostics_.error("T003", ref.span,
+                               "type 'Result' requires exactly two type arguments, e.g. Result<Int, String>");
+            return std::nullopt;
+        }
+        std::optional<Type> success = resolve_type(ref.args[0], false);
+        std::optional<Type> error = resolve_type(ref.args[1], false);
+        if (!success || !error) {
+            return std::nullopt;
+        }
+        resolved = Type::result_of(*success, *error);
     } else if (const auto class_found = class_index_.find(ref.name);
                class_found != class_index_.end()) {
         if (!ref.args.empty()) {
@@ -2108,7 +2131,7 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         }
         resolved = Type::enum_type(ref.name);
     } else {
-        std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List"};
+        std::vector<std::string> candidates = {"Int", "Bool", "String", "Void", "List", "Result"};
         for (const std::string& class_name : class_names()) {
             candidates.push_back(class_name);
         }
@@ -2131,7 +2154,7 @@ std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_voi
         if (!resolved.can_be_nullable()) {
             diagnostics_.error("T036", ref.span,
                                "type '" + resolved.name() +
-                                   "?' is invalid: only String, List, class, interface, enum, and "
+                                   "?' is invalid: only String, List, Result, class, interface, enum, and "
                                    "record types can be nullable");
             return std::nullopt;
         }
@@ -2991,7 +3014,9 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
         case ExprKind::Binary:
             return check_binary(static_cast<const BinaryExpr&>(expr));
         case ExprKind::Call:
-            return check_call(static_cast<const CallExpr&>(expr));
+            return check_call(static_cast<const CallExpr&>(expr), expected);
+        case ExprKind::Try:
+            return check_try(static_cast<const TryExpr&>(expr));
         case ExprKind::ListLit:
             return check_list_literal(static_cast<const ListLitExpr&>(expr), expected);
         case ExprKind::Index:
@@ -3321,12 +3346,13 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
         } else if (scrutinee_type.is_enum()) {
             enum_info = find_enum(scrutinee_type.class_name);
             matchable = enum_info != nullptr;
-        } else if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
+        } else if (scrutinee_type.is_class() || scrutinee_type.is_interface() ||
+                   scrutinee_type.is_result()) {
             matchable = true;
         } else {
             diagnostics_.error("T031", match.scrutinee->span,
                                "cannot match on a value of type " + scrutinee_type.name() +
-                                   " (matchable: Int, Bool, String, enum, class, interface)");
+                                   " (matchable: Int, Bool, String, enum, class, interface, Result)");
         }
     }
 
@@ -3335,6 +3361,8 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
     std::set<int> covered_enum;
     bool covered_true = false;
     bool covered_false = false;
+    bool covered_ok = false;
+    bool covered_err = false;
     bool wildcard_seen = false;
     bool coverage_complete = false;
     std::vector<Type> seen_type_patterns;
@@ -3386,6 +3414,39 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                 if (!has_guard) {
                     wildcard_seen = true;
                     coverage_complete = true;
+                }
+                break;
+            }
+            case PatternKind::ResultOk:
+            case PatternKind::ResultErr: {
+                const bool is_ok = pattern.kind == PatternKind::ResultOk;
+                hir_pattern.kind =
+                    is_ok ? HirPattern::Kind::ResultOk : HirPattern::Kind::ResultErr;
+                Type binding_type = Type::error();
+                if (matchable) {
+                    if (!scrutinee_type.is_result()) {
+                        diagnostics_.error("T032", pattern.span,
+                                           "match pattern '" + std::string(is_ok ? "Ok" : "Err") +
+                                               "(...)' does not match scrutinee type " +
+                                               scrutinee_type.name());
+                    } else {
+                        bool& covered = is_ok ? covered_ok : covered_err;
+                        if (wildcard_seen || covered) {
+                            unreachable = true;
+                        }
+                        if (!has_guard) {
+                            covered = true;
+                            if (covered_ok && covered_err) {
+                                coverage_complete = true;
+                            }
+                        }
+                        binding_type = is_ok ? scrutinee_type.result_value_type()
+                                             : scrutinee_type.result_error_type();
+                    }
+                }
+                if (!pattern.binding_name.empty() && pattern.binding_name != "_") {
+                    hir_pattern.binding_slot =
+                        declare_local(pattern.binding_name, binding_type, false, pattern.span);
                 }
                 break;
             }
@@ -3622,6 +3683,19 @@ HirExprPtr TypeChecker::check_match(const MatchExpr& match, const Type& expected
                                            missing);
                 }
             }
+        } else if (scrutinee_type.is_result()) {
+            if (!wildcard_seen && !(covered_ok && covered_err)) {
+                std::string missing;
+                if (!covered_ok && !covered_err) {
+                    missing = "Ok, Err";
+                } else if (!covered_ok) {
+                    missing = "Ok";
+                } else {
+                    missing = "Err";
+                }
+                diagnostics_.error("T033", match.span,
+                                   "non-exhaustive match on Result: missing " + missing);
+            }
         } else if (scrutinee_type.is_class() || scrutinee_type.is_interface()) {
             if (!wildcard_seen && !coverage_complete) {
                 if (is_sealed_type(scrutinee_type)) {
@@ -3786,9 +3860,9 @@ HirExprPtr TypeChecker::check_binary(const BinaryExpr& binary) {
     return std::make_unique<HirBinary>(binary.span, result, binary.op, std::move(lhs), std::move(rhs));
 }
 
-HirExprPtr TypeChecker::check_call(const CallExpr& call) {
+HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expected) {
     if (const std::optional<BuiltinKind> builtin = builtin_kind(call.callee)) {
-        return check_builtin_call(call, *builtin);
+        return check_builtin_call(call, *builtin, result_expected);
     }
 
     auto args = std::vector<HirExprPtr>{};
@@ -3990,12 +4064,100 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call) {
     return hir_call;
 }
 
-HirExprPtr TypeChecker::check_builtin_call(const CallExpr& call, BuiltinKind builtin) {
+HirExprPtr TypeChecker::check_result_construct(const CallExpr& call, bool is_ok,
+                                               const Type& expected) {
+    const char* name = is_ok ? "Ok" : "Err";
+    if (call.args.size() != 1) {
+        diagnostics_.error("T004", call.span,
+                           std::string(name) + " expects 1 argument, found " +
+                               std::to_string(call.args.size()));
+        for (const ExprPtr& arg : call.args) {
+            (void)check_expr(*arg);
+        }
+        return std::make_unique<HirErrorExpr>(call.span);
+    }
+    const bool expected_known = expected.is_valid() && !expected.is_error();
+    if (!expected_known || expected.kind != TypeKind::Result) {
+        if (expected_known) {
+            diagnostics_.error("T041", call.span,
+                               std::string("'") + name +
+                                   "(...)' requires a Result<T, E> context, found " +
+                                   expected.name());
+        } else {
+            diagnostics_.error("T041", call.span,
+                               "cannot infer the Result type of '" + std::string(name) +
+                                   "(...)'; add a Result<T, E> annotation");
+        }
+        (void)check_expr(*call.args[0]);
+        return std::make_unique<HirErrorExpr>(call.span);
+    }
+
+    const Type result_type = expected.non_nullable();
+    const Type payload_expected = is_ok ? result_type.result_value_type()
+                                        : result_type.result_error_type();
+    HirExprPtr payload = check_expr(*call.args[0], payload_expected);
+    if (payload->type.is_valid() && !payload->type.is_error()) {
+        if (payload->type.is_unit()) {
+            diagnostics_.error("T011", call.args[0]->span,
+                               "cannot store a Void value in a Result");
+        } else if (!is_assignable(payload->type, payload_expected)) {
+            diagnostics_.error("T001", call.args[0]->span,
+                               std::string(name) + " payload type mismatch: expected " +
+                                   payload_expected.name() + ", found " + payload->type.name());
+        }
+    }
+    return std::make_unique<HirResultConstruct>(call.span, result_type, is_ok,
+                                                std::move(payload));
+}
+
+HirExprPtr TypeChecker::check_try(const TryExpr& expr) {
+    const Type return_type = current_return_type_;
+    const bool return_is_result = return_type.is_valid() && !return_type.is_error() &&
+                                  return_type.kind == TypeKind::Result &&
+                                  !return_type.nullable;
+    HirExprPtr operand = check_expr(*expr.operand,
+                                    return_is_result ? return_type : Type::error());
+    if (!operand->type.is_valid() || operand->type.is_error()) {
+        return std::make_unique<HirErrorExpr>(expr.span);
+    }
+    if (operand->type.kind != TypeKind::Result || operand->type.nullable) {
+        diagnostics_.error("T041", expr.span,
+                           "error propagation '?' requires a non-nullable Result<T, E>, found " +
+                               operand->type.name());
+        return std::make_unique<HirErrorExpr>(expr.span);
+    }
+    if (!return_is_result) {
+        diagnostics_.error("T041", expr.span,
+                           "error propagation '?' can only be used in a function returning "
+                           "Result<T, E>; current return type is " +
+                               (return_type.is_valid() && !return_type.is_error()
+                                    ? return_type.name()
+                                    : std::string("unknown")));
+        return std::make_unique<HirErrorExpr>(expr.span);
+    }
+    if (!is_assignable(operand->type.result_error_type(),
+                       return_type.result_error_type())) {
+        diagnostics_.error("T041", expr.span,
+                           "error propagation '?' error type mismatch: expression has " +
+                               operand->type.result_error_type().name() +
+                               ", but the function returns " + return_type.name());
+        return std::make_unique<HirErrorExpr>(expr.span);
+    }
+    return std::make_unique<HirTry>(expr.span, operand->type.result_value_type(),
+                                    std::move(operand));
+}
+
+HirExprPtr TypeChecker::check_builtin_call(const CallExpr& call, BuiltinKind builtin,
+                                          const Type& expected) {
     auto hir_call = std::make_unique<HirCall>(call.span, Type::unit(), call.callee);
     hir_call->is_builtin = true;
     hir_call->builtin = builtin;
 
     switch (builtin) {
+        case BuiltinKind::Ok:
+            return check_result_construct(call, true, expected);
+        case BuiltinKind::Err:
+            return check_result_construct(call, false, expected);
         case BuiltinKind::Print:
         case BuiltinKind::Println:
         case BuiltinKind::ToString: {

@@ -34,12 +34,13 @@ struct UnitScope {
 
 bool is_builtin_type_name(std::string_view name) {
     return name == "Int" || name == "Bool" || name == "String" || name == "Void" ||
-           name == "List";
+           name == "List" || name == "Result";
 }
 
 bool is_builtin_function(std::string_view name) {
     return name == "print" || name == "println" || name == "toString" || name == "len" ||
-           name == "push" || name == "panic" || name == "assert";
+           name == "push" || name == "panic" || name == "assert" || name == "Ok" ||
+           name == "Err";
 }
 
 std::string join_parts(const std::vector<std::string>& parts, std::size_t count) {
@@ -579,6 +580,9 @@ private:
                 rewrite_type_ref(ctx.unit, as_expr.type);
                 break;
             }
+            case ExprKind::Try:
+                rewrite_expr(ctx, *static_cast<TryExpr&>(expr).operand);
+                break;
             case ExprKind::Unary:
                 rewrite_expr(ctx, *static_cast<UnaryExpr&>(expr).operand);
                 break;
@@ -679,7 +683,9 @@ private:
                     }
                     ctx.scopes.emplace_back();
                     if ((arm.pattern.kind == PatternKind::Type ||
-                         arm.pattern.kind == PatternKind::Binding) &&
+                         arm.pattern.kind == PatternKind::Binding ||
+                         arm.pattern.kind == PatternKind::ResultOk ||
+                         arm.pattern.kind == PatternKind::ResultErr) &&
                         !arm.pattern.binding_name.empty() && arm.pattern.binding_name != "_") {
                         ctx.scopes.back().insert(arm.pattern.binding_name);
                     }

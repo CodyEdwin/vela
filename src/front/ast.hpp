@@ -54,7 +54,8 @@ enum class ExprKind {
     Match,
     NonNull,
     Is,
-    As
+    As,
+    Try
 };
 
 struct Expr {
@@ -90,6 +91,12 @@ struct NonNullExpr final : Expr {
     ExprPtr operand;
     NonNullExpr(Span span, ExprPtr operand)
         : Expr(ExprKind::NonNull, span), operand(std::move(operand)) {}
+};
+
+struct TryExpr final : Expr {
+    ExprPtr operand;
+    TryExpr(Span span, ExprPtr operand)
+        : Expr(ExprKind::Try, span), operand(std::move(operand)) {}
 };
 
 struct IsExpr final : Expr {
@@ -173,7 +180,7 @@ struct MethodCallExpr final : Expr {
           name_span(name_span) {}
 };
 
-enum class PatternKind { Wildcard, IntLit, BoolLit, StringLit, EnumValue, Type, Binding };
+enum class PatternKind { Wildcard, IntLit, BoolLit, StringLit, EnumValue, Type, Binding, ResultOk, ResultErr };
 
 struct Pattern {
     PatternKind kind = PatternKind::Wildcard;

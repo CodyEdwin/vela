@@ -339,6 +339,22 @@ EOF
 )
 check_output "$ROOT/examples/pattern_guards.vela" "$guards_expected"
 
+result_expected=$(cat <<'EOF'
+Ok(12)
+Err(ParseError.Negative)
+ok:12
+negative
+Ok(9)
+Err(ParseError.Negative)
+Ok(60)
+Err(ParseError.TooBig)
+guarded-ok:12
+true
+Ok(7)
+EOF
+)
+check_output "$ROOT/examples/result.vela" "$result_expected"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -416,7 +432,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.15\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.16\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

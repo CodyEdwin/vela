@@ -11,7 +11,9 @@ enum class BuiltinKind : int {
     Len = 3,
     Push = 4,
     Panic = 5,
-    Assert = 6
+    Assert = 6,
+    Ok = 7,
+    Err = 8
 };
 
 } // namespace vela

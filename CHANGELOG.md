@@ -4,6 +4,42 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.16.0-dev: `Result<T, E>` and `?` error propagation
+
+### Added
+
+- **`Result<T, E>` type:** built-in immutable result type with two type
+  arguments (success and error payloads), `Void` payload rejection
+  (`T003`/`T013`), nullable `Result<T, E>?`, invariant-independent covariant
+  payload assignability, recursive `Ok(payload)`/`Err(payload)` printing via
+  `print`/`println`/`toString`/interpolation, and rejection of `==`/`!=`
+  (`T005`). `Result` is a reserved built-in type name.
+- **Constructors:** `Ok(expr)`/`Err(expr)` require a `Result<T, E>` expected
+  context (T041 otherwise), check arity (`T004`), reject `Void` payloads
+  (`T011`), and check payload assignability (`T001`). `Ok`/`Err` are reserved
+  built-in names (`T009`); nested and nullable contexts work
+  (`Result<Animal, String> r = Ok(Dog());`).
+- **Result patterns:** `Ok(name)`/`Err(name)` and `Ok(_)`/`Err(_)` match
+  result variants, bind immutable typed payload locals, and support pattern
+  guards. Exhaustiveness requires unguarded `Ok` and `Err` or a catch-all
+  (`T033` missing `Ok`/`Err`/`Ok, Err`); guarded arms do not count as coverage
+  and earlier unguarded coverage still makes later guarded arms unreachable
+  (`T032`); non-Result scrutinees with result patterns are `T032`.
+- **Error propagation `?`:** postfix `?` requires a non-nullable
+  `Result<T, E>` operand in a function returning non-nullable `Result<U, F>`
+  with `E` assignable to `F` (`T041` otherwise), yields `T` on `Ok`, and
+  returns the original `Err` early on failure. Works in nested expressions,
+  conditions, guards, arguments, and match arms; evaluation order/laziness is
+  preserved.
+- **Runtime/bytecode/codec:** GC-managed `ResultObj` with traced payload,
+  `MakeResult`/`ResultIsOk`/`ResultPayload` opcodes with `R090` malformed
+  stack/tag/non-result validation, codec serialization of both payload types,
+  and `VELC` artifact version bumped to 4.
+- New `tests/result_tests.cpp`, `examples/result.vela` + smoke coverage;
+  updated spec Draft 0.16, grammar, diagnostics (`T041`, `T031`–`T033`,
+  `T036`), packaging, README, AGENTS, architecture; CLI version is now
+  `0.16.0-dev`.
+
 ## [Unreleased] — 0.15.0-dev: match pattern guards
 
 ### Added

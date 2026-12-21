@@ -1471,6 +1471,11 @@ ExprPtr Parser::parse_postfix() {
             expr = std::make_unique<NonNullExpr>(span, std::move(expr));
             continue;
         }
+        if (match(TokenKind::Question)) {
+            const Span span = merge_spans(expr->span, tokens_[pos_ - 1].span);
+            expr = std::make_unique<TryExpr>(span, std::move(expr));
+            continue;
+        }
         if (match(TokenKind::LBracket)) {
             ExprPtr index = parse_expression();
             if (!index) {
@@ -1628,6 +1633,29 @@ ExprPtr Parser::parse_list_literal() {
 std::optional<Pattern> Parser::parse_pattern() {
     const Token& token = peek();
     if (token.kind == TokenKind::Identifier) {
+        if ((token.text == "Ok" || token.text == "Err") &&
+            peek(1).kind == TokenKind::LParen) {
+            const bool is_ok = token.text == "Ok";
+            advance(); // Ok / Err
+            advance(); // '('
+            if (!at(TokenKind::Identifier)) {
+                error_at(peek(), "P002",
+                         "expected a binding name or '_' in '" + token.text + "(...)' pattern");
+                return std::nullopt;
+            }
+            const Token& binding = advance();
+            const Token* close = expect_token(
+                TokenKind::RParen, "P001",
+                "expected ')' after the '" + token.text + "' pattern binding");
+            if (close == nullptr) {
+                return std::nullopt;
+            }
+            Pattern pattern;
+            pattern.kind = is_ok ? PatternKind::ResultOk : PatternKind::ResultErr;
+            pattern.span = merge_spans(token.span, close->span);
+            pattern.binding_name = binding.text;
+            return pattern;
+        }
         if (token.text == "_") {
             advance();
             Pattern pattern;

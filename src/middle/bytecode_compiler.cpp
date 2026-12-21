@@ -427,6 +427,25 @@ void BytecodeCompiler::compile_expr(const HirExpr& expr, FunctionBytecode& out) 
                  as_expr.target_kind + (as_expr.type.nullable ? 10 : 0), offset);
             break;
         }
+        case HirExprKind::ResultConstruct: {
+            const auto& construct = static_cast<const HirResultConstruct&>(expr);
+            compile_expr(*construct.payload, out);
+            emit(out, OpCode::MakeResult, construct.is_ok ? 0 : 1, 0, offset);
+            break;
+        }
+        case HirExprKind::Try: {
+            const auto& try_expr = static_cast<const HirTry&>(expr);
+            compile_expr(*try_expr.operand, out);
+            emit(out, OpCode::Dup, 0, 0, offset);
+            emit(out, OpCode::ResultIsOk, 0, 0, offset);
+            const std::size_t fail_jump = emit_jump(out, OpCode::JumpIfFalse, offset);
+            emit(out, OpCode::ResultPayload, 0, 0, offset);
+            const std::size_t done_jump = emit_jump(out, OpCode::Jump, offset);
+            patch_jump(out, fail_jump, out.code.size());
+            emit(out, OpCode::Return, 0, 0, offset);
+            patch_jump(out, done_jump, out.code.size());
+            break;
+        }
     }
 }
 
@@ -483,6 +502,25 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
             continue;
         }
 
+        if (arm.pattern.kind == HirPattern::Kind::ResultOk ||
+            arm.pattern.kind == HirPattern::Kind::ResultErr) {
+            emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+            emit(out, OpCode::ResultIsOk, 0, 0, offset);
+            std::vector<std::size_t> fail_jumps;
+            fail_jumps.push_back(emit_jump(out,
+                                           arm.pattern.kind == HirPattern::Kind::ResultOk
+                                               ? OpCode::JumpIfFalse
+                                               : OpCode::JumpIfTrue,
+                                           offset));
+            if (arm.pattern.binding_slot >= 0) {
+                emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
+                emit(out, OpCode::ResultPayload, 0, 0, offset);
+                emit(out, OpCode::SetLocal, arm.pattern.binding_slot, 0, offset);
+            }
+            compile_guard_and_value(arm, fail_jumps);
+            continue;
+        }
+
         emit(out, OpCode::GetLocal, match.scrutinee_slot, 0, offset);
         ConstantValue pattern_value;
         switch (arm.pattern.kind) {
@@ -502,6 +540,8 @@ void BytecodeCompiler::compile_match(const HirMatch& match, FunctionBytecode& ou
             case HirPattern::Kind::Wildcard:
             case HirPattern::Kind::Binding:
             case HirPattern::Kind::Type:
+            case HirPattern::Kind::ResultOk:
+            case HirPattern::Kind::ResultErr:
                 break;
         }
         const int constant_index = add_constant(out, pattern_value);
