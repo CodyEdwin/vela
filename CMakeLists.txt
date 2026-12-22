@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.19.0 LANGUAGES CXX)
+project(vela VERSION 0.20.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -43,6 +43,7 @@ vela_configure_target(vela_format)
 target_link_libraries(vela_format PUBLIC vela_common)
 
 add_library(vela_front STATIC
+    src/front/ast_json.cpp
     src/front/token.cpp
     src/front/lexer.cpp
     src/front/parser.cpp
@@ -103,6 +104,7 @@ add_executable(vela_tests
     tests/closure_tests.cpp
     tests/test_blocks_tests.cpp
     tests/stdlib_tests.cpp
+    tests/ast_json_tests.cpp
     tests/type_tests_tests.cpp
 )
 vela_configure_target(vela_tests)

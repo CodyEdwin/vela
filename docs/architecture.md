@@ -23,8 +23,8 @@ vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
   `operators.hpp` (`UnaryOp`, `BinaryOp`), `type.hpp` (`Type`), `hir.hpp` (typed,
   name-resolved HIR), `bytecode.hpp` (opcodes, instruction stream), `value.hpp`
   (runtime `Value`).
-- `src/front`: `token`, `lexer`, `ast`, `parser`, `sema` (type checker + HIR
-  lowering).
+- `src/front`: `token`, `lexer`, `ast`, `ast_json` (pre-sema JSON AST
+  serializer for `vela ast`), `parser`, `sema` (type checker + HIR lowering).
 - `src/format`: `archive` (stored ZIP `.vpk` reader/writer), `bytecode_codec`
   (`VELC` v6 artifact encode/decode plus source snapshots), `manifest`
   (`META-INF/MANIFEST.MF` and `vela.toml` parsers).

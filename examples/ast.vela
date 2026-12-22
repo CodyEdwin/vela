@@ -1,0 +1,37 @@
+interface Named {
+    String name();
+}
+
+class Box(final Int value) implements Named {
+    String name() {
+        return "box:{value}";
+    }
+}
+
+enum Kind {
+    Small,
+    Large,
+}
+
+record Pair(Int left, Int right);
+
+test "ast sample" {
+    assert(true);
+}
+
+String describe(Result<Int, String> result) {
+    Func<Int, Int> twice = (Int x) { return x * 2; };
+    return match (result) {
+        Ok(value) if value > 0 => "ok:{twice(value)}",
+        Ok(value) => "zero",
+        Err(error) => "err:{error}",
+    };
+}
+
+Void main() {
+    List<Int> values = [1, 2, 3];
+    for (Int i in 0..len(values)) {
+        println(values[i]);
+    }
+    println(describe(Ok(4)));
+}

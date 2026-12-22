@@ -4,6 +4,28 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.20.0-dev: JSON AST output
+
+### Added
+
+- **AST serializer:** new front-layer `front/ast_json.{hpp,cpp}` exposing
+  `ast_to_json(const Program&, const SourceManager&)`; deterministic 2-space
+  pretty JSON with insertion-ordered fields, `kind` discriminators for every
+  AST node family (Program, declarations, type refs, statements, expressions,
+  patterns, match arms, lambda params, tests), explicit nulls for optional
+  fields, JSON string escaping, and spans `{file, start:{offset,line,column},
+  end:{offset,line,column}}` (null for invalid spans).
+- **CLI `vela ast <file.vela>`:** parses a single source file without sema,
+  package resolution, classpath, or `main` requirements and writes AST JSON to
+  stdout. Lex/parse errors render normal text or `--json` diagnostics to stderr
+  with exit 1; missing/unreadable files, directories, and `.vpk` inputs exit 2.
+  `--json` continues to control error diagnostic formatting.
+- New `tests/ast_json_tests.cpp` (8 tests, 290 total), `examples/ast.vela`, and
+  smoke checks for AST JSON content, syntax-error text/JSON diagnostics, missing
+  files, and `.vpk` rejection; new `docs/ast-json.md` schema reference; updated
+  spec Draft 0.20 §13, README, AGENTS, architecture, packaging manifest
+  version; CLI version is now `0.20.0-dev`.
+
 ## [Unreleased] — 0.19.0-dev: foundational standard library
 
 ### Added

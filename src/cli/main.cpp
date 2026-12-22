@@ -5,6 +5,9 @@
 #include "format/archive.hpp"
 #include "format/bytecode_codec.hpp"
 #include "format/manifest.hpp"
+#include "front/ast_json.hpp"
+#include "front/lexer.hpp"
+#include "front/parser.hpp"
 #include "middle/pipeline.hpp"
 #include "middle/project.hpp"
 #include "vm/vm.hpp"
@@ -36,6 +39,7 @@ void print_usage(std::ostream& out) {
         << "  run <file.vela|file.vpk>    Compile and run a program or run a package\n"
         << "  check <file.vela|file.vpk>  Type-check/validate without running\n"
         << "  test <file.vela|file.vpk>   Compile and run top-level test blocks\n"
+        << "  ast <file.vela>             Parse a source file and print its AST as JSON\n"
         << "  build [file.vela|dir]       Compile and package into a .vpk archive\n"
         << "  list <file.vpk>             List the entries in a .vpk archive\n"
         << "  version                     Print the version\n"
@@ -371,6 +375,40 @@ std::string json_quote(const std::string& value) {
     return out;
 }
 
+int command_ast(const std::string& path, bool json) {
+    if (has_suffix(path, ".vpk")) {
+        std::cerr << "vela: 'ast' expects a .vela source file, not a .vpk archive\n";
+        return 2;
+    }
+    std::error_code ec;
+    if (fs::is_directory(path, ec)) {
+        std::cerr << "vela: cannot read '" << path << "': is a directory\n";
+        return 2;
+    }
+    std::string read_error;
+    std::optional<std::string> text = read_text_file(path, read_error);
+    if (!text) {
+        std::cerr << "vela: cannot read '" << path << "': " << read_error << "\n";
+        return 2;
+    }
+    vela::SourceManager sources;
+    const vela::FileId file = sources.add(path, *text);
+    vela::DiagnosticBag diagnostics;
+    vela::Lexer lexer(file, sources.get(file).text, diagnostics);
+    std::vector<vela::Token> tokens = lexer.tokenize();
+    vela::Program program;
+    if (!diagnostics.has_errors()) {
+        vela::Parser parser(tokens, diagnostics);
+        program = parser.parse_program();
+    }
+    if (diagnostics.has_errors()) {
+        emit_diagnostics(std::cerr, sources, diagnostics, json);
+        return 1;
+    }
+    std::cout << vela::ast_to_json(program, sources) << "\n";
+    return 0;
+}
+
 int command_test(const std::string& path,
                  const std::vector<std::string>& classpath_entries, bool json) {
     vela::SourceManager sources;
@@ -605,6 +643,12 @@ int main(int argc, char** argv) {
             return usage_error("'test' expects exactly one source file or .vpk archive");
         }
         return command_test(args[1], classpath_entries, json);
+    }
+    if (command == "ast") {
+        if (args.size() != 2) {
+            return usage_error("'ast' expects exactly one .vela source file");
+        }
+        return command_ast(args[1], json);
     }
     if (command != "run" && command != "check") {
         return usage_error("unknown command '" + command + "'");

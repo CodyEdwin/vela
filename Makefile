@@ -40,6 +40,7 @@ COMMON_SRCS := \
 
 FRONT_SRCS := \
 	src/front/token.cpp \
+	src/front/ast_json.cpp \
 	src/front/lexer.cpp \
 	src/front/parser.cpp \
 	src/front/sema.cpp

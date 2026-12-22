@@ -452,6 +452,43 @@ actual=$("$VELA" test "$TMP/stdlib.vpk") || fail "test stdlib .vpk failed"
 [ "$actual" = "$stdlib_test_expected" ] || fail "unexpected stdlib .vpk test output"
 echo "ok: standard library modules resolve, run, test, and package into .vpk"
 
+# ------------------------------------------------------------- JSON AST
+"$VELA" ast "$ROOT/examples/ast.vela" > "$TMP/ast.json" || fail "vela ast example failed"
+grep -q '"kind": "Program"' "$TMP/ast.json" || fail "AST missing Program kind"
+grep -q '"kind": "InterfaceDecl"' "$TMP/ast.json" || fail "AST missing interface"
+grep -q '"name": "describe"' "$TMP/ast.json" || fail "AST missing describe function"
+grep -q '"kind": "LambdaExpr"' "$TMP/ast.json" || fail "AST missing lambda expression"
+grep -q '"patternKind": "ResultOk"' "$TMP/ast.json" || fail "AST missing result pattern"
+grep -q '"kind": "TestDecl"' "$TMP/ast.json" || fail "AST missing test declaration"
+cat > "$TMP/bad_ast.vela" <<'EOF'
+Void main( {
+EOF
+set +e
+"$VELA" ast "$TMP/bad_ast.vela" > "$TMP/bad_ast.out" 2> "$TMP/bad_ast.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "vela ast syntax error returned $status (expected 1)"
+grep -q 'error\[P' "$TMP/bad_ast.err" || fail "vela ast syntax error missing diagnostic"
+set +e
+"$VELA" ast --json "$TMP/bad_ast.vela" > "$TMP/bad_ast_json.out" 2> "$TMP/bad_ast_json.err"
+status=$?
+set -e
+[ "$status" -eq 1 ] || fail "vela ast --json syntax error returned $status (expected 1)"
+grep -q '"ok":false' "$TMP/bad_ast_json.err" || fail "vela ast --json error missing JSON report"
+set +e
+"$VELA" ast "$TMP/does-not-exist.vela" > "$TMP/ast_missing.out" 2> "$TMP/ast_missing.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela ast missing file returned $status (expected 2)"
+grep -q 'cannot read' "$TMP/ast_missing.err" || fail "vela ast missing file message not found"
+set +e
+"$VELA" ast "$TMP/test_blocks.vpk" > "$TMP/ast_vpk.out" 2> "$TMP/ast_vpk.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela ast .vpk returned $status (expected 2)"
+grep -q 'expects a .vela source file' "$TMP/ast_vpk.err" || fail "vela ast .vpk error message not found"
+echo "ok: vela ast emits JSON and reports syntax/IO errors"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -529,7 +566,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.19\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.20\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

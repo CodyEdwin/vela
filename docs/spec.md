@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.19 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.20 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -8,7 +8,7 @@ interfaces with multiple interface inheritance, enums, records, sealed types,
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
 propagation, function types (`Func<...>`) with block lambdas and closures,
-built-in test blocks, the foundational standard library, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+built-in test blocks, the foundational standard library, JSON AST output, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -1384,3 +1384,17 @@ formatter, and metaprogramming.
   meaning. New checks get new codes.
 - Breaking syntax/semantic changes before 1.0 are recorded in `CHANGELOG.md`.
 - Every accepted language rule should have tests in `tests/`.
+
+## 13. JSON AST output
+
+`vela ast <file.vela>` parses one source file (without type checking, package
+resolution, classpath lookup, or a `main` requirement) and writes a
+pretty-printed JSON syntax tree to stdout. The tree has deterministic field
+order, `kind` discriminators, explicit nulls for optional fields, normal JSON
+string escaping, and spans carrying source file, byte offsets, and 1-based
+line/column positions (`null` when a span is absent). `.vpk` inputs are rejected
+with exit code 2; missing/unreadable files exit 2; lex/parse errors render
+normal text or `--json` diagnostics to stderr and exit 1. The complete node and
+field schema is documented in [`ast-json.md`](ast-json.md). The library entry
+point is `ast_to_json(const Program&, const SourceManager&)` in
+`front/ast_json.hpp`.

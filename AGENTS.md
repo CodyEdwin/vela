@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.19.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.20.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §11. Do not
@@ -78,7 +78,8 @@ pretend unimplemented syntax works; reserved keywords must produce clear errors.
   interface/enum/record/nullable/Null/Never), `hir.hpp` (includes enum values,
   match arms, record flags, null/non-null nodes), `bytecode.hpp`, `value.hpp`
   (runtime `Value` pointers + `NullValue` + `ConstantValue` with `EnumConstant`).
-- `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `parser.*`, `sema.*`.
+- `src/front/` — `token.*`, `lexer.*`, `ast.hpp`, `ast_json.*` (JSON AST
+  serializer), `parser.*`, `sema.*`.
 - `src/format/` — `archive.*` (stored ZIP `.vpk`), `bytecode_codec.*` (`VELC` v6
   encode/decode + source snapshots), `manifest.*` (`MANIFEST.MF`, `vela.toml`).
 - `src/middle/` — `bytecode_compiler.*`, `packages.*` (package/import resolution
@@ -184,3 +185,4 @@ files can be used as classpath libraries. Diagnostics are documented in
 - **0.17.0-dev** — `Func<..., R>` function types, block lambdas and value-snapshot closures (`capture_count`), captured `this`, named function values, `MakeClosure`/`CallValue` indirect calls (`T042`), GC-traced `ClosureObj`, VELC v5, `examples/closures.vela`.
 - **0.18.0-dev** — Built-in top-level test blocks `test "name" { ... }`, `vela test` runner (isolated VMs, `ok`/`FAIL`/summary, `--json`, `.vpk` support), test metadata in HIR/bytecode, VELC v6, `examples/test_blocks.vela`.
 - **0.19.0-dev** — Foundational standard library (`std.math`, `std.collections`, `std.strings`, `std.testing`), automatic `std.*` source resolution with classpath override, `examples/stdlib.vela`.
+- **0.20.0-dev** — `vela ast <file.vela>` and `front/ast_json` deterministic pretty JSON AST with kind discriminators, spans, escaping, and full node coverage; `docs/ast-json.md`, `examples/ast.vela`.
