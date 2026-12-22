@@ -575,13 +575,37 @@ std::optional<FunctionDecl> Parser::parse_function() {
     if (name == nullptr) {
         return std::nullopt;
     }
-    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after function name")) {
-        return std::nullopt;
-    }
 
     FunctionDecl function;
     function.name = name->text;
     function.name_span = name->span;
+    if (match(TokenKind::Less)) {
+        if (at(TokenKind::Greater)) {
+            error_at(peek(), "P004", "expected a type parameter name after '<'");
+            return std::nullopt;
+        }
+        while (true) {
+            const Token* param = expect_token(
+                TokenKind::Identifier, "P004", "expected a type parameter name");
+            if (param == nullptr) {
+                return std::nullopt;
+            }
+            function.type_params.push_back(param->text);
+            if (match(TokenKind::Comma)) {
+                continue;
+            }
+            if (match(TokenKind::Greater)) {
+                break;
+            }
+            error_at(peek(), "P001",
+                     "expected ',' or '>' after type parameter, found " +
+                         describe_token(peek()));
+            return std::nullopt;
+        }
+    }
+    if (!expect_token(TokenKind::LParen, "P001", "expected '(' after function name")) {
+        return std::nullopt;
+    }
     function.return_type = std::move(*return_type);
 
     if (!parse_params(function.params)) {

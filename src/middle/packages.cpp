@@ -91,6 +91,7 @@ private:
         std::string current_class;
         std::string current_interface;
         bool in_initializer = false;
+        const std::unordered_set<std::string>* type_params = nullptr;
         std::vector<std::unordered_set<std::string>> scopes;
     };
 
@@ -456,7 +457,11 @@ private:
         return false;
     }
 
-    void rewrite_type_ref(std::size_t unit, TypeRef& ref) {
+    void rewrite_type_ref(std::size_t unit, TypeRef& ref,
+                          const std::unordered_set<std::string>* type_params = nullptr) {
+        if (type_params != nullptr && type_params->find(ref.name) != type_params->end()) {
+            return;
+        }
         if (!is_builtin_type_name(ref.name)) {
             const std::optional<Symbol> symbol = resolve_symbol(unit, ref.name, ref.span);
             if (symbol && symbol->kind == SymbolKind::Type) {
@@ -464,7 +469,7 @@ private:
             }
         }
         for (TypeRef& arg : ref.args) {
-            rewrite_type_ref(unit, arg);
+            rewrite_type_ref(unit, arg, type_params);
         }
     }
 
@@ -484,7 +489,7 @@ private:
             case StmtKind::VarDecl: {
                 auto& decl = static_cast<VarDeclStmt&>(stmt);
                 if (decl.type) {
-                    rewrite_type_ref(ctx.unit, *decl.type);
+                    rewrite_type_ref(ctx.unit, *decl.type, ctx.type_params);
                 }
                 if (decl.init) {
                     rewrite_expr(ctx, *decl.init);
@@ -527,7 +532,7 @@ private:
             }
             case StmtKind::For: {
                 auto& loop = static_cast<ForStmt&>(stmt);
-                rewrite_type_ref(ctx.unit, loop.var_type);
+                rewrite_type_ref(ctx.unit, loop.var_type, ctx.type_params);
                 if (loop.is_range) {
                     rewrite_expr(ctx, *loop.range_start);
                     rewrite_expr(ctx, *loop.range_end);
@@ -581,13 +586,13 @@ private:
             case ExprKind::Is: {
                 auto& is_expr = static_cast<IsExpr&>(expr);
                 rewrite_expr(ctx, *is_expr.operand);
-                rewrite_type_ref(ctx.unit, is_expr.type);
+                rewrite_type_ref(ctx.unit, is_expr.type, ctx.type_params);
                 break;
             }
             case ExprKind::As: {
                 auto& as_expr = static_cast<AsExpr&>(expr);
                 rewrite_expr(ctx, *as_expr.operand);
-                rewrite_type_ref(ctx.unit, as_expr.type);
+                rewrite_type_ref(ctx.unit, as_expr.type, ctx.type_params);
                 break;
             }
             case ExprKind::Try:
@@ -605,7 +610,7 @@ private:
                 auto& lambda = static_cast<LambdaExpr&>(expr);
                 ctx.scopes.emplace_back();
                 for (LambdaParam& param : lambda.params) {
-                    rewrite_type_ref(ctx.unit, param.type);
+                    rewrite_type_ref(ctx.unit, param.type, ctx.type_params);
                     ctx.scopes.back().insert(param.name);
                 }
                 if (lambda.body) {
@@ -734,11 +739,18 @@ private:
     }
 
     void rewrite_function(RewriteContext& ctx, FunctionDecl& fn) {
+        std::unordered_set<std::string> type_param_names;
+        if (!fn.type_params.empty()) {
+            type_param_names.insert(fn.type_params.begin(), fn.type_params.end());
+            ctx.type_params = &type_param_names;
+        } else {
+            ctx.type_params = nullptr;
+        }
         if (fn.return_type) {
-            rewrite_type_ref(ctx.unit, *fn.return_type);
+            rewrite_type_ref(ctx.unit, *fn.return_type, ctx.type_params);
         }
         for (Param& param : fn.params) {
-            rewrite_type_ref(ctx.unit, param.type);
+            rewrite_type_ref(ctx.unit, param.type, ctx.type_params);
         }
         ctx.scopes.emplace_back();
         for (const Param& param : fn.params) {
@@ -748,6 +760,7 @@ private:
             rewrite_block(ctx, *fn.body);
         }
         ctx.scopes.pop_back();
+        ctx.type_params = nullptr;
     }
 
     void rewrite_units() {

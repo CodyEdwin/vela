@@ -386,6 +386,7 @@ struct FunctionDecl {
     Span span;
     bool is_public = false;  // top-level public export; package-private by default
     bool is_private = false; // member visibility; methods are public by default
+    std::vector<std::string> type_params; // top-level generic function type parameters
     std::vector<Param> params;
     std::optional<TypeRef> return_type; // absent means Void
     std::unique_ptr<BlockStmt> body;

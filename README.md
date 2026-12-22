@@ -9,7 +9,7 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.20.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.21.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
@@ -24,8 +24,9 @@ no runtime dependencies beyond the C++ standard library. The compiler binary is
 > function types with block lambdas and closures, built-in `test "name" { ... }`
 > blocks with a `vela test` runner, foundational standard library modules
 > (`std.math`, `std.collections`, `std.strings`, `std.testing`), JSON AST
-> output (`vela ast`), string interpolation, and `panic`/`assert`. Generics and
-> the AI/agent tooling are next — see
+> output (`vela ast`), user-defined generic functions with monomorphization,
+> string interpolation, and `panic`/`assert`. Generic classes and the AI/agent
+> tooling are next — see
 > [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -94,6 +95,7 @@ Void main() {
   - `Int count = 0;` (mutable)
   - `final Int limit = 10;` (immutable)
   - `Int add(Int a, Int b) { return a + b; }`
+  - `T identity<T>(T value) { return value; }` (generic functions)
   - `Void main() { ... }`
   - `class Point(final Int x, Int y) { ... }`
   - `record Point(Int x, Int y);`
@@ -260,8 +262,8 @@ More examples live in [`examples/`](examples): `hello`, `factorial`,
 `fibonacci`, `tour`, `lists`, `loops`, `fizzbuzz`, `classes`, `shapes`,
 `inheritance`, `enums`, `records`, `visibility`, `null_safety`,
 `interface_inheritance`, `sealed_match`, `default_methods`, `type_tests`,
-`pattern_guards`, `result`, `closures`, `test_blocks`, `stdlib`, `ast`, and the
-`package_demo` multi-file project. See
+`pattern_guards`, `result`, `closures`, `test_blocks`, `stdlib`, `ast`,
+`generics`, and the `package_demo` multi-file project. See
 [`docs/packaging.md`](docs/packaging.md) for packages, imports, `vela.toml`, and
 the `.vpk` format.
 
@@ -371,6 +373,12 @@ error[R001]: division by zero
   `.vela` and `.vpk` inputs with fresh per-test VMs, captured failure output,
   `ok`/`FAIL` + summary output, `--json`, and no-main test-only compilation;
   VELC v6 test metadata encoding/validation.
+- **Generic functions:** top-level `T identity<T>(T value)` / multi-type-param
+  functions inferred from call arguments, monomorphized into cached concrete
+  specializations (`identity<Int>`, `repeated<String>`), nested `List`/`Result`/
+  `Func` inference, deferred lambda/empty-list target checking, recursive and
+  mutually recursive generic calls, concrete body checking per instantiation,
+  `T043` diagnostics, and placeholder/specialization function layout.
 - **JSON AST:** `vela ast <file.vela>` parses one source file without sema/main
   and prints deterministic pretty JSON with `kind` discriminators, spans
   (file/offset/line/column), escaped strings, and every AST node family
@@ -414,8 +422,9 @@ error[R001]: division by zero
 
 ### Not implemented yet
 
-User-defined generics, a named `module` system beyond packages, static
-members, secondary constructors, `super`, `Map` and other collections,
+Generic classes/interfaces/records and generic methods, bounded type
+parameters, explicit type arguments, a named `module` system beyond packages,
+static members, secondary constructors, `super`, `Map` and other collections,
 field-level flow narrowing/smart casts, expanded standard library modules,
 dependency resolution/repositories, formatter, capability sandbox, LSP, and
 `vela mcp`. Reserved keywords such as `module` and `type` produce a clear
@@ -453,8 +462,9 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   (done).
 - **M4 — Scale (in progress):** Java-style packages/imports, multi-file
   compilation, classpath `.vpk` libraries, and closures/first-class functions
-  built-in test blocks and foundational standard library modules (done);
-  user-defined generics and additional library modules still to come.
+  built-in test blocks, foundational standard library modules, and generic
+  functions with monomorphization (done); generic classes/records/interfaces,
+  generic methods, and additional library modules still to come.
 - **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
   `vela.toml` project manifest, `vela build`/`list`, and archive validation
   JSON AST output (done); dependency resolution, formatter, and REPL still to
@@ -487,7 +497,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 ## Documentation
 
 - [`docs/ast-json.md`](docs/ast-json.md) — JSON AST schema and `vela ast`
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.20)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.21)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

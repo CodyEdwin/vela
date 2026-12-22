@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.20 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.21 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -8,7 +8,8 @@ interfaces with multiple interface inheritance, enums, records, sealed types,
 pattern guards, interface default methods, top-level `public`/package-private visibility, type
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
 propagation, function types (`Func<...>`) with block lambdas and closures,
-built-in test blocks, the foundational standard library, JSON AST output, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+built-in test blocks, generic functions with monomorphization, the foundational
+standard library, JSON AST output, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -305,6 +306,11 @@ Void greet(String name) {
 - Functions are top-level and mutually visible regardless of declaration order.
   Names must be unique (`T009`) and may not collide with builtins, classes,
   interfaces, or built-in type names.
+- Top-level functions may declare type parameters after the name:
+  `T identity<T>(T value) { return value; }` or
+  `R combine<A, B, R>(A a, B b, R c) { return c; }`. Generic functions are
+  inferred from call arguments and monomorphized (§14); methods cannot declare
+  type parameters yet.
 - There is no overloading in the current milestone.
 - A non-`Void` function must return a value on every path. A block always returns
   if one of its statements always returns; an `if` always returns if it has an
@@ -1398,3 +1404,81 @@ normal text or `--json` diagnostics to stderr and exit 1. The complete node and
 field schema is documented in [`ast-json.md`](ast-json.md). The library entry
 point is `ast_to_json(const Program&, const SourceManager&)` in
 `front/ast_json.hpp`.
+
+## 14. Generic functions
+
+```
+T identity<T>(T value) {
+    return value;
+}
+
+R combine<A, B, R>(A a, B b, R c) {
+    return c;
+}
+
+List<T> repeated<T>(T value, Int count) {
+    List<T> result = [];
+    Int i = 0;
+    while (i < count) {
+        push(result, value);
+        i = i + 1;
+    }
+    return result;
+}
+
+Void main() {
+    println(identity(42));          // T = Int
+    println(identity("text"));      // T = String
+    println(repeated(3, 4));        // [3, 3, 3, 3]
+    println(callWith((Int x) { return x * 2; }, 6)); // T inferred from 6
+}
+```
+
+- **Syntax and scope:** a top-level function declaration may have one or more
+  type parameters between its name and `(`: `ReturnType name<T, U>(params)`.
+  Type parameters are identifiers scoped to that function's signature, body,
+  and nested lambdas, and must be unique and may not collide with built-in type
+  names (`T043`; duplicate/malformed lists are `T043`/`P001`/`P004`). Generic
+  methods, generic classes/interfaces/records, bounded type parameters, and
+  explicit call-site type arguments (`f<Int>(x)`) are not implemented in this
+  milestone.
+- **Signature validation:** at declaration, generic signatures are checked for
+  unknown types, wrong built-in type arity, and invalid `Void` parameter/return
+  uses (`T003`/`T013`) with each type parameter treated as an arbitrary
+  nullable-able reference type. Generic `main` is rejected (`T010`). A generic
+  function name cannot be used as a bare function value (`T043`).
+- **Call inference:** calls infer type parameters by structural unification of
+  each declared parameter `TypeRef` against the corresponding argument type:
+  - a type parameter `T` binds to the argument type; repeated occurrences must
+    agree (`conflicting type argument inference for 'T': ...`, `T043`);
+  - `List<T>`, `Result<T, E>`, and `Func<P..., R>` recursively unify with the
+    corresponding runtime type arguments (nullability must match for these
+    containers); concrete parameter types (e.g. `String`, `Animal`,
+    `List<Int>`) do not bind type parameters;
+  - every declared type parameter must be bound by some argument (`cannot infer
+    type parameter 'T' ...`, `T043`); calls with the wrong argument count are
+    `T004`, and arguments not assignable to the substituted concrete parameter
+    types are `T001`. Lambda and empty-list arguments are target-checked after
+    inference using the substituted parameter type (so `apply((Int x) { ... }, 6)`
+    and `pick([], "fallback")` work). Inference has no cross-argument widening:
+    `choose(true, dog, cat)` requires arguments of a common static type.
+- **Monomorphization:** each distinct generic function + concrete type-argument
+  tuple produces one specialization function (cached/deduplicated), named
+  `name<Type1, Type2>` (e.g. `identity<Int>`, `combine<Int, String, Bool>`).
+  The generic template itself is not type-checked until instantiated: each
+  specialization resolves all type parameters in the signature/body and
+  type-checks the body concretely, so operations inside the body must be valid
+  for each instantiated type (for example `value + 1` is valid for `Int` but
+  reports `T005` for `String`). Generic bodies may call other generic functions
+  (including recursively/mutually) and define lambdas; inference/instantiation
+  is queued to a fixpoint with a safety limit of 1024 specializations (`T043`).
+- **Runtime/bytecode/layout:** generic templates keep a harmless zero-parameter
+  placeholder function at their registered function index; concrete
+  specializations are appended after ordinary, lambda, and test functions, and
+  calls are bound to the patched specialization indices. Specializations are
+  ordinary bytecode functions with concrete types (no reified generic runtime
+  values, no new opcodes, `VELC` version 6 unchanged). Generic functions cannot
+  be used as first-class values because no instantiation is selected.
+- **Diagnostics:** `T043` covers invalid generic declarations/inference/use;
+  `T003`/`T013` cover signature types; `T004`/`T001` cover argument count/type
+  mismatches; `T005` etc. surface concrete body errors per specialization.

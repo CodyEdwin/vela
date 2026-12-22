@@ -289,6 +289,9 @@ private:
         field(depth, first, "name", [&](int) { string_value(fn.name); });
         field(depth, first, "public", [&](int) { bool_value(fn.is_public); });
         field(depth, first, "private", [&](int) { bool_value(fn.is_private); });
+        field(depth, first, "typeParams", [&](int d) {
+            emit_string_array(d, fn.type_params);
+        });
         field(depth, first, "params", [&](int d) {
             emit_array(d, fn.params,
                        [&](const Param& item, int dd) { emit_param(item, dd); });

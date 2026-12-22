@@ -9,7 +9,7 @@ safety and AI-friendly tooling. The compiler, bytecode VM, and CLI are written f
 scratch in **C++23** and live in `src/`. The language design and roadmap are in
 `README.md` and `docs/`.
 
-Current milestone: **M4-dev** (v0.20.0-dev). The compiler supports the M1–M3
+Current milestone: **M4-dev** (v0.21.0-dev). The compiler supports the M1–M3
 language subset plus Java-style packages/imports, multi-file compilation, and
 `.vpk` packaging/classpath libraries end to end; planned features are listed in
 the README roadmap and spec §11. Do not
@@ -186,3 +186,4 @@ files can be used as classpath libraries. Diagnostics are documented in
 - **0.18.0-dev** — Built-in top-level test blocks `test "name" { ... }`, `vela test` runner (isolated VMs, `ok`/`FAIL`/summary, `--json`, `.vpk` support), test metadata in HIR/bytecode, VELC v6, `examples/test_blocks.vela`.
 - **0.19.0-dev** — Foundational standard library (`std.math`, `std.collections`, `std.strings`, `std.testing`), automatic `std.*` source resolution with classpath override, `examples/stdlib.vela`.
 - **0.20.0-dev** — `vela ast <file.vela>` and `front/ast_json` deterministic pretty JSON AST with kind discriminators, spans, escaping, and full node coverage; `docs/ast-json.md`, `examples/ast.vela`.
+- **0.21.0-dev** — Top-level generic functions (`name<T, U>`) with structural type inference, cached monomorphized specializations, deferred lambda/empty-list target checking, recursive/mutual generic calls, `T043`, placeholder/specialization function layout, VELC v6; `examples/generics.vela`.

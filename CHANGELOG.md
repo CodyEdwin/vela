@@ -4,6 +4,34 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.21.0-dev: generic functions
+
+### Added
+
+- **Syntax/AST/resolver:** top-level generic functions `ReturnType name<T, U>(...)`
+  with `FunctionDecl::type_params`, parser errors for empty/malformed type
+  parameter lists, resolver type-parameter scoping (no package qualification of
+  type parameters in signatures/bodies/lambdas), and JSON AST `typeParams`.
+- **Inference and diagnostics:** structural type-argument inference from call
+  arguments (TypeParam binding with conflict detection, nested List/Result/Func
+  recursion, concrete parameter types validated after substitution), deferred
+  target checking for lambda and empty-list arguments, `T004`/`T001` arity/type
+  checks, and new `T043` for duplicate/builtin-conflicting type parameters,
+  conflicting/unbound inference, non-List argument inference mismatch, generic
+  function values, and the 1024-specialization limit. Signature validation at
+  declaration reports `T003`/`T013`; generic `main` is `T010`.
+- **Monomorphization/runtime:** cached concrete specializations named
+  `name<Type1, ...>` checked in a fixpoint queue with concrete body checking
+  (operations must be valid per instantiation), recursive/mutual/nested generic
+  calls, lambdas inside and around generic functions, cross-package generic
+  functions with type-parameter shadowing, harmless placeholder functions at
+  template indices, specialization layout after lambdas/tests with patched call
+  indices, VELC v6 unchanged (ordinary concrete functions).
+- New `tests/generics_tests.cpp` (14 tests, 304 total), `examples/generics.vela`
+  + smoke run/test coverage; updated grammar, spec Draft 0.21 §14, diagnostics,
+  `docs/ast-json.md`, README, AGENTS, architecture, packaging manifest version;
+  CLI version is now `0.21.0-dev`.
+
 ## [Unreleased] — 0.20.0-dev: JSON AST output
 
 ### Added

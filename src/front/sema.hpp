@@ -33,6 +33,8 @@ private:
         Span name_span;
         Span span;
         FunctionKind kind = FunctionKind::TopLevel;
+        bool is_generic = false;
+        std::vector<std::string> type_params;
         int class_index = -1;
         int interface_index = -1;
         const FunctionDecl* decl = nullptr;
@@ -155,6 +157,7 @@ private:
     void finalize_sealed_types();
     void check_program_main(bool require_main);
     HirFunction check_function(const FunctionDecl& decl, int function_index);
+    HirFunction check_function_decl(const FunctionDecl& decl, const FunctionInfo& info);
     HirFunction check_test_function(const TestDecl& test);
     HirFunction check_method_function(const FunctionInfo& info);
     HirFunction check_interface_default_function(const FunctionInfo& info);
@@ -219,6 +222,15 @@ private:
     HirExprPtr check_builtin_call(const CallExpr& call, BuiltinKind builtin,
                                   const Type& expected);
     HirExprPtr check_result_construct(const CallExpr& call, bool is_ok, const Type& expected);
+    HirExprPtr check_generic_call(const CallExpr& call, const FunctionInfo& info);
+    bool infer_type_from_ref(const TypeRef& ref, const Type& actual,
+                             const std::unordered_set<std::string>& type_params,
+                             std::unordered_map<std::string, Type>& bindings,
+                             std::string& error);
+    std::size_t instantiate_generic(const FunctionInfo& info,
+                                    const std::vector<Type>& type_args,
+                                    const std::string& qualified_name);
+    void process_generic_instances();
     HirExprPtr check_try(const TryExpr& expr);
     HirExprPtr check_lambda(const LambdaExpr& lambda, const Type& expected);
     HirExprPtr check_call_value(const CallValueExpr& call);
@@ -262,6 +274,21 @@ private:
     int current_this_slot_ = 0;
     std::vector<HirFunction> lambda_functions_;
     int next_lambda_id_ = 0;
+    struct PendingGenericCall {
+        HirCall* call = nullptr;
+        std::size_t instance_slot = 0;
+    };
+    struct GenericInstance {
+        int generic_index = -1;
+        std::vector<Type> type_args;
+        std::string name;
+        std::unique_ptr<HirFunction> function;
+    };
+    std::vector<GenericInstance> generic_instances_;
+    std::vector<PendingGenericCall> pending_generic_calls_;
+    std::unordered_map<std::string, std::size_t> generic_instance_cache_;
+    std::size_t next_generic_instance_to_check_ = 0;
+    std::unordered_map<std::string, Type> type_substitutions_;
     int current_class_ = -1;
     int current_interface_ = -1;
     bool current_is_initializer_ = false;

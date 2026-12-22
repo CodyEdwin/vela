@@ -159,6 +159,14 @@ Stack machine with the `Instruction{op, a, b, offset}` layout:
   project loader discovers its root from `VELA_STDLIB`, compile-time
   `VELA_STDLIB_DIR`, or `./stdlib`, and only falls back to it for `std.*`
   packages not found in user classpath roots/archives.
+- Generic functions keep a zero-parameter placeholder HIR/bytecode slot at the
+  template's registered index. Calls infer concrete type arguments and queue
+  specializations; `process_generic_instances` checks each specialization with
+  a `type_substitutions_` map (fixpoint for nested/recursive calls), and HIR
+  layout is regular placeholders/functions, lambdas, test functions, then
+  specialization functions; pending generic `HirCall` indices are patched at
+  finalization. `VELC` v6 is unchanged because specializations are ordinary
+  concrete functions.
 - Top-level test blocks are checked as hidden `<test:name>` functions appended
   after ordinary functions and lambdas; `HirProgram::tests`/`BytecodeProgram::tests`
   carry `{name, function_index}` metadata. The `vela test` runner copies the

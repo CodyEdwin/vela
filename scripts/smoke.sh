@@ -489,6 +489,33 @@ set -e
 grep -q 'expects a .vela source file' "$TMP/ast_vpk.err" || fail "vela ast .vpk error message not found"
 echo "ok: vela ast emits JSON and reports syntax/IO errors"
 
+# -------------------------------------------------------- generic functions
+generics_expected=$(cat <<'EOF'
+42
+text
+true
+a
+[3, 3, 3, 3]
+[ab, ab, ab]
+Ok(9)
+Ok(yes)
+dog:lab
+12
+yo!
+7
+EOF
+)
+actual=$("$VELA" run "$ROOT/examples/generics.vela") || fail "run generics example failed"
+[ "$actual" = "$generics_expected" ] || fail "unexpected generics example output"
+generics_test_expected=$(cat <<'EOF'
+ok generic helper functions
+1 test, 1 passed, 0 failed
+EOF
+)
+actual=$("$VELA" test "$ROOT/examples/generics.vela") || fail "vela test generics example failed"
+[ "$actual" = "$generics_test_expected" ] || fail "unexpected generics test output"
+echo "ok: generic functions infer, monomorphize, run, and test"
+
 # ------------------------------------------------- packages and .vpk archives
 mkdir -p "$TMP/proj/src/com/example/util" "$TMP/proj/src/com/example/app"
 cat > "$TMP/proj/vela.toml" <<'EOF'
@@ -566,7 +593,7 @@ echo "ok: .vpk archives work as classpath libraries"
 
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.20\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.21\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

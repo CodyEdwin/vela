@@ -1,0 +1,72 @@
+interface Named {
+    String label();
+}
+
+class Animal(final String name) {
+}
+
+class Dog(String name, final String breed) extends Animal(name) implements Named {
+    String label() { return "dog:{breed}"; }
+}
+
+T identity<T>(T value) {
+    return value;
+}
+
+T first<T, U>(T a, U b) {
+    return a;
+}
+
+List<T> repeated<T>(T value, Int count) {
+    List<T> result = [];
+    Int i = 0;
+    while (i < count) {
+        push(result, value);
+        i = i + 1;
+    }
+    return result;
+}
+
+Result<T, String> okOf<T>(T value) {
+    return Ok(value);
+}
+
+T apply<T>(Func<T, T> f, T value) {
+    return f(value);
+}
+
+T recursiveId<T>(T value, Int count) {
+    if (count <= 0) {
+        return value;
+    }
+    return recursiveId(value, count - 1);
+}
+
+Void main() {
+    println(identity(42));
+    println(identity("text"));
+    println(first(true, 9));
+    println(first("a", 9));
+    println(repeated(3, 4));
+    println(repeated("ab", 3));
+
+    Result<Int, String> okInt = okOf(9);
+    Result<String, String> okString = okOf("yes");
+    println(okInt);
+    println(okString);
+
+    Named named = Dog("rex", "lab");
+    Named copy = identity(named);
+    println(copy.label());
+
+    println(apply((Int x) { return x * 2; }, 6));
+    println(apply((String s) { return s + "!"; }, "yo"));
+    println(recursiveId(7, 4));
+}
+
+test "generic helper functions" {
+    assert(identity(4) == 4);
+    assert(first("a", 9) == "a");
+    assert(len(repeated(2, 3)) == 3);
+    assert(apply((Int x) { return x + 1; }, 10) == 11);
+}

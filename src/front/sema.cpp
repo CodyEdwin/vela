@@ -81,6 +81,19 @@ std::optional<BuiltinKind> builtin_kind(std::string_view name) {
     return std::nullopt;
 }
 
+std::string generic_specialization_name(const std::string& base,
+                                         const std::vector<Type>& type_args) {
+    std::string out = base + "<";
+    for (std::size_t i = 0; i < type_args.size(); ++i) {
+        if (i != 0) {
+            out += ", ";
+        }
+        out += type_args[i].name();
+    }
+    out += ">";
+    return out;
+}
+
 std::string plural_arguments(std::size_t count) {
     return std::to_string(count) + (count == 1 ? " argument" : " arguments");
 }
@@ -113,6 +126,11 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     record_class_indices_.clear();
     lambda_functions_.clear();
     next_lambda_id_ = 0;
+    generic_instances_.clear();
+    pending_generic_calls_.clear();
+    generic_instance_cache_.clear();
+    next_generic_instance_to_check_ = 0;
+    type_substitutions_.clear();
     main_index_ = -1;
 
     // Pass 1: register enum, interface, class, and record names so types and
@@ -157,7 +175,16 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
     for (const FunctionInfo& info : functions_) {
         switch (info.kind) {
             case FunctionKind::TopLevel:
-                hir.functions.push_back(check_function(*info.decl, info.index));
+                if (info.is_generic) {
+                    HirFunction placeholder;
+                    placeholder.name = "<generic:" + info.name + ">";
+                    placeholder.name_span = info.name_span;
+                    placeholder.span = info.span;
+                    placeholder.return_type = Type::unit();
+                    hir.functions.push_back(std::move(placeholder));
+                } else {
+                    hir.functions.push_back(check_function(*info.decl, info.index));
+                }
                 break;
             case FunctionKind::Method:
                 hir.functions.push_back(check_method_function(info));
@@ -183,8 +210,9 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
         }
         pending_tests.push_back(PendingTest{&test, check_test_function(test)});
     }
+    process_generic_instances();
     hir.functions.reserve(functions_.size() + lambda_functions_.size() +
-                          pending_tests.size());
+                          pending_tests.size() + generic_instances_.size());
     for (HirFunction& lambda_function : lambda_functions_) {
         hir.functions.push_back(std::move(lambda_function));
     }
@@ -195,6 +223,15 @@ std::optional<HirProgram> TypeChecker::check(const Program& program, bool requir
         hir.tests.push_back(HirTest{pending_tests[i].decl->name, function_index,
                                     pending_tests[i].decl->span});
         hir.functions.push_back(std::move(pending_tests[i].function));
+    }
+    const int generic_base = static_cast<int>(hir.functions.size());
+    for (GenericInstance& instance : generic_instances_) {
+        if (instance.function) {
+            hir.functions.push_back(std::move(*instance.function));
+        }
+    }
+    for (const PendingGenericCall& pending : pending_generic_calls_) {
+        pending.call->function_index = generic_base + static_cast<int>(pending.instance_slot);
     }
     hir.classes.reserve(classes_.size());
     for (const ClassInfo& cls : classes_) {
@@ -539,6 +576,8 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
     info.span = decl.span;
     info.kind = FunctionKind::TopLevel;
     info.decl = &decl;
+    info.is_generic = !decl.type_params.empty();
+    info.type_params = decl.type_params;
 
     if (builtin_kind(decl.name)) {
         diagnostics_.error("T009", decl.name_span,
@@ -571,16 +610,46 @@ void TypeChecker::register_function(const FunctionDecl& decl) {
         }
     }
 
-    if (decl.return_type) {
-        std::optional<Type> return_type = resolve_type(*decl.return_type, true);
-        info.return_type = return_type.value_or(Type::error());
-    } else {
+    if (info.is_generic) {
+        std::unordered_set<std::string> seen;
+        for (const std::string& type_param : decl.type_params) {
+            if (!seen.insert(type_param).second) {
+                diagnostics_.error("T043", decl.name_span,
+                                   "duplicate type parameter '" + type_param + "'");
+            } else if (is_builtin_type_name(type_param)) {
+                diagnostics_.error("T043", decl.name_span,
+                                   "type parameter '" + type_param +
+                                       "' conflicts with a built-in type name");
+            }
+        }
+        auto saved_substitutions = std::move(type_substitutions_);
+        type_substitutions_.clear();
+        for (const std::string& type_param : decl.type_params) {
+            if (type_substitutions_.find(type_param) == type_substitutions_.end()) {
+                type_substitutions_.emplace(type_param, Type::string_type());
+            }
+        }
+        if (decl.return_type) {
+            (void)resolve_type(*decl.return_type, true);
+        }
+        for (const Param& param : decl.params) {
+            (void)resolve_type(param.type, false);
+        }
+        type_substitutions_ = std::move(saved_substitutions);
         info.return_type = Type::unit();
-    }
+        info.param_types.assign(decl.params.size(), Type::error());
+    } else {
+        if (decl.return_type) {
+            std::optional<Type> return_type = resolve_type(*decl.return_type, true);
+            info.return_type = return_type.value_or(Type::error());
+        } else {
+            info.return_type = Type::unit();
+        }
 
-    for (const Param& param : decl.params) {
-        std::optional<Type> param_type = resolve_type(param.type, false);
-        info.param_types.push_back(param_type.value_or(Type::error()));
+        for (const Param& param : decl.params) {
+            std::optional<Type> param_type = resolve_type(param.type, false);
+            info.param_types.push_back(param_type.value_or(Type::error()));
+        }
     }
 
     functions_.push_back(std::move(info));
@@ -1804,8 +1873,9 @@ void TypeChecker::check_program_main(bool require_main) {
         return;
     }
     const FunctionInfo& main = functions_[static_cast<std::size_t>(main_index_)];
-    const bool bad_params = !main.param_types.empty();
-    const bool bad_return = main.return_type.is_valid() && !main.return_type.is_unit();
+    const bool bad_params = main.is_generic || !main.param_types.empty();
+    const bool bad_return = main.is_generic ||
+                            (main.return_type.is_valid() && !main.return_type.is_unit());
     if (bad_params || bad_return) {
         diagnostics_.error("T010", main.name_span,
                            "main must be declared as 'Void main()' with no parameters and return type Void");
@@ -1813,9 +1883,11 @@ void TypeChecker::check_program_main(bool require_main) {
 }
 
 HirFunction TypeChecker::check_function(const FunctionDecl& decl, int function_index) {
-    reset_function_state();
+    return check_function_decl(decl, functions_[static_cast<std::size_t>(function_index)]);
+}
 
-    const FunctionInfo& info = functions_[static_cast<std::size_t>(function_index)];
+HirFunction TypeChecker::check_function_decl(const FunctionDecl& decl, const FunctionInfo& info) {
+    reset_function_state();
     current_return_type_ = info.return_type;
 
     push_scope();
@@ -2126,6 +2198,27 @@ HirFunction TypeChecker::check_record_constructor_function(const FunctionInfo& i
 }
 
 std::optional<Type> TypeChecker::resolve_type(const TypeRef& ref, bool allow_void) {
+    const auto substitution = type_substitutions_.find(ref.name);
+    if (substitution != type_substitutions_.end()) {
+        if (!ref.args.empty()) {
+            diagnostics_.error("T003", ref.span,
+                               "type parameter '" + ref.name + "' does not take type arguments");
+            return std::nullopt;
+        }
+        Type resolved = substitution->second;
+        if (ref.nullable) {
+            if (!resolved.can_be_nullable()) {
+                diagnostics_.error(
+                    "T036", ref.span,
+                    "type '" + resolved.name() +
+                        "?' is invalid: only String, List, Result, Func, class, interface, "
+                        "enum, and record types can be nullable");
+                return std::nullopt;
+            }
+            resolved = resolved.as_nullable();
+        }
+        return resolved;
+    }
     const auto reject_args = [&](const char* type_name) -> bool {
         if (ref.args.empty()) {
             return false;
@@ -3068,6 +3161,12 @@ HirExprPtr TypeChecker::check_expr(const Expr& expr, const Type& expected) {
             if (function_found != function_index_.end()) {
                 const FunctionInfo& info =
                     functions_[static_cast<std::size_t>(function_found->second)];
+                if (info.is_generic) {
+                    diagnostics_.error(
+                        "T043", name.span,
+                        "generic function '" + name.name + "' cannot be used as a value");
+                    return std::make_unique<HirErrorExpr>(name.span);
+                }
                 const Type function_type =
                     Type::function_of(info.param_types, info.return_type);
                 return std::make_unique<HirLambda>(name.span, function_type, info.index,
@@ -4139,6 +4238,9 @@ HirExprPtr TypeChecker::check_call(const CallExpr& call, const Type& result_expe
     }
 
     const FunctionInfo& info = functions_[static_cast<std::size_t>(found->second)];
+    if (info.is_generic) {
+        return check_generic_call(call, info);
+    }
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const Type expected = i < info.param_types.size() ? info.param_types[i] : Type::error();
         args.push_back(check_expr(*call.args[i], expected));
@@ -4390,6 +4492,264 @@ HirExprPtr TypeChecker::check_lambda(const LambdaExpr& lambda, const Type& expec
     lambda_functions_.push_back(std::move(function));
     return std::make_unique<HirLambda>(lambda.span, function_type, function_index,
                                        std::move(capture_slots));
+}
+
+bool TypeChecker::infer_type_from_ref(const TypeRef& ref, const Type& actual,
+                                       const std::unordered_set<std::string>& type_params,
+                                       std::unordered_map<std::string, Type>& bindings,
+                                       std::string& error) {
+    if (type_params.find(ref.name) != type_params.end()) {
+        if (!ref.args.empty()) {
+            error = "type parameter '" + ref.name + "' does not take type arguments";
+            return false;
+        }
+        Type candidate = actual;
+        if (ref.nullable) {
+            if (!actual.nullable) {
+                error = "expected a nullable argument for type parameter '" + ref.name + "?'";
+                return false;
+            }
+            candidate = actual.non_nullable();
+        }
+        const auto existing = bindings.find(ref.name);
+        if (existing != bindings.end()) {
+            if (!(existing->second == candidate)) {
+                error = "conflicting type argument inference for '" + ref.name + "': " +
+                        existing->second.name() + " vs " + candidate.name();
+                return false;
+            }
+            return true;
+        }
+        bindings.emplace(ref.name, candidate);
+        return true;
+    }
+    if (ref.name == "List") {
+        if (actual.kind != TypeKind::List || actual.nullable != ref.nullable ||
+            ref.args.size() != 1) {
+            error = "argument type " + actual.name() + " does not match parameter type List";
+            return false;
+        }
+        return infer_type_from_ref(ref.args[0], actual.element_type(), type_params,
+                                   bindings, error);
+    }
+    if (ref.name == "Result") {
+        if (actual.kind != TypeKind::Result || actual.nullable != ref.nullable ||
+            ref.args.size() != 2) {
+            error = "argument type " + actual.name() + " does not match parameter type Result";
+            return false;
+        }
+        return infer_type_from_ref(ref.args[0], actual.result_value_type(), type_params,
+                                   bindings, error) &&
+               infer_type_from_ref(ref.args[1], actual.result_error_type(), type_params,
+                                   bindings, error);
+    }
+    if (ref.name == "Func") {
+        if (actual.kind != TypeKind::Function || actual.nullable != ref.nullable ||
+            ref.args.empty()) {
+            error = "argument type " + actual.name() + " does not match parameter type Func";
+            return false;
+        }
+        const std::vector<Type> actual_params = actual.function_param_types();
+        if (actual_params.size() + 1 != ref.args.size()) {
+            error = "argument type " + actual.name() + " does not match parameter type Func";
+            return false;
+        }
+        for (std::size_t i = 0; i < actual_params.size(); ++i) {
+            if (!infer_type_from_ref(ref.args[i], actual_params[i], type_params, bindings,
+                                     error)) {
+                return false;
+            }
+        }
+        return infer_type_from_ref(ref.args.back(), actual.function_return_type(),
+                                   type_params, bindings, error);
+    }
+    // Concrete type (possibly containing no type parameters): validate its
+    // assignability after the signature has been substituted.
+    return true;
+}
+
+std::size_t TypeChecker::instantiate_generic(const FunctionInfo& info,
+                                             const std::vector<Type>& type_args,
+                                             const std::string& qualified_name) {
+    const std::string name = generic_specialization_name(qualified_name, type_args);
+    const auto cached = generic_instance_cache_.find(name);
+    if (cached != generic_instance_cache_.end()) {
+        return cached->second;
+    }
+    if (generic_instances_.size() >= 1024) {
+        diagnostics_.error("T043", info.name_span,
+                           "too many generic function instantiations (limit 1024) while "
+                           "instantiating '" + name + "'");
+        return 0;
+    }
+    const std::size_t slot = generic_instances_.size();
+    generic_instances_.push_back(
+        GenericInstance{info.index, type_args, name, nullptr});
+    generic_instance_cache_.emplace(name, slot);
+    return slot;
+}
+
+void TypeChecker::process_generic_instances() {
+    while (next_generic_instance_to_check_ < generic_instances_.size()) {
+        const std::size_t slot = next_generic_instance_to_check_++;
+        const int generic_index = generic_instances_[slot].generic_index;
+        const std::vector<Type> type_args = generic_instances_[slot].type_args;
+        const std::string name = generic_instances_[slot].name;
+        const FunctionInfo& generic_info =
+            functions_[static_cast<std::size_t>(generic_index)];
+        const FunctionDecl& decl = *generic_info.decl;
+
+        auto saved_substitutions = std::move(type_substitutions_);
+        type_substitutions_.clear();
+        for (std::size_t i = 0;
+             i < generic_info.type_params.size() && i < type_args.size(); ++i) {
+            type_substitutions_.emplace(generic_info.type_params[i], type_args[i]);
+        }
+
+        FunctionInfo instance_info = generic_info;
+        instance_info.is_generic = false;
+        instance_info.type_params.clear();
+        instance_info.name = name;
+        instance_info.index = -1;
+        if (decl.return_type) {
+            std::optional<Type> return_type = resolve_type(*decl.return_type, true);
+            instance_info.return_type = return_type.value_or(Type::error());
+        } else {
+            instance_info.return_type = Type::unit();
+        }
+        instance_info.param_types.clear();
+        for (const Param& param : decl.params) {
+            std::optional<Type> param_type = resolve_type(param.type, false);
+            instance_info.param_types.push_back(param_type.value_or(Type::error()));
+        }
+
+        HirFunction function = check_function_decl(decl, instance_info);
+        function.name = name;
+        type_substitutions_ = std::move(saved_substitutions);
+        generic_instances_[slot].function =
+            std::make_unique<HirFunction>(std::move(function));
+    }
+}
+
+HirExprPtr TypeChecker::check_generic_call(const CallExpr& call, const FunctionInfo& info) {
+    const FunctionDecl& decl = *info.decl;
+    std::vector<HirExprPtr> args;
+    args.reserve(call.args.size());
+    std::vector<bool> deferred_lambda(call.args.size(), false);
+    bool argument_error = false;
+    for (std::size_t i = 0; i < call.args.size(); ++i) {
+        const ExprPtr& arg = call.args[i];
+        if (arg->kind == ExprKind::Lambda ||
+            (arg->kind == ExprKind::ListLit &&
+             static_cast<const ListLitExpr&>(*arg).elements.empty())) {
+            deferred_lambda[i] = true;
+            args.push_back(nullptr);
+            continue;
+        }
+        HirExprPtr checked = check_expr(*arg);
+        if (checked->type.is_error() || !checked->type.is_valid()) {
+            argument_error = true;
+        }
+        args.push_back(std::move(checked));
+    }
+    if (args.size() != decl.params.size()) {
+        diagnostics_.error("T004", call.span,
+                           "generic function '" + call.callee + "' expects " +
+                               plural_arguments(decl.params.size()) + ", found " +
+                               std::to_string(args.size()));
+        auto hir_call = std::make_unique<HirCall>(call.span, Type::error(), call.callee);
+        hir_call->args = std::move(args);
+        return hir_call;
+    }
+
+    const std::unordered_set<std::string> type_params(info.type_params.begin(),
+                                                      info.type_params.end());
+    std::unordered_map<std::string, Type> bindings;
+    bool inference_ok = !argument_error;
+    if (!argument_error) {
+        for (std::size_t i = 0; i < args.size(); ++i) {
+            if (deferred_lambda[i] || !args[i]) {
+                continue;
+            }
+            std::string error;
+            if (!infer_type_from_ref(decl.params[i].type, args[i]->type, type_params,
+                                     bindings, error)) {
+                diagnostics_.error("T043", args[i]->span,
+                                   "generic function '" + call.callee + "': " + error);
+                inference_ok = false;
+            }
+        }
+    }
+    if (inference_ok) {
+        for (const std::string& type_param : info.type_params) {
+            if (bindings.find(type_param) == bindings.end()) {
+                diagnostics_.error(
+                    "T043", call.span,
+                    "cannot infer type parameter '" + type_param + "' for generic function '" +
+                        call.callee + "'; use it in a parameter type");
+                inference_ok = false;
+            }
+        }
+    }
+    if (!inference_ok) {
+        auto hir_call = std::make_unique<HirCall>(call.span, Type::error(), call.callee);
+        hir_call->args = std::move(args);
+        return hir_call;
+    }
+
+    std::vector<Type> type_args;
+    type_args.reserve(info.type_params.size());
+    for (const std::string& type_param : info.type_params) {
+        type_args.push_back(bindings[type_param]);
+    }
+    const std::string display_name = generic_specialization_name(call.callee, type_args);
+
+    auto saved_substitutions = std::move(type_substitutions_);
+    type_substitutions_.clear();
+    for (std::size_t i = 0; i < info.type_params.size(); ++i) {
+        type_substitutions_.emplace(info.type_params[i], type_args[i]);
+    }
+    std::vector<Type> param_types;
+    param_types.reserve(decl.params.size());
+    for (const Param& param : decl.params) {
+        std::optional<Type> param_type = resolve_type(param.type, false);
+        param_types.push_back(param_type.value_or(Type::error()));
+    }
+    Type return_type = Type::unit();
+    if (decl.return_type) {
+        std::optional<Type> resolved_return = resolve_type(*decl.return_type, true);
+        return_type = resolved_return.value_or(Type::error());
+    }
+    type_substitutions_ = std::move(saved_substitutions);
+
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (deferred_lambda[i]) {
+            args[i] = check_expr(*call.args[i], param_types[i]);
+        }
+    }
+
+    for (std::size_t i = 0; i < args.size(); ++i) {
+        if (!args[i]) {
+            continue;
+        }
+        const Type& expected = param_types[i];
+        const Type& actual = args[i]->type;
+        if (expected.is_valid() && !expected.is_error() && actual.is_valid() &&
+            !actual.is_error() && !is_assignable(actual, expected)) {
+            diagnostics_.error("T001", args[i]->span,
+                               "argument " + std::to_string(i + 1) + " to '" + display_name +
+                                   "' expects " + expected.name() + ", found " + actual.name());
+        }
+    }
+
+    const std::size_t slot = instantiate_generic(info, type_args, call.callee);
+    auto hir_call = std::make_unique<HirCall>(call.span, return_type, display_name);
+    hir_call->is_builtin = false;
+    hir_call->virtual_dispatch = false;
+    hir_call->function_index = -1;
+    hir_call->args = std::move(args);
+    pending_generic_calls_.push_back(PendingGenericCall{hir_call.get(), slot});
+    return hir_call;
 }
 
 HirExprPtr TypeChecker::check_result_construct(const CallExpr& call, bool is_ok,

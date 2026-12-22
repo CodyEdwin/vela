@@ -67,7 +67,8 @@ Top-level `Program`:
 
 Declarations:
 
-- `FunctionDecl`: `name`, `public`, `private`, `params` (`Param[]`:
+- `FunctionDecl`: `name`, `public`, `private`, `typeParams` (string array;
+  type parameters for top-level generic functions), `params` (`Param[]`:
   `name`, `type`, `span`), `returnType` (`TypeRef` or null), `body`
   (`BlockStmt` or null), `span`.
 - `TypeRef`: `name`, `args` (`TypeRef[]`), `nullable`, `span`.

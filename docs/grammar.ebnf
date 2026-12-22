@@ -16,7 +16,8 @@ qualified_name   = IDENT { "." IDENT } ;
 
 (* Declarations are type-first: no `fun`, no `->`, no `val`/`var`. *)
 
-function_decl    = type IDENT "(" [ param_list ] ")" block ;
+function_decl    = type IDENT [ "<" IDENT { "," IDENT } ">" ] "(" [ param_list ] ")" block ;
+                   (* top-level generic functions: type parameters inferred from call arguments *)
 param_list       = param { "," param } ;
 param            = type IDENT ;
 

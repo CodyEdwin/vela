@@ -130,7 +130,7 @@ if any `P` error occurred.
 | `T007` | Condition (including a `match` guard) is not `Bool` | `condition must be Bool, found Int` / `match guard must be Bool, found Int` |
 | `T008` | Return errors: missing return value, wrong return type, value returned from `Void`, or not all paths return | `function 'f' must return a value of type Int on all paths` |
 | `T009` | Duplicate declaration (class, function, field, method, parameter, local, test name), or a function/class name conflicting with a builtin or each other | `duplicate class 'Empty'` / `duplicate field 'a' in class 'Dup'` / `duplicate test 'same'` |
-| `T010` | Missing or invalid `main` | `program must define 'Void main()'` |
+| `T010` | Missing or invalid `main` (generic `main` is invalid) | `program must define 'Void main()'` / `main must be declared as 'Void main()' with no parameters and return type Void` |
 | `T011` | A `Void` expression used where a value is required (list element, push, index assignment, `Ok`/`Err` payload) | `cannot store a Void value in a list` / `cannot store a Void value in a Result` |
 | `T013` | `Void` used as a variable, parameter, or list element type | `type Void is only allowed as a function return type` |
 | `T014` | Empty list literal without a known `List<T>` type | `cannot infer the type of an empty list; add an element or a List<T> annotation` |
@@ -161,6 +161,7 @@ if any `P` error occurred.
 | `T040` | Invalid type test/cast operand or target, nullable `is` target, or impossible test/cast | `type test requires a nominal class, interface, enum, or record operand, found Int` / `type test between 'Animal' and 'Size' can never succeed` / `type test target cannot be nullable; test for null separately` |
 | `T041` | Invalid `Result` constructor context or `?` error-propagation usage | `cannot infer the Result type of 'Ok(...)'; add a Result<T, E> annotation` / `error propagation '?' can only be used in a function returning Result<T, E>; current return type is Int` / `error propagation '?' error type mismatch: expression has Int, but the function returns Result<Int, String>` |
 | `T042` | Invalid lambda, function type/value, or indirect call usage | `cannot infer the type of a lambda; add a Func<..., R> annotation` / `lambda parameter 'd' of type Dog cannot accept expected parameter type Animal` / `cannot call a value of type Int; only Func values are callable` / `lambdas are not allowed in field initializers` |
+| `T043` | Invalid generic function declaration, type-parameter use, inference, or instantiation | `duplicate type parameter 'T'` / `conflicting type argument inference for 'T': Int vs String` / `cannot infer type parameter 'T' for generic function 'make'; use it in a parameter type` / `generic function 'identity' cannot be used as a value` / `argument type Int does not match parameter type List` / `too many generic function instantiations (limit 1024)` |
 
 Name suggestions use edit distance (threshold 1 for names up to four characters, 2
 otherwise) over the visible names; ties are broken lexicographically, so results are

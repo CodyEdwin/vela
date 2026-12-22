@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.20.0 LANGUAGES CXX)
+project(vela VERSION 0.21.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -105,6 +105,7 @@ add_executable(vela_tests
     tests/test_blocks_tests.cpp
     tests/stdlib_tests.cpp
     tests/ast_json_tests.cpp
+    tests/generics_tests.cpp
     tests/type_tests_tests.cpp
 )
 vela_configure_target(vela_tests)
