@@ -4,6 +4,48 @@ All notable changes to Vela are recorded here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 semantic versioning for the toolchain.
 
+## [Unreleased] — 0.22.0-dev: interactive REPL
+
+### Added
+
+- **`vela repl` CLI:** line-oriented interactive and scripted REPL reading
+  stdin and writing evaluation output to stdout. TTY sessions show a version
+  banner and `vela> `/`...> ` prompts; piped/scripted input has deterministic
+  output with no banner or prompts. `-cp`/`--classpath` entries are forwarded,
+  `--json`, `--library`, `-o`/`--output`, and positional arguments are rejected
+  as usage errors (exit 2), and the temporary snapshot workspace is cleaned up
+  on exit.
+- **Session model (new `src/cli/repl.{hpp,cpp}`):** persistent imports and
+  top-level declarations (functions, generic functions, classes, interfaces,
+  enums, records, and `test` blocks) validated by full snapshot compilation
+  through `compile_project` with `require_main=false`. Invalid declarations
+  roll back without modifying the session and render diagnostics; `package`
+  declarations and `main` definitions are rejected with explicit REPL errors.
+- **Evaluation:** input ending in `;` executes as statements in a generated
+  `Void main`; other expression input compiles into `println(<expr>)` and
+  prints its value. Each evaluation uses a fresh VM and GC heap (locals and
+  runtime values do not persist), while session declarations/imports and
+  `std.*`/classpath packages are visible. Compile and runtime errors render to
+  stderr using `<repl>` as the source name and never end the session.
+- **Multiline and commands:** lightweight completeness scanner tracks balanced
+  delimiters, strings, comments, continuation operators, and
+  control/declaration/function headers; `:help`, `:reset` (clears session state
+  and pending multiline input), `:quit`, and `:exit` are recognized at line
+  start (including during multiline entry); unterminated strings report `L002`
+  immediately.
+- **Project loader support:** optional `ProjectOptions::entry_display_name` so
+  the REPL can report `<repl>` in diagnostics while compiling a temp snapshot.
+- Smoke coverage in `scripts/smoke.sh` for expressions, statements, multiline
+  declarations/expressions, nested interpolation strings, contextual `test`
+  identifiers, trailing-comment statements, generics, stdlib imports,
+  classes/records/enums/interfaces/tests, nullable multiline headers,
+  invalid-declaration rollback, package/main rejection, compile/runtime error
+  recovery, local scoping, `:reset`, `:help`, `:quit`/`:exit`, `-cp` vpk
+  forwarding, usage errors, and pseudo-TTY banner/prompts.
+  Updated README, spec Draft 0.22 §15, CLI help, AGENTS, architecture,
+  diagnostics notes, packaging manifest example, and CMake/Make wiring.
+  CLI version is now `0.22.0-dev`.
+
 ## [Unreleased] — 0.21.0-dev: generic functions
 
 ### Added

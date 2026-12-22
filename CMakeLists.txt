@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(vela VERSION 0.21.0 LANGUAGES CXX)
+project(vela VERSION 0.22.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -70,7 +70,7 @@ add_library(vela_vm STATIC
 vela_configure_target(vela_vm)
 target_link_libraries(vela_vm PUBLIC vela_common)
 
-add_executable(vela src/cli/main.cpp)
+add_executable(vela src/cli/main.cpp src/cli/repl.cpp)
 vela_configure_target(vela)
 target_link_libraries(vela PRIVATE vela_middle vela_vm)
 

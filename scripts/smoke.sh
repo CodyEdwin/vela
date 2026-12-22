@@ -591,9 +591,217 @@ expected=$(printf '21\ncom.example.util.Level.Low')
 [ "$actual" = "$expected" ] || fail "unexpected classpath .vpk output"
 echo "ok: .vpk archives work as classpath libraries"
 
+# --------------------------------------------------------------------- REPL
+cat > "$TMP/repl_basic.in" <<'EOF'
+"a {"("}"
+1 + 2
+"hi"
+println("statement");
+println("commented"); // trailing comment
+Int add(Int a, Int b) {
+    return a + b;
+}
+add(20, 22)
+1 +
+  2
+T identity<T>(T value) {
+    return value;
+}
+identity(9)
+identity("gen")
+import std.math.*;
+abs(-7)
+gcd(18, 12)
+class Box(final Int value) {
+    Int doubled() {
+        return value * 2;
+    }
+}
+Int doubledBox(Int value) {
+    Box b = Box(value);
+    return b.doubled();
+}
+doubledBox(6)
+Box? maybeBox(Int value)
+{
+    return Box(value);
+}
+Int boxValue(Box? box) {
+    Box b = box!;
+    return b.value;
+}
+boxValue(maybeBox(4))
+record Pair(Int a, Bool b);
+Pair(3, true)
+enum Color { Red, Green }
+Color.Green
+match (Color.Green)
+{
+    Color.Red => 1,
+    Color.Green => 2
+}
+interface Named {
+    String label();
+}
+class Dog(final String name) implements Named {
+    String label() { return "dog:" + name; }
+}
+String dogLabel(String name) {
+    Named n = Dog(name);
+    return n.label();
+}
+dogLabel("rex")
+Int test(Int x) {
+    return x + 10;
+}
+test(5)
+test "repl smoke" {
+    assert(identity(4) == 4);
+}
+identity(true)
+:quit
+999
+EOF
+actual=$("$VELA" repl < "$TMP/repl_basic.in" 2> "$TMP/repl_basic.err") \
+    || fail "vela repl basic script failed"
+repl_basic_expected=$(cat <<'EOF'
+a (
+3
+hi
+statement
+commented
+42
+3
+9
+gen
+7
+6
+12
+4
+Pair(3, true)
+Color.Green
+2
+dog:rex
+15
+true
+EOF
+)
+[ "$actual" = "$repl_basic_expected" ] || fail "unexpected vela repl basic output"
+[ ! -s "$TMP/repl_basic.err" ] || fail "vela repl basic script wrote diagnostics to stderr"
+printf '%s\n' "$actual" | grep -q 'vela>' && fail "piped repl output contains an interactive prompt"
+echo "ok: vela repl evaluates expressions, statements, declarations, generics, and stdlib"
+
+cat > "$TMP/repl_errors.in" <<'EOF'
+Int good(Int x) {
+    return x * 2;
+}
+good(5)
+Int bad() {
+    return "no";
+}
+class Broken {
+    Int
+}
+good(6)
+Int total = good(3) + 1; println(total);
+total
+package foo.bar;
+Void main() {
+}
+1 / 0
+good(7)
+:reset
+good(8)
+:exit
+999
+EOF
+actual=$("$VELA" repl < "$TMP/repl_errors.in" > "$TMP/repl_errors.out" 2> "$TMP/repl_errors.err") \
+    || fail "vela repl error-recovery script exited non-zero"
+repl_errors_expected=$(cat <<'EOF'
+10
+12
+7
+14
+session reset
+EOF
+)
+[ "$(cat "$TMP/repl_errors.out")" = "$repl_errors_expected" ] \
+    || fail "unexpected vela repl error-recovery output"
+grep -q 'error\[T008\]: cannot return a value' "$TMP/repl_errors.err" \
+    || fail "repl did not report invalid declaration type error"
+grep -q -- '--> <repl>:' "$TMP/repl_errors.err" \
+    || fail "repl diagnostics should use <repl> source name"
+grep -q 'error\[P001\]' "$TMP/repl_errors.err" \
+    || fail "repl did not report malformed declaration parse error"
+grep -q "undefined variable 'total'" "$TMP/repl_errors.err" \
+    || fail "repl statement locals should not persist between inputs"
+grep -q 'package declarations are not supported' "$TMP/repl_errors.err" \
+    || fail "repl did not reject package declarations"
+grep -q "defining 'main' is not supported" "$TMP/repl_errors.err" \
+    || fail "repl did not reject main definitions"
+grep -q 'error\[R001\]: division by zero' "$TMP/repl_errors.err" \
+    || fail "repl did not report runtime error"
+grep -q "undefined function 'good'" "$TMP/repl_errors.err" \
+    || fail "repl :reset did not clear declarations"
+echo "ok: vela repl recovers from compile/runtime errors and resets declarations"
+
+help_out=$("$VELA" repl <<'EOF'
+:help
+:exit
+EOF
+) || fail "vela repl help failed"
+printf '%s\n' "$help_out" | grep -q ':reset' || fail "repl help missing :reset"
+printf '%s\n' "$help_out" | grep -q ':quit' || fail "repl help missing :quit"
+echo "ok: vela repl provides :help, :reset, :quit, and :exit"
+
+cp_repl_out=$("$VELA" repl -cp "$TMP/util.vpk" <<'EOF'
+import com.example.util.triple;
+triple(8)
+EOF
+) || fail "vela repl -cp failed"
+[ "$cp_repl_out" = "24" ] || fail "vela repl did not forward -cp classpath"
+echo "ok: vela repl forwards -cp classpath entries"
+
+set +e
+"$VELA" repl --json < /dev/null > "$TMP/repl_json.out" 2> "$TMP/repl_json.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela repl --json returned $status (expected 2)"
+grep -q "'--json'" "$TMP/repl_json.err" || fail "vela repl --json error message not found"
+set +e
+"$VELA" repl extra.vela < /dev/null > "$TMP/repl_arg.out" 2> "$TMP/repl_arg.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela repl with an argument returned $status (expected 2)"
+grep -q 'does not accept arguments' "$TMP/repl_arg.err" \
+    || fail "vela repl extra-argument error message not found"
+set +e
+"$VELA" repl --library < /dev/null > "$TMP/repl_lib.out" 2> "$TMP/repl_lib.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela repl --library returned $status (expected 2)"
+grep -q "does not accept '--library'" "$TMP/repl_lib.err" \
+    || fail "vela repl --library error message not found"
+set +e
+"$VELA" repl -o out.vpk < /dev/null > "$TMP/repl_out.out" 2> "$TMP/repl_out.err"
+status=$?
+set -e
+[ "$status" -eq 2 ] || fail "vela repl -o returned $status (expected 2)"
+grep -q "does not accept '--library' or '-o/--output'" "$TMP/repl_out.err" \
+    || fail "vela repl -o error message not found"
+echo "ok: vela repl rejects --json, --library, -o, and extra arguments with usage errors"
+
+if script -qec true /dev/null >/dev/null 2>&1; then
+    printf '1 + 2\n:quit\n' | script -qec "$VELA repl" /dev/null > "$TMP/repl_tty.out" 2>/dev/null \
+        || fail "vela repl under a pseudo-terminal failed"
+    grep -q 'Vela .* REPL' "$TMP/repl_tty.out" || fail "interactive repl missing banner"
+    grep -q 'vela> ' "$TMP/repl_tty.out" || fail "interactive repl missing prompt"
+    echo "ok: vela repl shows banner and prompts only in interactive mode"
+fi
+
 # ----------------------------------------------------------- CLI plumbing
 "$VELA" version > "$TMP/version.out" || fail "vela version failed"
-grep -q '^vela 0\.21\.0-dev' "$TMP/version.out" || fail "unexpected version output"
+grep -q '^vela 0\.22\.0-dev' "$TMP/version.out" || fail "unexpected version output"
 "$VELA" help > "$TMP/help.out" || fail "vela help failed"
 grep -q '^Usage:' "$TMP/help.out" || fail "help output missing Usage"
 

@@ -95,7 +95,10 @@ public:
                 return result;
             }
 
-            if (!add_unit(normalized_key(entry_path), options.entry_path,
+            const std::string display_name = options.entry_display_name.empty()
+                                                 ? options.entry_path
+                                                 : options.entry_display_name;
+            if (!add_unit(normalized_key(entry_path), display_name,
                           entry_path.filename().string(), *text, std::nullopt)) {
                 return result;
             }

@@ -62,7 +62,7 @@ VM_SRCS := \
 
 LIB_SRCS := $(COMMON_SRCS) $(FORMAT_SRCS) $(FRONT_SRCS) $(MIDDLE_SRCS) $(VM_SRCS)
 LIB_OBJS := $(LIB_SRCS:%.cpp=$(BUILD_DIR)/obj/%.o)
-CLI_OBJ := $(BUILD_DIR)/obj/src/cli/main.o
+CLI_OBJ := $(BUILD_DIR)/obj/src/cli/main.o $(BUILD_DIR)/obj/src/cli/repl.o
 TEST_SRCS := $(wildcard tests/*.cpp)
 TEST_OBJS := $(TEST_SRCS:%.cpp=$(BUILD_DIR)/obj/%.o)
 

@@ -9,7 +9,7 @@ The compiler, bytecode VM, and toolchain are written from scratch in C++23 with
 no runtime dependencies beyond the C++ standard library. The compiler binary is
 `vela`.
 
-> **Status: 0.21.0-dev (M3/M4 in progress).** The full pipeline works end to end:
+> **Status: 0.22.0-dev (M3/M4 in progress).** The full pipeline works end to end:
 > lexer → parser → type checker → HIR → bytecode → GC-managed VM. The language
 > has Java-style type-first declarations, required semicolons, classes,
 > inheritance, interfaces with multiple interface inheritance and virtual
@@ -25,8 +25,8 @@ no runtime dependencies beyond the C++ standard library. The compiler binary is
 > blocks with a `vela test` runner, foundational standard library modules
 > (`std.math`, `std.collections`, `std.strings`, `std.testing`), JSON AST
 > output (`vela ast`), user-defined generic functions with monomorphization,
-> string interpolation, and `panic`/`assert`. Generic classes and the AI/agent
-> tooling are next — see
+> an interactive/scripted REPL (`vela repl`), string interpolation, and
+> `panic`/`assert`. Generic classes and the AI/agent tooling are next — see
 > [Roadmap](#roadmap). GUI and terminal (TUI) applications are first-class
 > long-term targets; see [`docs/gui-roadmap.md`](docs/gui-roadmap.md).
 
@@ -197,6 +197,13 @@ Void main() {
   a deterministic ZIP-based `.vpk` (manifest + bytecode artifact + embedded
   sources); `vela run app.vpk` executes packaged bytecode; `vela list app.vpk`
   inspects entries; `.vpk` files work as classpath libraries.
+- **REPL:** `vela repl` starts an interactive shell or runs piped scripts.
+  Imports and top-level declarations (functions, generics, classes,
+  interfaces, enums, records, tests) persist after validation; expressions
+  print their values and `;`-terminated statements execute in a generated
+  `main`, each with a fresh VM/heap. Multiline blocks/expressions continue
+  automatically, `-cp` and `std.*` imports work normally, errors recover, and
+  `:help`, `:reset`, and `:quit`/`:exit` manage the session.
 
 ## Quick start
 
@@ -241,6 +248,8 @@ vela run examples/stdlib.vela       # use std.math/collections/strings/testing
 vela test --json app.vpk          # machine-readable test results from a .vpk
 vela list app.vpk                 # list archive entries
 vela ast examples/ast.vela        # parse and print the AST as JSON
+vela repl                         # interactive REPL (:help, :reset, :quit)
+vela repl -cp src:lib.vpk         # REPL with classpath roots/archives
 vela check --json bad.vela        # machine-readable diagnostics (stdout)
 vela run --json broken.vela       # JSON diagnostics on stderr, program output on stdout
 vela version
@@ -249,6 +258,49 @@ vela help
 
 Exit codes: `0` success/all tests passed/no tests found, `1` compile or test
 failure, `2` usage/I/O/archive error.
+
+### Interactive REPL
+
+```sh
+vela repl
+```
+
+```
+vela> 1 + 2
+3
+vela> Int add(Int a, Int b) {
+...>     return a + b;
+...> }
+vela> add(20, 22)
+42
+vela> import std.math.*;
+vela> abs(-7)
+7
+vela> :reset
+session reset
+```
+
+- **Persistent session:** imports and top-level declarations (functions,
+  generic functions, classes, interfaces, enums, records, and `test` blocks)
+  are validated incrementally and kept for later inputs. Invalid declarations
+  report diagnostics and leave the session unchanged. `package` declarations
+  and `main` definitions are rejected inside the REPL.
+- **Expressions and statements:** an input without a trailing `;` is evaluated
+  as an expression and its value is printed (it must be printable). Input
+  ending in `;` runs as statements inside a generated `Void main`. Each input
+  runs in a fresh VM and heap, so local variables and runtime values are local
+  to that input; only declarations and imports persist.
+- **Multiline input:** unclosed `()`, `[]`, `{}`, block comments, continuation
+  operators, or control/declaration/function headers continue onto the next
+  line with a `...> ` prompt. Pipelines and scripts can pipe input directly
+  (`vela repl < script.txt`); the banner and prompts appear only when stdin is
+  a terminal, so piped output is deterministic.
+- **Imports and classpath:** `-cp`/`--classpath` entries and `std.*` modules
+  resolve through the normal project loader. Compile and runtime errors print
+  to stderr and never exit the session.
+- **Commands:** `:help`, `:reset` (clear session state and pending multiline
+  input), `:quit`, and `:exit`. `--json`, `--library`, `-o`/`--output`, and
+  positional arguments are rejected with usage errors.
 
 ### Hello, Vela
 
@@ -415,8 +467,15 @@ error[R001]: division by zero
   traces;
   malformed-bytecode checks
   (`R090`/`R091`).
-- **CLI:** `run`, `check`, `test`, `ast`, `build`, `list`, `version`, `help`, `--json`,
-  `-cp`/`--classpath`, `-o`/`--output`, `--library`.
+- **REPL:** `vela repl` line-oriented interactive/scripted session with
+  TTY-only banner/prompts, multiline completeness/continuation, persistent
+  imports and top-level declarations validated by full snapshot compilation
+  (functions, generics, classes, interfaces, enums, records, tests), generated
+  `main` wrappers for expressions/statements, fresh VM/heap per evaluation,
+  work through normal classpath/stdlib resolution, error recovery, and
+  `:help`/`:reset`/`:quit`/`:exit` commands.
+- **CLI:** `run`, `check`, `test`, `repl`, `ast`, `build`, `list`, `version`,
+  `help`, `--json`, `-cp`/`--classpath`, `-o`/`--output`, `--library`.
 - **Quality:** unit tests per subsystem, smoke tests through the real CLI,
   UBSan-clean test run, CMake + Make builds, warnings-as-errors, `-fno-rtti`.
 
@@ -466,9 +525,9 @@ GUI and terminal (TUI) applications are planned first-class use cases; see
   functions with monomorphization (done); generic classes/records/interfaces,
   generic methods, and additional library modules still to come.
 - **M5 — Tooling (in progress):** `.vpk` packaging, bytecode codec,
-  `vela.toml` project manifest, `vela build`/`list`, and archive validation
-  JSON AST output (done); dependency resolution, formatter, and REPL still to
-  come.
+  `vela.toml` project manifest, `vela build`/`list`, archive validation,
+  JSON AST output, and the `vela repl` interactive/scripted REPL (done);
+  dependency resolution and formatter still to come.
 - **M6 — Agent layer + native modules:** capability manifests, sandbox limits,
   bytecode verifier, C-ABI native modules, `vela mcp`; GUI and TUI groundwork
   per `docs/gui-roadmap.md`.
@@ -484,7 +543,7 @@ src/
   format/   stored ZIP (.vpk) archive, bytecode codec, manifest/project files
   middle/   bytecode compiler, package resolver, project loader, pipeline
   vm/       GC heap (strings/lists/instances), stack VM, stack traces
-  cli/      vela executable
+  cli/      vela executable and REPL
 stdlib/     planned core modules (partly written in Vela itself)
 tests/      unit, conformance, diagnostic goldens, fuzz targets
 docs/       specification, grammar, diagnostics, architecture, packaging, GUI/TUI roadmap
@@ -497,7 +556,7 @@ See [`docs/architecture.md`](docs/architecture.md) and [`AGENTS.md`](AGENTS.md).
 ## Documentation
 
 - [`docs/ast-json.md`](docs/ast-json.md) — JSON AST schema and `vela ast`
-- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.21)
+- [`docs/spec.md`](docs/spec.md) — language specification (Draft 0.22)
 - [`docs/grammar.ebnf`](docs/grammar.ebnf) — complete grammar
 - [`docs/diagnostics.md`](docs/diagnostics.md) — diagnostic codes, JSON schema
 - [`docs/architecture.md`](docs/architecture.md) — compiler/runtime design

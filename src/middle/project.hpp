@@ -11,6 +11,7 @@ namespace vela {
 
 struct ProjectOptions {
     std::string entry_path;           // path to the entry .vela source file
+    std::string entry_display_name;   // optional display name for the entry source (REPL)
     std::vector<std::string> classpath; // directories or .vpk archives
     bool require_main = true;
     bool library_scan = false; // compile every .vela file under source roots (no entry file)

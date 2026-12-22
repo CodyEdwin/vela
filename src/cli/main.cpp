@@ -1,3 +1,4 @@
+#include "cli/repl.hpp"
 #include "common/diagnostic.hpp"
 #include "common/diagnostic_renderer.hpp"
 #include "common/source.hpp"
@@ -39,6 +40,7 @@ void print_usage(std::ostream& out) {
         << "  run <file.vela|file.vpk>    Compile and run a program or run a package\n"
         << "  check <file.vela|file.vpk>  Type-check/validate without running\n"
         << "  test <file.vela|file.vpk>   Compile and run top-level test blocks\n"
+        << "  repl                        Start an interactive REPL (or read scripted input)\n"
         << "  ast <file.vela>             Parse a source file and print its AST as JSON\n"
         << "  build [file.vela|dir]       Compile and package into a .vpk archive\n"
         << "  list <file.vpk>             List the entries in a .vpk archive\n"
@@ -626,6 +628,18 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    if (command == "repl") {
+        if (args.size() != 1) {
+            return usage_error("'repl' does not accept arguments");
+        }
+        if (json) {
+            return usage_error("'repl' does not support '--json'");
+        }
+        if (library_flag || output_option.has_value()) {
+            return usage_error("'repl' does not accept '--library' or '-o/--output'");
+        }
+        return vela::run_repl(classpath_entries);
+    }
     if (command == "build") {
         if (args.size() > 2) {
             return usage_error("'build' expects at most one source file or project directory");

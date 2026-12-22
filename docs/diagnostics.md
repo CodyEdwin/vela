@@ -11,6 +11,11 @@ does not change. New checks receive new codes. Unknown internal failures use the
 `vela check file.vela` writes plain text to **stdout**.
 `vela run file.vela` writes compile and runtime diagnostics to **stderr**, keeping
 stdout clean for program output.
+`vela repl` also writes compile and runtime diagnostics to **stderr** as text,
+using `<repl>` as the source file name; errors leave the session running and do
+not change the exit code (`0` on normal EOF or `:quit`/`:exit`). If the temporary
+REPL workspace cannot be created, `vela repl` reports an error and exits with
+code `2`.
 
 ```
 error[T002]: undefined variable 'lenght'; did you mean 'length'?

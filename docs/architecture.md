@@ -33,8 +33,9 @@ vela_common  ←  vela_vm      (vela_vm includes ir/bytecode.hpp only)
   `bytecode_compiler` (HIR → bytecode), and `pipeline` (`compile_program`,
   `compile_units`).
 - `src/vm`: stack VM, runtime errors and stack traces.
-- `src/cli`: the `vela` executable (`run`, `check`, `build`, `list`, `version`,
-  `help`, `--json`, `-cp`, `-o`, `--library`).
+- `src/cli`: the `vela` executable (`run`, `check`, `test`, `repl`, `ast`,
+  `build`, `list`, `version`, `help`, `--json`, `-cp`, `-o`, `--library`) and
+  the REPL implementation in `cli/repl.cpp`.
 - `tests/`: unit tests using the small header-only harness in
   `tests/test_framework.hpp`; `tests/test_helpers.hpp` compiles/runs snippets
   in-process and inspects diagnostics and runtime errors.
@@ -278,9 +279,39 @@ vertical slice small and correct, and defers these without changing the pipeline
   mechanism; runtime errors such as division by zero abort with a diagnostic.
 - **`main` requirement:** `TypeChecker::check` and `compile_program` accept
   `require_main` (default true). The CLI always requires `main`; this parameter is
-  what future library/module compilation will use.
+  what future library/module compilation will use (and what the REPL passes as
+  `false` when validating declarations).
 - **`std::expected`/C++23:** requires GCC 13+, Clang 17+, MSVC 19.3x+. No fallback
   shim is provided.
+
+### REPL
+
+`vela repl` (`src/cli/repl.cpp`) is a line-oriented client of the existing
+front end/middle end/VM rather than a separate interpreter. It keeps two source
+buffers for the session: accumulated imports and accumulated top-level
+declarations. Each new input is first parse-probed to classify it as an import,
+declaration, or runtime input (statement if it ends with `;`, expression
+otherwise). Declaration/import candidates are validated by writing the full
+session snapshot to a temporary `repl.vela` inside a per-session temp directory
+and compiling it through `compile_project` with `require_main=false`; on
+failure the candidate is rolled back and diagnostics rendered with `<repl>` as
+the entry source name (`ProjectOptions::entry_display_name`).
+
+Runtime inputs are appended to a generated `Void main` wrapper (expressions
+wrap the expression in `println(...)`) and compiled through the same project
+loader, so classpath roots/archives and `std.*` resolution work unchanged. Each
+evaluation constructs a fresh `Vm` and heap, so no runtime state is shared
+between inputs. Multiline completeness is computed by a lightweight scanner
+that tracks delimiters, interpolation-aware string literals, comments, trailing
+operators, and declaration/control/function headers; it does not run sema.
+Prompts and the
+banner are emitted only when stdin is a TTY. The temp directory is removed on
+exit, and `:reset` clears both source buffers and any pending multiline input.
+
+`vela ast <file.vela>` uses the front-layer `ast_to_json` serializer from
+`front/ast_json.*`. `vela test` compiles with `require_main=false` and runs
+each test function in a fresh VM by copying the bytecode program and overriding
+`main_index`.
 
 ## Testing strategy
 
@@ -319,6 +350,6 @@ work. Field slots are indices in the instance's `fields` vector.
   reference types to `Type` and the runtime class descriptors.
 - M4 (generics/modules) adds runtime type descriptors and a module loader around
   `compile_program`; HIR already separates resolution from lowering.
-- M5/M6 tooling will build on HIR and the deterministic diagnostic/suggestion
-  infrastructure, adding `vela ast`, `vela symbols`, `vela doc --json`, formatter,
-  and `vela mcp`.
+- M5/M6 tooling builds on HIR and the deterministic diagnostic/suggestion
+  infrastructure; `vela ast` and `vela repl` are implemented in 0.20/0.22, and
+  `vela symbols`, `vela doc --json`, formatter, and `vela mcp` remain future work.

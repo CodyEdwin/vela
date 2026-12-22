@@ -1,4 +1,4 @@
-# Vela Language Specification — Draft 0.21 (M3/M4 in progress)
+# Vela Language Specification — Draft 0.22 (M3/M4 in progress)
 
 This document specifies Vela as implemented by the current development milestone:
 type-first Java-style declarations, required semicolons, functions without a
@@ -9,7 +9,8 @@ pattern guards, interface default methods, top-level `public`/package-private vi
 tests and casts (`is`/`as`), `Result<T, E>` with `Ok`/`Err` and `?` error
 propagation, function types (`Func<...>`) with block lambdas and closures,
 built-in test blocks, generic functions with monomorphization, the foundational
-standard library, JSON AST output, flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
+standard library, JSON AST output, an interactive/scripted REPL (`vela repl`),
+flow-sensitive null safety (`T?`, `null`, `!`), lists, loops, and
 the built-in error primitives. It is the normative reference for what `vela` accepts
 today. Features listed under "Out of scope" are not implemented.
 
@@ -1376,13 +1377,12 @@ Void main() {
 
 ## 11. Out of scope for this draft
 
-Not implemented yet: user-defined generics, a named `module` system beyond
-packages, static members,
+Not implemented yet: generic classes/interfaces/records and generic methods, a
+named `module` system beyond packages, static members,
 secondary constructors, method overloading, `super` expressions, `this` escaping in field initializers,
 `Map` and other collections, string indexing/slicing, field-level
-flow-narrowing, smart casts, exceptions, concurrency, reflection, test blocks,
-dependency resolution,
-formatter, and metaprogramming.
+flow-narrowing, smart casts, exceptions, concurrency, reflection, dependency
+resolution, formatter, and metaprogramming.
 
 ## 12. Change control
 
@@ -1482,3 +1482,52 @@ Void main() {
 - **Diagnostics:** `T043` covers invalid generic declarations/inference/use;
   `T003`/`T013` cover signature types; `T004`/`T001` cover argument count/type
   mismatches; `T005` etc. surface concrete body errors per specialization.
+
+## 15. REPL
+
+`vela repl` is a line-oriented read-eval-print loop over standard input and
+standard output. It compiles each accepted input through the normal compiler
+pipeline (including package/classpath resolution and the standard library), so
+the REPL accepts the same language and diagnostics as `vela check`/`vela run`.
+
+- **Interactive vs. scripted mode:** when stdin is a terminal, the REPL prints a
+  startup banner and `vela> ` / `...> ` prompts. When stdin is piped or
+  redirected, no banner or prompts are written, making scripted output
+  deterministic. `-cp`/`--classpath` entries are forwarded to compilation.
+  `vela repl` takes no positional arguments and rejects `--json` and
+  `--library`/`-o` with usage errors (exit 2).
+- **Session state:** imports and top-level declarations persist for the
+  session. Supported persistent inputs are `import` declarations and top-level
+  function, generic function, class, interface, enum, record, and `test`
+  declarations. Each new input is validated by compiling the full session
+  snapshot with `require_main=false`; if validation fails, diagnostics are
+  printed and the session is left unchanged. `package` declarations and
+  definitions of `main` are rejected with explicit REPL errors. Because imports
+  are stored separately from declarations, they are always emitted before
+  declarations in generated snapshots.
+- **Expression and statement evaluation:** an input ending in `;` is executed as
+  statements inside a generated `Void main() { ... }` function and produces no
+  value output of its own. Any other expression input is compiled inside a
+  generated `Void main() { println(<expr>); }`, so its value is printed and the
+  expression must have a printable type. Imports, declarations, and standard
+  library packages from the session are visible to both forms. Every evaluation
+  creates a fresh VM and heap: runtime values, heap objects, and local
+  variables do not persist between inputs (only declarations and imports do).
+- **Multiline input:** input continues while delimiters `()`, `[]`, `{}` or a
+  block comment are unclosed, or while the last significant token is a
+  continuation operator/delimiter, or while a control-flow/declaration header
+  or `ReturnType name(...)` function header awaits its block. Strings cannot
+  span lines; an unterminated string literal is reported (`L002`) instead of
+  starting a continuation. Interactive continuation prompts are `...> `.
+- **Commands:** `:help` prints REPL help, `:reset` clears accumulated imports,
+  declarations, and any pending multiline input, and `:quit`/`:exit` leaves the
+  REPL. Unknown `:...` commands report an error and continue. Commands are
+  recognized at the start of a line, including during multiline entry.
+- **Errors and recovery:** compile and runtime diagnostics use the normal text
+  renderer (`<repl>` as the entry source name) and are written to stderr.
+  Errors never terminate the session; the user can correct the input, reset, or
+  continue. Normal EOF and `:quit`/`:exit` return exit code 0. The temporary
+  workspace used for snapshot compilation is removed on exit.
+- **Non-goals:** persistent runtime variables or VM heap state across inputs,
+  definition of packages or `main`, JSON diagnostic mode for the REPL, line
+  editing/history, embedded GUI/TUI widgets, and asynchronous evaluation.
